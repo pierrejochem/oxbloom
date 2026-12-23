@@ -1,10 +1,15 @@
 //! The tracing filter for `oxbloom-web` applications.
 
+use std::fmt;
+use std::sync::Arc;
+use std::time::{Instant, SystemTime};
+
 use oxbloom_web::{Filter, MatchSlot, Next, Request, Response, order};
 use tracing::Instrument;
 use tracing::field::{Empty, display};
 
 use super::context::TraceContext;
+use super::sink::{FinishedSpan, SpanSink, end_nanos, unix_nanos};
 use crate::http::{UNMATCHED, method_tag};
 
 /// A [`Filter`] that gives every request a W3C trace context and runs it inside the span
@@ -30,6 +35,9 @@ use crate::http::{UNMATCHED, method_tag};
 /// with `tokio::spawn` does not inherit it; use [`TraceContext::scope`] to carry it over. When
 /// the request future is dropped, for example because the client went away, the span closes
 /// without `uri` and `status`, and no context is left behind.
+///
+/// With [`TracingFilter::with_sink`] the filter also hands one [`FinishedSpan`] of every
+/// sampled request to a [`SpanSink`]. Without a sink it does no more than before.
 ///
 /// The filter takes the slot [`order::TRACING`] (-450): inside the request timer, so that the
 /// request log, error handling, the security chain and the handler run inside the span.
@@ -57,9 +65,19 @@ use crate::http::{UNMATCHED, method_tag};
 /// # Ok(())
 /// # }
 /// ```
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct TracingFilter {
     trust_incoming: bool,
+    sink: Option<Arc<dyn SpanSink>>,
+}
+
+impl fmt::Debug for TracingFilter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TracingFilter")
+            .field("trust_incoming", &self.trust_incoming)
+            .field("sink", &self.sink.is_some())
+            .finish()
+    }
 }
 
 impl TracingFilter {
@@ -110,7 +128,53 @@ impl TracingFilter {
     pub fn with_trust_incoming(trust: bool) -> TracingFilter {
         TracingFilter {
             trust_incoming: trust,
+            sink: None,
         }
+    }
+
+    /// Sets the sink that gets one [`FinishedSpan`] for every sampled request.
+    ///
+    /// The span is handed over when the request ends, with the status of the answer, or when the
+    /// request future is dropped, with `dropped` set and no status. A request whose flag
+    /// `sampled` is not set hands over nothing. The route is the pattern of the matched route,
+    /// and the method is one of the nine standard names or `_OTHER`; the raw path, the query
+    /// string and header values never reach the sink. The filter does not wait for the sink.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::{Arc, Mutex};
+    /// use oxbloom_observability::{FinishedSpan, SpanSink, TracingFilter};
+    /// use oxbloom_web::{App, HttpMethod, Request, Route};
+    ///
+    /// #[derive(Default)]
+    /// struct Collect(Mutex<Vec<FinishedSpan>>);
+    ///
+    /// impl SpanSink for Collect {
+    ///     fn finish(&self, span: FinishedSpan) {
+    ///         self.0.lock().unwrap().push(span);
+    ///     }
+    /// }
+    ///
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let collect = Arc::new(Collect::default());
+    /// let sink: Arc<dyn SpanSink> = collect.clone();
+    /// let app = App::new()
+    ///     .filter(TracingFilter::new().with_sink(sink))
+    ///     .route(Route::new(HttpMethod::Get, "/users/{id}", |_| async { "ok" }))?;
+    /// app.handle(Request::new(HttpMethod::Get, "/users/7")).await;
+    /// let spans = collect.0.lock().unwrap();
+    /// assert_eq!(spans.len(), 1);
+    /// assert_eq!(spans[0].route.as_deref(), Some("/users/{id}"));
+    /// assert_eq!(spans[0].status, Some(200));
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn with_sink(mut self, sink: Arc<dyn SpanSink>) -> TracingFilter {
+        self.sink = Some(sink);
+        self
     }
 
     /// The context of a request: the child of a valid incoming context, or a new trace.
@@ -170,16 +234,80 @@ impl Filter for TracingFilter {
         if let Some(parent) = ctx.parent_span_id {
             span.record("parent_span_id", display(parent));
         }
+        // Only a sampled request with a sink pays for the clock and the guard.
+        let mut guard = match self.sink.as_deref() {
+            Some(sink) if ctx.sampled => Some(SpanGuard {
+                sink,
+                ctx: ctx.clone(),
+                slot: slot.clone(),
+                method: method_tag(&req.method),
+                start_unix: unix_nanos(SystemTime::now()),
+                start: Instant::now(),
+                done: false,
+            }),
+            _ => None,
+        };
         // The span is entered on every poll and left between polls; the task-local covers
         // exactly the rest of the chain and is gone when it returns or is dropped.
         let res = ctx.scope(next.run(req)).instrument(span.clone()).await;
         let pattern = slot.get();
         span.record("uri", pattern.as_deref().unwrap_or(UNMATCHED));
         span.record("status", res.status().as_u16());
+        if let Some(guard) = guard.as_mut() {
+            guard.finish(pattern, res.status().as_u16());
+        }
         res
     }
 
     fn order(&self) -> i32 {
         order::TRACING
+    }
+}
+
+/// Hands the span of a sampled request to the sink exactly once: when the chain has answered, or
+/// when the request future is dropped before that. It lives on the stack of the filter and is
+/// never held across a lock or an await of the sink.
+struct SpanGuard<'a> {
+    sink: &'a dyn SpanSink,
+    ctx: TraceContext,
+    slot: MatchSlot,
+    method: &'static str,
+    start_unix: u64,
+    start: Instant,
+    done: bool,
+}
+
+impl SpanGuard<'_> {
+    /// Hands over the span of an answered request. The route is moved, not copied.
+    fn finish(&mut self, route: Option<String>, status: u16) {
+        self.done = true;
+        let end = end_nanos(self.start_unix, self.start.elapsed());
+        self.sink.finish(FinishedSpan::from_parts(
+            &self.ctx,
+            self.start_unix,
+            end,
+            route,
+            Some(status),
+            self.method,
+        ));
+    }
+}
+
+impl Drop for SpanGuard<'_> {
+    fn drop(&mut self) {
+        if self.done {
+            return;
+        }
+        let end = end_nanos(self.start_unix, self.start.elapsed());
+        let mut span = FinishedSpan::from_parts(
+            &self.ctx,
+            self.start_unix,
+            end,
+            self.slot.get(),
+            None,
+            self.method,
+        );
+        span.dropped = true;
+        self.sink.finish(span);
     }
 }

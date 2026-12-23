@@ -84,3 +84,11 @@ required-features = ["otlp"]
 [[test]]
 name = "otlp_warn"
 required-features = ["otlp"]
+
+[[test]]
+name = "tracing_sink"
+required-features = ["tracing"]
+
+[[test]]
+name = "otlp_filter"
+required-features = ["otlp"]

@@ -197,8 +197,6 @@ pub(crate) fn otlp_method(method: &str) -> &'static str {
 }
 
 /// Nanoseconds since the Unix epoch: 0 before it, and `u64::MAX` when the value does not fit.
-// The filter that reads the clock arrives with the next task of the slice.
-#[allow(dead_code)]
 pub(crate) fn unix_nanos(now: SystemTime) -> u64 {
     match now.duration_since(UNIX_EPOCH) {
         Ok(since) => u64::try_from(since.as_nanos()).unwrap_or(u64::MAX),
@@ -207,8 +205,6 @@ pub(crate) fn unix_nanos(now: SystemTime) -> u64 {
 }
 
 /// The end time of a span that started at `start` and ran for `elapsed`, saturating.
-// The filter that reads the clock arrives with the next task of the slice.
-#[allow(dead_code)]
 pub(crate) fn end_nanos(start: u64, elapsed: Duration) -> u64 {
     start.saturating_add(u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX))
 }
