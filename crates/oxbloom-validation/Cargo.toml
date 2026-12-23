@@ -19,5 +19,7 @@ regex-syntax = "0.8.11"
 # `serde_names.rs` checks that the derive reports the names serde reads and writes.
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+# `tests/logs.rs` captures the `tracing` events of the pattern build failure.
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["std", "registry"] }
 # Compile-fail cases of the derive in `tests/ui.rs`.
 trybuild = "1.0.122"
