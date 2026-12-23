@@ -43,7 +43,11 @@ const READINESS_INCLUDE: &str = "management.health.readiness.include";
 /// - the [`ActuatorController`], which also serves `/loggers` with the feature `logging` when
 ///   there is a `LoggingSystem` bean. Without the feature `security` nothing authenticates the
 ///   actuator endpoints, so boot logs a `warn` event at the target `oxbloom::boot` when it
-///   registers the loggers routes, which can change log levels;
+///   registers the loggers routes, which can change log levels. With the feature `metrics`
+///   and a `MeterRegistry` bean (from `MetricsAutoConfiguration` or the application), the
+///   controller also serves `/metrics`, `/metrics/{name}` and `/prometheus`; without the
+///   feature `security`, boot logs one `warn` event at the same target when it registers them
+///   (unless both are switched off by `management.endpoint.<id>.enabled`);
 /// - with the feature `ssl` and an `SslBundles` bean, an [`SslHealthIndicator`](oxbloom_actuator::SslHealthIndicator)
 ///   as `dyn HealthIndicator`, reading the time from the `dyn Clock` bean when there is one;
 /// - with a `data-*` feature and a `DataSources` bean, one `DataHealthIndicator` per data
@@ -271,8 +275,27 @@ fn actuator_controller(
     runner: Arc<HealthRunner>,
     info: Arc<Info>,
     #[cfg(feature = "logging")] logging: Option<Arc<oxbloom_logging::LoggingSystem>>,
+    #[cfg(feature = "metrics")] metrics: Option<Arc<oxbloom_observability::MeterRegistry>>,
 ) -> ActuatorController {
     let controller = ActuatorController::new((*settings).clone(), availability, runner, info);
+    #[cfg(feature = "metrics")]
+    let controller = match metrics {
+        Some(registry) => {
+            // Without `security` nothing authenticates the actuator routes, and the metrics
+            // endpoints show the application's meters to every client. The text names the
+            // endpoints only, never a meter or a value.
+            #[cfg(not(feature = "security"))]
+            if settings.metrics_enabled || settings.prometheus_enabled {
+                tracing::warn!(
+                    target: "oxbloom::boot",
+                    "the actuator metrics and prometheus endpoints are unauthenticated without \
+                     the security feature"
+                );
+            }
+            controller.with_metrics(registry)
+        }
+        None => controller,
+    };
     #[cfg(feature = "logging")]
     let controller = match logging {
         Some(logging) => {
@@ -365,8 +388,9 @@ impl crate::SecurityCustomizer for PublicHealth {
 }
 
 /// Exactly the keys `ActuatorSettings::from_config` reads (pinned by a test): nine, because
-/// `management.endpoint.<id>.enabled` is one key per endpoint id.
-static MANAGEMENT: [PropertyMetadata; 9] = [
+/// `management.endpoint.<id>.enabled` is one key per endpoint id, and with the feature
+/// `metrics` the two switches of the metrics endpoints.
+static MANAGEMENT: [PropertyMetadata; 9 + 2 * cfg!(feature = "metrics") as usize] = [
     PropertyMetadata::new(
         "management.endpoints.enabled",
         "bool",
@@ -406,6 +430,22 @@ static MANAGEMENT: [PropertyMetadata; 9] = [
         Some("true"),
         "`false` removes `/loggers` (404). The endpoint needs the `logging` feature and a \
          `LoggingSystem` bean.",
+    ),
+    #[cfg(feature = "metrics")]
+    PropertyMetadata::new(
+        "management.endpoint.metrics.enabled",
+        "bool",
+        Some("true"),
+        "`false` removes `/metrics` and `/metrics/{name}` (404). The endpoints need the \
+         `metrics` feature and a `MeterRegistry` bean.",
+    ),
+    #[cfg(feature = "metrics")]
+    PropertyMetadata::new(
+        "management.endpoint.prometheus.enabled",
+        "bool",
+        Some("true"),
+        "`false` removes `/prometheus` (404). The endpoint needs the `metrics` feature and a \
+         `MeterRegistry` bean.",
     ),
     PropertyMetadata::new(
         "management.health.show-details",

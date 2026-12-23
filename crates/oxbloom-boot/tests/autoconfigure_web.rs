@@ -526,11 +526,13 @@ async fn metadata_keys_match_server() {
 #[tokio::test]
 async fn auto_configurations_order_by_feature() {
     // `ssl` adds `SslAutoConfiguration`, which the web server also runs after; `actuator` adds
-    // `ActuatorAutoConfiguration`, which runs before it; `tasks` adds `TasksAutoConfiguration`
+    // `ActuatorAutoConfiguration`, which runs before it; `metrics` adds
+    // `MetricsAutoConfiguration`, which runs before both; `tasks` adds `TasksAutoConfiguration`
     // and `RetryAutoConfiguration`; `http-client` adds `HttpClientAutoConfiguration`; `oauth2`
     // adds `OAuth2ClientAutoConfiguration`; any `data-*` feature adds `DataAutoConfiguration`.
     let ssl = usize::from(cfg!(feature = "ssl"));
     let actuator = usize::from(cfg!(feature = "actuator"));
+    let metrics = usize::from(cfg!(feature = "metrics"));
     let tasks = 2 * usize::from(cfg!(feature = "tasks"));
     let http_client = usize::from(cfg!(feature = "http-client"));
     let oauth2 = usize::from(cfg!(feature = "oauth2"));
@@ -542,7 +544,7 @@ async fn auto_configurations_order_by_feature() {
     // `security` has four auto-configurations and `web` two.
     assert_eq!(
         auto_configurations().len(),
-        6 + ssl + actuator + tasks + http_client + oauth2 + data
+        6 + ssl + actuator + metrics + tasks + http_client + oauth2 + data
     );
     #[allow(unused_mut)]
     let mut after = vec![ConfigRef::of::<SecurityAutoConfiguration>()];

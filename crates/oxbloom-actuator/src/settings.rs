@@ -12,7 +12,9 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(5);
 /// `management.endpoints.health.public`, `management.endpoint.<id>.enabled` for the ids
 /// `health`, `info`, `loggers`, `metrics` and `prometheus`, `management.health.show-details` (`never`, the default, or
 /// `always`), `management.health.timeout` (default 5 seconds) and
-/// `management.health.readiness.include`. A key that is not listed, directly under
+/// `management.health.readiness.include`. With the feature `metrics`, the section
+/// `management.metrics` is left to `oxbloom_observability::MetricsSettings`. A key that is not
+/// listed, directly under
 /// `management`, `management.endpoints`, `management.endpoint` or `management.health`, is a
 /// [`ConfigError`] that names the key and lists the valid ones, as under `ssl`.
 ///
@@ -96,6 +98,10 @@ struct RawManagement {
     endpoints: RawEndpoints,
     endpoint: RawEndpoint,
     health: RawHealth,
+    /// The `management.metrics` section belongs to `MetricsSettings` of
+    /// `oxbloom-observability`, which reads and checks it; here it is only skipped.
+    #[cfg(feature = "metrics")]
+    metrics: serde::de::IgnoredAny,
 }
 
 #[derive(Default, Deserialize)]

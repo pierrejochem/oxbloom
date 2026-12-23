@@ -19,6 +19,9 @@ logging = ["dep:oxbloom-logging", "dep:tracing", "oxbloom-actuator?/logging"]
 ssl = ["web", "dep:oxbloom-ssl", "oxbloom-ssl/di", "oxbloom-web/tls", "dep:tokio-rustls", "oxbloom-security?/jwks", "oxbloom-actuator?/ssl"]
 # `ActuatorAutoConfiguration`: the health, info and (with `logging`) loggers endpoints.
 actuator = ["web", "dep:oxbloom-actuator", "oxbloom-actuator/web"]
+# `MetricsAutoConfiguration`: the `oxbloom-observability` registry, the request timer filter and
+# the actuator endpoints `/metrics`, `/metrics/{name}` and `/prometheus`.
+metrics = ["actuator", "dep:oxbloom-observability", "oxbloom-observability/web", "oxbloom-actuator/metrics"]
 # `TasksAutoConfiguration`: the `oxbloom-tasks` scheduler of the `dyn Scheduling` beans.
 tasks = ["dep:oxbloom-tasks"]
 # `HttpClientAutoConfiguration`: the `dyn HttpClient` bean of the `http.client` keys. The client
@@ -51,6 +54,7 @@ oxbloom-di = { version = "0.1.0", path = "../oxbloom-di" }
 oxbloom-http-client = { version = "0.1.0", path = "../oxbloom-http-client", optional = true }
 oxbloom-logging = { version = "0.1.0", path = "../oxbloom-logging", optional = true }
 oxbloom-macros = { version = "0.1.0", path = "../oxbloom-macros" }
+oxbloom-observability = { version = "0.1.0", path = "../oxbloom-observability", optional = true }
 oxbloom-security = { version = "0.1.0", path = "../oxbloom-security", optional = true }
 oxbloom-ssl = { version = "0.1.0", path = "../oxbloom-ssl", optional = true }
 oxbloom-tasks = { version = "0.1.0", path = "../oxbloom-tasks", optional = true }
@@ -92,6 +96,10 @@ tokio-rustls = { version = "0.26.6", default-features = false }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["std", "fmt"] }
 trybuild = "1.0.122"
+
+[[test]]
+name = "metrics_autoconfig"
+required-features = ["metrics", "security"]
 
 [[test]]
 name = "autoconfigure_data_migrate"

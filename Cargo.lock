@@ -1818,6 +1818,7 @@ dependencies = [
  "oxbloom-http-client",
  "oxbloom-logging",
  "oxbloom-macros",
+ "oxbloom-observability",
  "oxbloom-security",
  "oxbloom-ssl",
  "oxbloom-tasks",

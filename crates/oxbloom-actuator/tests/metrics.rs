@@ -317,6 +317,18 @@ fn settings_accept_the_new_endpoint_ids_and_still_reject_unknown_ones() {
     );
 }
 
+#[test]
+fn settings_leave_the_management_metrics_section_to_the_metrics_settings() {
+    let config = Config::from_str(
+        "[management.metrics]\nmax-series = 5\nbogus = 1\n[management.metrics.timer]\nbuckets = [1]",
+    )
+    .unwrap();
+    assert_eq!(
+        ActuatorSettings::from_config(&config).unwrap(),
+        ActuatorSettings::default()
+    );
+}
+
 // A small parser for the Prometheus text format 0.0.4.
 
 #[derive(Debug)]

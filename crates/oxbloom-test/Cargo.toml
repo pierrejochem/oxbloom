@@ -76,7 +76,9 @@ bytes = "1.12.1"
 # `transaction_with_retry`, and the migrations that the `DataService` runs at startup
 # (`data-migrate`, which builds nothing without a driver feature).
 oxbloom-actuator = { version = "0.1.0", path = "../oxbloom-actuator", features = ["data"] }
-oxbloom-boot = { version = "0.1.0", path = "../oxbloom-boot", features = ["actuator", "data-migrate"] }
+# `metrics` for `tests/metrics_open.rs`, which runs the metrics endpoints of a boot built
+# without `security` (`cargo test -p oxbloom-test --features web`).
+oxbloom-boot = { version = "0.1.0", path = "../oxbloom-boot", features = ["actuator", "data-migrate", "metrics"] }
 oxbloom-tasks = { version = "0.1.0", path = "../oxbloom-tasks" }
 http = "1.5.0"
 jsonwebtoken = { version = "12.0.0", features = ["rust_crypto"] }

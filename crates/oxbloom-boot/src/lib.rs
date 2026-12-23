@@ -95,6 +95,11 @@
 //! health, info and (with `logging`) loggers endpoints of `oxbloom-actuator` and keeps the
 //! readiness state in step with the run: accepting at `ready`, refusing at `stopping`.
 //!
+//! Cargo feature `metrics` (implies `actuator`) adds `MetricsAutoConfiguration`, which
+//! registers the `oxbloom_observability::MeterRegistry` of the `management.metrics.*` keys,
+//! the `process.uptime` gauge and the filter that times every HTTP request, and serves the
+//! actuator endpoints `/metrics`, `/metrics/{name}` and `/prometheus`.
+//!
 //! Cargo feature `tasks` adds `TasksAutoConfiguration`, which runs the `#[scheduled]` methods
 //! of every `dyn Scheduling` bean with the `oxbloom-tasks` scheduler, configured by the
 //! `tasks.scheduling.*` keys, `SchedulerService`, which starts it after the web server and
@@ -195,6 +200,8 @@ pub use autoconfig::{AutoConfiguration, AutoConfigurations, ConfigRef};
 pub use autoconfigure::ActuatorAutoConfiguration;
 #[cfg(feature = "http-client")]
 pub use autoconfigure::HttpClientAutoConfiguration;
+#[cfg(feature = "metrics")]
+pub use autoconfigure::MetricsAutoConfiguration;
 #[cfg(feature = "oauth2")]
 pub use autoconfigure::OAuth2ClientAutoConfiguration;
 #[cfg(feature = "ssl")]

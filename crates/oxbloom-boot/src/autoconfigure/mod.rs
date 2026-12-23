@@ -18,6 +18,8 @@ mod data;
 mod http_client;
 #[cfg(feature = "security")]
 mod jwt;
+#[cfg(feature = "metrics")]
+mod metrics;
 #[cfg(feature = "oauth2")]
 mod oauth2;
 #[cfg(feature = "oauth2")]
@@ -73,6 +75,8 @@ pub(crate) use data::{DataUnreachable, SourceBuildError};
 pub use http_client::HttpClientAutoConfiguration;
 #[cfg(feature = "security")]
 pub use jwt::JwtDecoderAutoConfiguration;
+#[cfg(feature = "metrics")]
+pub use metrics::MetricsAutoConfiguration;
 #[cfg(feature = "oauth2")]
 pub(crate) use oauth2::{
     BASE_URL as OAUTH2_BASE_URL, FAILURE_URL as OAUTH2_FAILURE_URL, OAuth2LoginError,
@@ -101,7 +105,8 @@ use crate::autoconfig::AutoConfigurations;
 /// The auto-configurations of the enabled features, in order: with `security`,
 /// `JwtDecoderAutoConfiguration`, `PasswordEncoderAutoConfiguration`,
 /// `SessionAutoConfiguration` and then `SecurityAutoConfiguration`; with `ssl`,
-/// `SslAutoConfiguration`; with `actuator`, `ActuatorAutoConfiguration`; with `web`,
+/// `SslAutoConfiguration`; with `metrics`, `MetricsAutoConfiguration`; with `actuator`,
+/// `ActuatorAutoConfiguration`; with `web`,
 /// `RequestLogAutoConfiguration` and then `WebServerAutoConfiguration` (after the others when
 /// several features are on); with `tasks`, `TasksAutoConfiguration` and then
 /// `RetryAutoConfiguration`; with `http-client`, `HttpClientAutoConfiguration`; with `oauth2`,
@@ -115,10 +120,11 @@ use crate::autoconfig::AutoConfigurations;
 /// use oxbloom_boot::{Banner, OxbloomApplication, OxbloomApplicationBuilder, auto_configurations};
 /// use oxbloom_config::Config;
 ///
-/// // `security` adds four auto-configurations, `ssl` one, `actuator` one, `web` two, `tasks`
-/// // two, `http-client` one, `oauth2` one and the `data-*` features one together.
+/// // `security` adds four auto-configurations, `ssl` one, `metrics` one, `actuator` one, `web`
+/// // two, `tasks` two, `http-client` one, `oauth2` one and the `data-*` features one together.
 /// let expected = 4 * usize::from(cfg!(feature = "security"))
 ///     + usize::from(cfg!(feature = "ssl"))
+///     + usize::from(cfg!(feature = "metrics"))
 ///     + usize::from(cfg!(feature = "actuator"))
 ///     + 2 * usize::from(cfg!(feature = "web"))
 ///     + 2 * usize::from(cfg!(feature = "tasks"))
@@ -193,8 +199,18 @@ use crate::autoconfig::AutoConfigurations;
 /// #[cfg(feature = "actuator")]
 /// {
 ///     use oxbloom_boot::ActuatorAutoConfiguration;
-///     assert_eq!(keys(all(), "management."), 9);
-///     assert_eq!(keys(all().exclude::<ActuatorAutoConfiguration>(), "management."), 0);
+///     // `metrics` adds the endpoint switches `management.endpoint.metrics.enabled` and
+///     // `management.endpoint.prometheus.enabled` to the actuator's 9 keys, and the 5
+///     // `management.metrics` keys of `MetricsAutoConfiguration`.
+///     let (actuator, metrics) = if cfg!(feature = "metrics") { (11, 5) } else { (9, 0) };
+///     assert_eq!(keys(all(), "management."), actuator + metrics);
+///     assert_eq!(keys(all().exclude::<ActuatorAutoConfiguration>(), "management."), metrics);
+/// }
+/// #[cfg(feature = "metrics")]
+/// {
+///     use oxbloom_boot::MetricsAutoConfiguration;
+///     assert_eq!(keys(all(), "management.metrics."), 5);
+///     assert_eq!(keys(all().exclude::<MetricsAutoConfiguration>(), "management.metrics."), 0);
 /// }
 /// #[cfg(feature = "tasks")]
 /// {
@@ -231,6 +247,8 @@ pub fn auto_configurations() -> AutoConfigurations {
         .add::<SecurityAutoConfiguration>();
     #[cfg(feature = "ssl")]
     let list = list.add::<SslAutoConfiguration>();
+    #[cfg(feature = "metrics")]
+    let list = list.add::<MetricsAutoConfiguration>();
     #[cfg(feature = "actuator")]
     let list = list.add::<ActuatorAutoConfiguration>();
     #[cfg(feature = "web")]

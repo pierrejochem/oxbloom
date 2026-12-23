@@ -417,14 +417,19 @@ async fn ssl_indicator_registered_with_bundles() {
         .await;
 }
 
-/// A sample TOML value for each `management` key, in the order of the metadata.
-const SAMPLES: [(&str, &str); 9] = [
+/// A sample TOML value for each `management` key, in the order of the metadata. The feature
+/// `metrics` adds the switches of the metrics endpoints.
+const SAMPLES: [(&str, &str); 9 + 2 * cfg!(feature = "metrics") as usize] = [
     ("management.endpoints.enabled", "false"),
     ("management.endpoints.base-path", "\"/ops\""),
     ("management.endpoints.health.public", "true"),
     ("management.endpoint.health.enabled", "false"),
     ("management.endpoint.info.enabled", "false"),
     ("management.endpoint.loggers.enabled", "false"),
+    #[cfg(feature = "metrics")]
+    ("management.endpoint.metrics.enabled", "false"),
+    #[cfg(feature = "metrics")]
+    ("management.endpoint.prometheus.enabled", "false"),
     ("management.health.show-details", "\"always\""),
     ("management.health.timeout", "\"2s\""),
     ("management.health.readiness.include", "[\"db\"]"),
@@ -454,6 +459,8 @@ fn metadata_matches_keys_read() {
     let s = read(&all).unwrap();
     assert!(!s.enabled && s.health_public && s.show_details);
     assert!(!s.health_enabled && !s.info_enabled && !s.loggers_enabled);
+    #[cfg(feature = "metrics")]
+    assert!(!s.metrics_enabled && !s.prometheus_enabled);
     assert_eq!(s.base_path, "/ops");
     assert_eq!(s.timeout, Duration::from_secs(2));
     assert_eq!(s.readiness_include, ["db"]);

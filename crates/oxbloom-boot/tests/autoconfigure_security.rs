@@ -478,13 +478,15 @@ fn auto_configurations_lists_both_and_metadata_follows_exclusion() {
     // `security` has four: `JwtDecoderAutoConfiguration`, `PasswordEncoderAutoConfiguration`,
     // `SessionAutoConfiguration` and `SecurityAutoConfiguration`.
     // `web` adds `RequestLogAutoConfiguration` and `WebServerAutoConfiguration`, `ssl` adds
-    // `SslAutoConfiguration`, `actuator` adds `ActuatorAutoConfiguration`, `tasks` adds
+    // `SslAutoConfiguration`, `actuator` adds `ActuatorAutoConfiguration`, `metrics` adds
+    // `MetricsAutoConfiguration`, `tasks` adds
     // `TasksAutoConfiguration` and `RetryAutoConfiguration`, `http-client` adds
     // `HttpClientAutoConfiguration`, `oauth2` adds `OAuth2ClientAutoConfiguration`, and any
     // `data-*` feature adds `DataAutoConfiguration`.
     let web = 2 * usize::from(cfg!(feature = "web"));
     let ssl = usize::from(cfg!(feature = "ssl"));
     let actuator = usize::from(cfg!(feature = "actuator"));
+    let metrics = usize::from(cfg!(feature = "metrics"));
     let tasks = 2 * usize::from(cfg!(feature = "tasks"));
     let http_client = usize::from(cfg!(feature = "http-client"));
     let oauth2 = usize::from(cfg!(feature = "oauth2"));
@@ -495,7 +497,7 @@ fn auto_configurations_lists_both_and_metadata_follows_exclusion() {
     )));
     assert_eq!(
         auto_configurations().len(),
-        4 + web + ssl + actuator + tasks + http_client + oauth2 + data
+        4 + web + ssl + actuator + metrics + tasks + http_client + oauth2 + data
     );
     let with = OxbloomApplication::builder()
         .auto_configurations(auto_configurations())
