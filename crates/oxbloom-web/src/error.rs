@@ -3,10 +3,17 @@ use http::StatusCode;
 
 use crate::{IntoResponse, Response};
 
-/// A value of an extension member of a problem body: a string, an integer or a boolean.
+/// A value of an extension member of a problem body: a string, an integer, a boolean, a list or
+/// a map.
 ///
 /// The enum is `#[non_exhaustive]`, so more kinds of values can follow: a `match` outside
-/// `oxbloom-web` needs a wildcard arm. Build values with `From` (or the variants).
+/// `oxbloom-web` needs a wildcard arm, and a custom [`ErrorRenderer`](crate::ErrorRenderer) must
+/// handle [`ErrorValue::List`] and [`ErrorValue::Map`] or skip them there. Build values with
+/// `From` (or the variants).
+///
+/// The [`ProblemRenderer`](crate::ProblemRenderer) escapes every string and map key itself, so a
+/// value can hold any text. It writes at most 8 levels of nesting, counting a top-level
+/// extension value as level 1; a value at level 9 is written as `null`.
 ///
 /// # Examples
 ///
@@ -17,13 +24,19 @@ use crate::{IntoResponse, Response};
 /// assert_eq!(ErrorValue::from(5_i64), ErrorValue::Int(5));
 /// assert_eq!(ErrorValue::from(true), ErrorValue::Bool(true));
 ///
-/// let text = match ErrorValue::from(5_i64) {
-///     ErrorValue::Str(s) => s,
-///     ErrorValue::Int(i) => i.to_string(),
-///     ErrorValue::Bool(b) => b.to_string(),
-///     _ => String::new(), // required: the enum is non-exhaustive
-/// };
-/// assert_eq!(text, "5");
+/// fn describe(value: &ErrorValue) -> String {
+///     match value {
+///         ErrorValue::Str(s) => s.clone(),
+///         ErrorValue::Int(i) => i.to_string(),
+///         ErrorValue::Bool(b) => b.to_string(),
+///         ErrorValue::List(items) => format!("{} items", items.len()),
+///         ErrorValue::Map(members) => format!("{} members", members.len()),
+///         _ => String::new(), // required: the enum is non-exhaustive
+///     }
+/// }
+/// assert_eq!(describe(&ErrorValue::from(5_i64)), "5");
+/// let list = ErrorValue::List(vec!["a".into(), ErrorValue::Map(vec![("n".into(), 1_i64.into())])]);
+/// assert_eq!(describe(&list), "2 items");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -34,6 +47,33 @@ pub enum ErrorValue {
     Int(i64),
     /// A JSON boolean.
     Bool(bool),
+    /// A JSON array of values, in order.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use oxbloom_web::ErrorValue;
+    ///
+    /// let codes = ErrorValue::List(vec!["length".into(), "range".into()]);
+    /// assert!(matches!(codes, ErrorValue::List(ref items) if items.len() == 2));
+    /// ```
+    List(Vec<ErrorValue>),
+    /// A JSON object whose members are written in order. Keys are not checked for duplicates,
+    /// and a key equal to a built-in problem member (such as `type`) is kept here, because only
+    /// top-level extension keys can collide with the built-in members.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use oxbloom_web::ErrorValue;
+    ///
+    /// let error = ErrorValue::Map(vec![
+    ///     ("field".to_owned(), "name".into()),
+    ///     ("code".to_owned(), "length".into()),
+    /// ]);
+    /// assert!(matches!(error, ErrorValue::Map(ref members) if members[0].0 == "field"));
+    /// ```
+    Map(Vec<(String, ErrorValue)>),
 }
 
 impl From<&str> for ErrorValue {

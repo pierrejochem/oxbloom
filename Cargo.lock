@@ -2092,6 +2092,7 @@ dependencies = [
  "oxbloom-core",
  "oxbloom-di",
  "oxbloom-macros",
+ "oxbloom-validation",
  "rcgen",
  "rustls",
  "serde",

@@ -17,8 +17,9 @@
 //!   `Last-Modified` and `Cache-Control` and answers conditional requests with 304.
 //! - Features: `json` (on by default) adds `Json`, `Request::json` and the `Accept` check;
 //!   `gzip`, `brotli` and `zstd` each enable one codec of the compression filter and `compression`
-//!   (on by default) enables all three; `di` adds `App::controller`. CORS and static resources
-//!   need no feature.
+//!   (on by default) enables all three; `di` adds `App::controller`; `validation` (off by
+//!   default, turns on `json`) adds `Request::json_valid`. CORS and static resources need no
+//!   feature.
 //! - Errors: handlers return an [`HttpError`] (or any `Result<T, E>` of [`IntoResponse`] types).
 //!   Every error answer, including 401 and 403 from the security chain, 404, 405, 413 and a
 //!   panic as 500, is rendered by one [`ErrorRenderer`]; the default [`ProblemRenderer`] writes
@@ -27,6 +28,11 @@
 //! - JSON (feature `json`, on by default): `Json` is a JSON response, `Request::json` parses a
 //!   request body (415 for a wrong `Content-Type`, 400 for an invalid body), and a built-in filter at
 //!   [`order::NEGOTIATION`] answers 406 when `Accept` excludes a `Json` response.
+//! - Validation (feature `validation`, off by default): `Request::json_valid` parses like
+//!   `Request::json` and then runs `oxbloom_validation::Validate`; a failing body is a 422
+//!   problem whose member `errors` lists each failing field with its `field`, `code` and
+//!   `message`, and whose member `truncated` is `true` when errors were dropped at the limit. The
+//!   application depends on `oxbloom-validation` itself, because the derive names it.
 //! - Server options: [`App::max_body_bytes`], [`App::header_read_timeout`],
 //!   [`App::shutdown_timeout`] and [`App::forwarded`]. With a trusted proxy list
 //!   ([`ForwardedConfig`], [`TrustedProxies`]) the client address, scheme and host come from
@@ -54,6 +60,8 @@ mod response;
 mod route;
 mod router;
 mod static_files;
+#[cfg(feature = "validation")]
+mod validation;
 
 pub use app::App;
 #[cfg(feature = "di")]
