@@ -378,6 +378,31 @@ async fn endpoints_need_authentication_with_the_default_chain() {
 }
 
 #[tokio::test]
+async fn a_routed_request_behind_the_security_chain_is_tagged_with_its_pattern() {
+    // The metrics filter is outside the security chain, so the router's pattern reaches it
+    // for a request that passed authentication.
+    let app = secured().config_str(jwt_section()).start().await;
+    let bearer = format!("Bearer {}", token());
+    let res = app
+        .client()
+        .get("/ping")
+        .header("authorization", bearer.as_str())
+        .send()
+        .await;
+    assert_eq!(res.status(), 200);
+    let res = app
+        .client()
+        .get("/actuator/prometheus")
+        .header("authorization", bearer.as_str())
+        .send()
+        .await;
+    assert_eq!(res.status(), 200);
+    let text = res.text();
+    assert!(text.contains("uri=\"/ping\""), "{text}");
+    app.stop().await;
+}
+
+#[tokio::test]
 async fn public_health_does_not_open_metrics() {
     let toml = format!(
         "{}[management.endpoints.health]\npublic = true\n",

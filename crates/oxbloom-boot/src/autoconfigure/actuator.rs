@@ -387,9 +387,11 @@ impl crate::SecurityCustomizer for PublicHealth {
     }
 }
 
-/// Exactly the keys `ActuatorSettings::from_config` reads (pinned by a test): nine, because
+/// The keys `ActuatorSettings::from_config` reads (pinned by a test): nine, because
 /// `management.endpoint.<id>.enabled` is one key per endpoint id, and with the feature
-/// `metrics` the two switches of the metrics endpoints.
+/// `metrics` the two switches of the metrics endpoints. Without the feature `metrics`,
+/// `from_config` still reads `management.endpoint.metrics.enabled` and
+/// `management.endpoint.prometheus.enabled`, but they are not listed here.
 static MANAGEMENT: [PropertyMetadata; 9 + 2 * cfg!(feature = "metrics") as usize] = [
     PropertyMetadata::new(
         "management.endpoints.enabled",
