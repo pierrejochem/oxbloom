@@ -10,7 +10,7 @@
 //! With the cargo feature `web`, `MetricsFilter` times the requests of an `oxbloom-web`
 //! application per route.
 //!
-//! With the cargo feature `tracing`, [`TraceContext`] carries a W3C trace context: a strict
+//! With the cargo feature `tracing`, `TraceContext` carries a W3C trace context: a strict
 //! `traceparent` parser, new random ids and a task-local context for application code.
 //!
 //! Do not put user identifiers or other unbounded values in a tag: each distinct value is a new
