@@ -546,13 +546,6 @@ impl MeterRegistry {
 
     /// Reads every exported meter, sorted by name and then by tag values. The series are copied
     /// under the lock; the values, including the gauge functions, are read after it is released.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the Prometheus and JSON views of Task 3 render it"
-        )
-    )]
     pub(crate) fn snapshot(&self) -> Vec<MeterSnapshot> {
         let listed: Vec<Listed> = {
             let state = self.lock();
@@ -630,7 +623,6 @@ fn read(series: &Series) -> SeriesValue {
 
 /// The plain data of one meter name at the time of a snapshot.
 #[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(not(test), expect(dead_code, reason = "Task 3 reads the fields"))]
 pub(crate) struct MeterSnapshot {
     pub(crate) name: String,
     pub(crate) kind: MeterKind,
@@ -643,7 +635,6 @@ pub(crate) struct MeterSnapshot {
 
 /// The tags and value of one series at the time of a snapshot.
 #[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(not(test), expect(dead_code, reason = "Task 3 reads the fields"))]
 pub(crate) struct SeriesSnapshot {
     /// The pairs of a key and a value, sorted by key.
     pub(crate) tags: Vec<(String, String)>,
@@ -652,7 +643,6 @@ pub(crate) struct SeriesSnapshot {
 
 /// The value of a series.
 #[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(not(test), expect(dead_code, reason = "Task 3 reads the values"))]
 pub(crate) enum SeriesValue {
     Counter(u64),
     Gauge(f64),
@@ -661,7 +651,6 @@ pub(crate) enum SeriesValue {
 
 /// The values of a timer at the time of a snapshot.
 #[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(not(test), expect(dead_code, reason = "Task 3 reads the fields"))]
 pub(crate) struct TimerSnapshot {
     pub(crate) count: u64,
     pub(crate) total: Duration,
