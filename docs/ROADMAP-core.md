@@ -53,7 +53,7 @@ Follow-ups, not yet done:
 ### C2: Configuration v2 (`oxbloom-config`)
 Fixes known gaps (list values from env, duplicate-spelling errors) and adds Boot's binding features.
 - `#[config_properties(prefix = "server")]` macro (already planned): binds, validates, registers as a bean.
-- Validation hook (a `Validate` trait, optional `validator` crate feature) with errors that name the key. The trait and derive exist since M4 (`oxbloom-validation`, ADR 0101); the hook in configuration binding stays open (C2b).
+- Validation hook with errors that name the key. M4 decided the trait: Oxbloom has its own `Validate` trait and derive in the crate `oxbloom-validation` (ADR 0101), and the `validator` crate is not used. The hook in configuration binding stays open (C2b).
 - Relaxed binding: `kebab-case`, `snake_case` and `camelCase` map to the same field in files and env.
 - Typed units: `Duration` (`30s`, `5m`), `DataSize` (`10MB`), booleans and enums from strings.
 - List and map overrides from env (`APP_X__0=`, comma-separated values).

@@ -70,7 +70,7 @@ Details that matter:
 
 ### `Option`
 
-A field written as `Option<T>` (also `std::option::Option<T>` and `core::option::Option<T>`) skips every rule except `required` when it is `None`, and checks the inner value when it is `Some`. A `custom` function on an `Option<String>` field gets the inner value. `Option<Option<T>>` unwraps one level, so for a PATCH body that tells a missing key from `null`, `required` fails only the outer `None` and `Some(None)` passes. A type alias for `Option` is not recognized: the derive reads the written type and would treat the alias as a plain type. Spell out `Option<..>` on a validated field.
+A field written as `Option<T>` (also `std::option::Option<T>` and `core::option::Option<T>`) skips every rule except `required` when it is `None`, and checks the inner value when it is `Some`. A `custom` function on an `Option<String>` field gets the inner value. `Option<Option<T>>` unwraps one level, so for a PATCH body that tells a missing key from `null`, `required` fails only the outer `None` and `Some(None)` passes. This needs a double-option deserialize helper on the field, because plain serde turns `null` into the outer `None`. A type alias for `Option` is not recognized: the derive reads the written type and would treat the alias as a plain type. Spell out `Option<..>` on a validated field.
 
 ### `custom` and `CustomError`
 
