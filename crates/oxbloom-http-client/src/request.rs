@@ -171,6 +171,30 @@ impl Request {
         Ok(())
     }
 
+    /// Removes every value of a header in place and reports whether there was one.
+    ///
+    /// The name is matched without regard to case. A name that is not a valid header name
+    /// removes nothing and returns `false`. Removing never marks the request as invalid and
+    /// never touches another header.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use oxbloom_http_client::Request;
+    ///
+    /// let mut request = Request::get("https://api.example.test/").header("Accept", "text/plain");
+    /// assert!(request.remove_header("accept"));
+    /// assert!(request.headers().is_empty());
+    /// assert!(!request.remove_header("accept"));
+    /// assert!(!request.remove_header("bad name"));
+    /// ```
+    pub fn remove_header(&mut self, name: &str) -> bool {
+        match HeaderName::from_bytes(name.as_bytes()) {
+            Ok(name) => self.headers.remove(name).is_some(),
+            Err(_) => false,
+        }
+    }
+
     /// Sets the body.
     ///
     /// # Examples

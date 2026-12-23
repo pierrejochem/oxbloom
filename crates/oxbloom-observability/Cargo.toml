@@ -10,10 +10,14 @@ rust-version.workspace = true
 web = ["dep:oxbloom-web", "dep:async-trait"]
 # W3C trace context types and the task-local context; implies `web`.
 tracing = ["web", "dep:tokio"]
+# `TracePropagation`, the `oxbloom-http-client` interceptor that carries the trace context; implies
+# `tracing`.
+http-client = ["tracing", "dep:oxbloom-http-client"]
 
 [dependencies]
 async-trait = { version = "0.1.92", optional = true }
 oxbloom-config = { version = "0.1.0", path = "../oxbloom-config" }
+oxbloom-http-client = { version = "0.1.0", path = "../oxbloom-http-client", default-features = false, optional = true }
 oxbloom-web = { version = "0.1.0", path = "../oxbloom-web", optional = true }
 serde = { version = "1.0.229", features = ["derive"] }
 tokio = { version = "1.54.1", features = ["rt"], optional = true }
@@ -22,7 +26,9 @@ tracing = "0.1.44"
 [dev-dependencies]
 async-trait = "0.1.92"
 http = "1.5.0"
+oxbloom-http-client = { version = "0.1.0", path = "../oxbloom-http-client", default-features = false, features = ["retry"] }
 oxbloom-logging = { version = "0.1.0", path = "../oxbloom-logging" }
+oxbloom-tasks = { version = "0.1.0", path = "../oxbloom-tasks" }
 serde_json = "1.0.154"
 tokio = { version = "1.54.1", features = ["rt", "rt-multi-thread", "macros", "time", "test-util"] }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["std", "registry"] }
@@ -46,3 +52,11 @@ required-features = ["tracing"]
 [[test]]
 name = "tracing_settings"
 required-features = ["tracing"]
+
+[[test]]
+name = "trace_propagation"
+required-features = ["http-client"]
+
+[[test]]
+name = "trace_propagation_event"
+required-features = ["http-client"]
