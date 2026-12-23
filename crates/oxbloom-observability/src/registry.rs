@@ -101,6 +101,22 @@ struct State {
     /// The names refused by `max-series` that were already logged. Each is a registered name,
     /// so the set is bounded by `max-meters`.
     warned_series: HashSet<String>,
+    /// Every family and sample name that the exported meters produce, with the meter name that
+    /// owns it. It is how two meter names that export the same text are told apart.
+    exported: HashMap<String, String>,
+}
+
+/// Returns the family and sample names that a meter of this kind exports in the Prometheus text.
+fn exported_names(name: &str, kind: MeterKind) -> Vec<String> {
+    let base = name.replace('.', "_");
+    match kind {
+        MeterKind::Counter => vec![format!("{base}_total")],
+        MeterKind::Gauge => vec![base],
+        MeterKind::Timer => ["", "_bucket", "_sum", "_count", "_max"]
+            .iter()
+            .map(|suffix| format!("{base}_seconds{suffix}"))
+            .collect(),
+    }
 }
 
 /// The outcome of a lookup under the lock.
@@ -233,12 +249,17 @@ impl MeterRegistry {
                 base_unit: None,
             },
         )]);
+        let exported = exported_names(DROPPED, MeterKind::Counter)
+            .into_iter()
+            .map(|exported| (exported, DROPPED.to_owned()))
+            .collect();
         MeterRegistry {
             state: Mutex::new(State {
                 families,
                 descriptions,
                 warned_meters: HashSet::new(),
                 warned_series: HashSet::new(),
+                exported,
             }),
             max_meters: limits.max_meters,
             max_series: limits.max_series,
@@ -432,6 +453,10 @@ impl MeterRegistry {
         validate_name(name)?;
         tags.validate()?;
         let (keys, values) = tags.split();
+        // The key `le` is the bucket bound of the histogram a timer is exported as.
+        if wanted.kind() == MeterKind::Timer && keys.iter().any(|key| key == "le") {
+            return Err(MeterError::InvalidTag);
+        }
         let found = self.find_or_create(name, keys, values, &wanted)?;
         match found {
             Found::Series(series) => Ok(series),
@@ -497,6 +522,19 @@ impl MeterRegistry {
                 log,
             }));
         }
+        // The exported names must be free; refused meters never take names.
+        let exports = exported_names(name, wanted.kind());
+        if exports.iter().any(|exported| {
+            state
+                .exported
+                .get(exported)
+                .is_some_and(|owner| owner != name)
+        }) {
+            return Err(MeterError::Conflict);
+        }
+        for exported in exports {
+            state.exported.insert(exported, name.to_owned());
+        }
         let mut family = Family {
             kind: wanted.kind(),
             keys,
@@ -552,44 +590,61 @@ impl MeterRegistry {
             state
                 .families
                 .iter()
-                .map(|(name, family)| {
-                    let description = state.descriptions.get(name).cloned().unwrap_or_default();
-                    let series = family
-                        .series
-                        .iter()
-                        .map(|(values, series)| (values.clone(), series.clone()))
-                        .collect();
-                    Listed {
-                        name: name.clone(),
-                        kind: family.kind,
-                        description,
-                        keys: family.keys.clone(),
-                        series,
-                    }
-                })
+                .map(|(name, family)| list(&state, name, family))
                 .collect()
         };
-        listed
+        listed.into_iter().map(finish).collect()
+    }
+
+    /// Reads one exported meter name, or returns `None` when it is unknown. Only the series of
+    /// that name are copied and read, so the gauge functions of other names are not called.
+    pub(crate) fn snapshot_one(&self, name: &str) -> Option<MeterSnapshot> {
+        let listed = {
+            let state = self.lock();
+            let family = state.families.get(name)?;
+            list(&state, name, family)
+        };
+        Some(finish(listed))
+    }
+
+    /// Returns the exported meter names, sorted, without reading any value.
+    pub(crate) fn family_names(&self) -> Vec<String> {
+        self.lock().families.keys().cloned().collect()
+    }
+}
+
+/// Copies the series of one family, under the lock.
+fn list(state: &State, name: &str, family: &Family) -> Listed {
+    Listed {
+        name: name.to_owned(),
+        kind: family.kind,
+        description: state.descriptions.get(name).cloned().unwrap_or_default(),
+        keys: family.keys.clone(),
+        series: family
+            .series
+            .iter()
+            .map(|(values, series)| (values.clone(), series.clone()))
+            .collect(),
+    }
+}
+
+/// Reads the values of a copied family, after the lock is released.
+fn finish(mut listed: Listed) -> MeterSnapshot {
+    listed.series.sort_by(|a, b| a.0.cmp(&b.0));
+    let keys = listed.keys;
+    MeterSnapshot {
+        name: listed.name,
+        kind: listed.kind,
+        description: listed.description.text,
+        base_unit: listed.description.base_unit,
+        series: listed
+            .series
             .into_iter()
-            .map(|mut listed| {
-                listed.series.sort_by(|a, b| a.0.cmp(&b.0));
-                let keys = listed.keys;
-                MeterSnapshot {
-                    name: listed.name,
-                    kind: listed.kind,
-                    description: listed.description.text,
-                    base_unit: listed.description.base_unit,
-                    series: listed
-                        .series
-                        .into_iter()
-                        .map(|(values, series)| SeriesSnapshot {
-                            tags: keys.iter().cloned().zip(values).collect(),
-                            value: read(&series),
-                        })
-                        .collect(),
-                }
+            .map(|(values, series)| SeriesSnapshot {
+                tags: keys.iter().cloned().zip(values).collect(),
+                value: read(&series),
             })
-            .collect()
+            .collect(),
     }
 }
 

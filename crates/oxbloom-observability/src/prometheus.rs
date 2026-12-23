@@ -58,8 +58,8 @@ impl MeterRegistry {
     }
 }
 
-/// Adds the families of one meter name. A family whose name is already taken by another meter
-/// is left out, so the output never has two `# TYPE` lines for one name.
+/// Adds the families of one meter name. The registry refuses meter names that export the same
+/// text, so a family name is never taken twice.
 fn add_meter(families: &mut BTreeMap<String, Family>, meter: &MeterSnapshot) {
     let base = meter.name.replace('.', "_");
     let help = if meter.description.is_empty() {
@@ -85,11 +85,11 @@ fn add_meter(families: &mut BTreeMap<String, Family>, meter: &MeterSnapshot) {
     for series in &meter.series {
         render_series(&name, series, &mut main, &mut max);
     }
-    if let std::collections::btree_map::Entry::Vacant(slot) = families.entry(name.clone()) {
-        slot.insert(main);
-        if meter.kind == MeterKind::Timer {
-            families.entry(format!("{name}_max")).or_insert(max);
-        }
+    let taken = families.insert(name.clone(), main).is_some();
+    debug_assert!(!taken, "two meters export the same family");
+    if meter.kind == MeterKind::Timer {
+        let taken = families.insert(format!("{name}_max"), max).is_some();
+        debug_assert!(!taken, "two meters export the same family");
     }
 }
 
@@ -106,32 +106,25 @@ fn render_series(name: &str, series: &SeriesSnapshot, main: &mut Family, max: &m
                 .push((tags.clone(), line(name, tags, None, &number(*v))));
         }
         SeriesValue::Timer(timer) => {
-            // A user tag called `le` would clash with the bucket bound, so it is renamed.
-            let tags: Vec<(String, String)> = tags
-                .iter()
-                .map(|(k, v)| {
-                    let key = if k == "le" { "exported_le" } else { k };
-                    (key.to_owned(), v.clone())
-                })
-                .collect();
+            // The registry refuses the tag key `le` on a timer, so the bound cannot clash.
             let mut lines = String::new();
             for (bound, count) in &timer.buckets {
                 lines.push_str(&line(
                     &format!("{name}_bucket"),
-                    &tags,
+                    tags,
                     Some(&number(*bound)),
                     &count.to_string(),
                 ));
             }
             lines.push_str(&line(
                 &format!("{name}_sum"),
-                &tags,
+                tags,
                 None,
                 &number(timer.total.as_secs_f64()),
             ));
             lines.push_str(&line(
                 &format!("{name}_count"),
-                &tags,
+                tags,
                 None,
                 &timer.count.to_string(),
             ));
@@ -140,7 +133,7 @@ fn render_series(name: &str, series: &SeriesSnapshot, main: &mut Family, max: &m
                 tags.clone(),
                 line(
                     &format!("{name}_max"),
-                    &tags,
+                    tags,
                     None,
                     &number(timer.max.as_secs_f64()),
                 ),

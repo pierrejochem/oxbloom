@@ -62,8 +62,7 @@ impl MeterRegistry {
     /// ```
     #[must_use]
     pub fn names(&self) -> Vec<String> {
-        // The snapshot is sorted by name already.
-        self.snapshot().into_iter().map(|m| m.name).collect()
+        self.family_names()
     }
 
     /// Describes one meter name over the series whose tags contain every pair of `filter`.
@@ -90,7 +89,7 @@ impl MeterRegistry {
         if validate_name(name).is_err() {
             return None;
         }
-        let meter = self.snapshot().into_iter().find(|m| m.name == name)?;
+        let meter = self.snapshot_one(name)?;
         view_of(&meter, filter)
     }
 }

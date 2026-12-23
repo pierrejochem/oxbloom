@@ -371,3 +371,32 @@ fn names_are_sorted() {
         assert!(names.iter().any(|n| n == expected), "missing {expected}");
     }
 }
+
+#[test]
+fn names_and_describe_do_not_call_an_unrelated_gauge_fn() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&calls);
+    let registry = MeterRegistry::default();
+    registry
+        .gauge_fn("other.level", Tags::none(), move || {
+            seen.fetch_add(1, Ordering::SeqCst);
+            1.0
+        })
+        .unwrap();
+    registry
+        .counter("mine.hits", Tags::none())
+        .unwrap()
+        .increment();
+    assert!(registry.names().contains(&"other.level".to_owned()));
+    assert!(registry.describe("mine.hits", &[]).is_some());
+    assert!(registry.describe("unknown.name", &[]).is_none());
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    // The whole-registry render and the describe of its own name do call it.
+    let _ = registry.describe("other.level", &[]);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let _ = registry.render_prometheus();
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}

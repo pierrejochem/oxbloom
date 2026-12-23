@@ -499,3 +499,66 @@ fn timer_guard_records_on_drop() {
         "a guard dropped during a panic records too"
     );
 }
+
+#[test]
+fn exported_name_collisions_are_conflicts_in_both_orders() {
+    let registry = MeterRegistry::default();
+    registry.counter("a", Tags::none()).unwrap();
+    assert_eq!(
+        registry.gauge("a.total", Tags::none()).unwrap_err(),
+        MeterError::Conflict
+    );
+    let other = MeterRegistry::default();
+    other.gauge("a.total", Tags::none()).unwrap();
+    assert_eq!(
+        other.counter("a", Tags::none()).unwrap_err(),
+        MeterError::Conflict
+    );
+    // A refused name takes nothing and is not exported.
+    assert_eq!(registry.series_count("a.total"), 0);
+}
+
+#[test]
+fn a_timer_conflicts_with_gauges_that_export_its_sample_names() {
+    let registry = MeterRegistry::default();
+    registry.timer("a", Tags::none()).unwrap();
+    assert_eq!(
+        registry.gauge("a.seconds.count", Tags::none()).unwrap_err(),
+        MeterError::Conflict
+    );
+    assert_eq!(
+        registry.gauge("a.seconds", Tags::none()).unwrap_err(),
+        MeterError::Conflict
+    );
+    // Each of these gauges would export a sample name or a family that the timer already owns.
+    for name in ["a.seconds.bucket", "a.seconds.sum", "a.seconds.max"] {
+        assert_eq!(
+            registry.gauge(name, Tags::none()).unwrap_err(),
+            MeterError::Conflict,
+            "{name}"
+        );
+    }
+    // The counter `a.seconds` exports only `a_seconds_total`.
+    registry.counter("a.seconds", Tags::none()).unwrap();
+}
+
+#[test]
+fn the_same_name_with_other_tags_is_shared_not_a_conflict() {
+    let registry = MeterRegistry::default();
+    registry.counter("a", Tags::of([("k", "1")])).unwrap();
+    registry.counter("a", Tags::of([("k", "2")])).unwrap();
+    assert_eq!(registry.series_count("a"), 2);
+}
+
+#[test]
+fn a_timer_refuses_the_tag_key_le_but_counters_and_gauges_may_use_it() {
+    let registry = MeterRegistry::default();
+    assert_eq!(
+        registry
+            .timer("t.one", Tags::of([("le", "1")]))
+            .unwrap_err(),
+        MeterError::InvalidTag
+    );
+    registry.counter("c.one", Tags::of([("le", "1")])).unwrap();
+    registry.gauge("g.one", Tags::of([("le", "1")])).unwrap();
+}
