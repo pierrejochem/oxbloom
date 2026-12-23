@@ -339,7 +339,7 @@ fn read(config: &Config) -> Result<OtlpSettings, ConfigError> {
             format!("is required when {ENABLED} is true"),
         ));
     }
-    let headers = headers(raw.headers.unwrap_or_default())?;
+    let headers = headers(raw.headers.unwrap_or_default().into_iter())?;
     let timeout = within(raw.timeout, defaults.timeout, TIMEOUT, 1, 60_000)?;
     let max_queue_size = within_count(
         raw.max_queue_size,
@@ -388,6 +388,55 @@ fn read(config: &Config) -> Result<OtlpSettings, ConfigError> {
         flush_interval,
         service_name,
     })
+}
+
+/// Checks hand-built settings with the limits of [`OtlpSettings::from_config`]: the endpoint is
+/// required and valid, and every number, the service name and the headers are within their
+/// limits. Returns the headers with lowercase names, sorted by name. No error shows a value.
+#[cfg(feature = "otlp")]
+pub(crate) fn validate(
+    settings: &OtlpSettings,
+) -> Result<Vec<(String, Secret<String>)>, ConfigError> {
+    let Some(endpoint) = &settings.endpoint else {
+        return Err(ConfigError::invalid(
+            ENDPOINT,
+            "is required by the OTLP exporter",
+        ));
+    };
+    crate::trace::otlp::traces_url(endpoint)?;
+    within(Some(settings.timeout), settings.timeout, TIMEOUT, 1, 60_000)?;
+    let queue = within_count(
+        Some(settings.max_queue_size),
+        settings.max_queue_size,
+        MAX_QUEUE_SIZE,
+        16_384,
+    )?;
+    within_count(
+        Some(settings.batch_size),
+        settings.batch_size,
+        BATCH_SIZE,
+        4096,
+    )?;
+    if settings.batch_size > queue {
+        return Err(ConfigError::invalid(
+            BATCH_SIZE,
+            format!("must be at most {MAX_QUEUE_SIZE}"),
+        ));
+    }
+    within(
+        Some(settings.flush_interval),
+        settings.flush_interval,
+        FLUSH_INTERVAL,
+        100,
+        60_000,
+    )?;
+    if settings.service_name.is_empty() || settings.service_name.len() > 128 {
+        return Err(ConfigError::invalid(
+            SERVICE_NAME,
+            "must be 1 to 128 bytes long",
+        ));
+    }
+    headers(settings.headers.iter().cloned())
 }
 
 #[cfg(feature = "otlp")]
@@ -459,7 +508,7 @@ const FORBIDDEN_HEADERS: [&str; 8] = [
 /// a name or a value.
 #[cfg(feature = "otlp")]
 fn headers(
-    raw: BTreeMap<String, Secret<String>>,
+    raw: impl ExactSizeIterator<Item = (String, Secret<String>)>,
 ) -> Result<Vec<(String, Secret<String>)>, ConfigError> {
     let refuse = |message: &str| ConfigError::invalid(HEADERS, message);
     if raw.len() > 16 {

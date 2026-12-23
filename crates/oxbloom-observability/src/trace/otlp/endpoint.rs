@@ -9,8 +9,6 @@ const KEY: &str = "management.tracing.otlp.endpoint";
 const SUFFIX: &str = "/v1/traces";
 
 /// The validated URL a batch is posted to.
-// The exporter of the next task reads both fields; the settings only validate.
-#[allow(dead_code)]
 pub(crate) struct TracesUrl {
     /// The endpoint without trailing slashes, followed by `/v1/traces`.
     pub(crate) url: String,

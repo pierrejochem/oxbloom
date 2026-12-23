@@ -87,8 +87,6 @@ enum AnyValue<'a> {
 /// `service.name`, one scope and the spans.
 ///
 /// An end time before the start time is written as the start time.
-// The exporter that calls this arrives with the next task of the slice.
-#[allow(dead_code)]
 pub(crate) fn encode_batch(
     service_name: &str,
     spans: &[FinishedSpan],

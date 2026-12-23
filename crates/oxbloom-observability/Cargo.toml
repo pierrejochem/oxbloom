@@ -76,3 +76,11 @@ required-features = ["http-client"]
 [[test]]
 name = "otlp_settings"
 required-features = ["otlp"]
+
+[[test]]
+name = "otlp_exporter"
+required-features = ["otlp"]
+
+[[test]]
+name = "otlp_warn"
+required-features = ["otlp"]

@@ -15,6 +15,8 @@ mod sink;
 pub use context::{TraceContext, TraceParseError};
 pub use filter::TracingFilter;
 pub use id::{SpanId, TraceId};
+#[cfg(feature = "otlp")]
+pub use otlp::OtlpExporter;
 pub use otlp_settings::OtlpSettings;
 #[cfg(feature = "http-client")]
 pub use propagation::TracePropagation;

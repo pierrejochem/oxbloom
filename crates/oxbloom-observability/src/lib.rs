@@ -20,7 +20,8 @@
 //! `traceparent` header of outgoing calls. An application registers it by hand.
 //!
 //! With the cargo feature `otlp` (which implies `http-client`), a `SpanSink` receives the
-//! `FinishedSpan` of every sampled request, and the crate encodes batches of them as OTLP/JSON.
+//! `FinishedSpan` of every sampled request, and `OtlpExporter` is a sink that sends them in
+//! batches as OTLP/JSON to an OpenTelemetry collector through an `oxbloom-http-client` client.
 //!
 //! Do not put user identifiers or other unbounded values in a tag: each distinct value is a new
 //! series.
@@ -60,6 +61,8 @@ pub use meter::{Counter, Gauge, Timer, TimerGuard};
 pub use name::Tags;
 pub use registry::{Limits, MeterRegistry};
 pub use settings::MetricsSettings;
+#[cfg(feature = "otlp")]
+pub use trace::OtlpExporter;
 #[cfg(feature = "http-client")]
 pub use trace::TracePropagation;
 #[cfg(feature = "tracing")]
