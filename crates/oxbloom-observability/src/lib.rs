@@ -19,6 +19,9 @@
 //! `oxbloom-http-client` interceptor that sends the context of the running request in the
 //! `traceparent` header of outgoing calls. An application registers it by hand.
 //!
+//! With the cargo feature `otlp` (which implies `http-client`), a `SpanSink` receives the
+//! `FinishedSpan` of every sampled request, and the crate encodes batches of them as OTLP/JSON.
+//!
 //! Do not put user identifiers or other unbounded values in a tag: each distinct value is a new
 //! series.
 //!
@@ -60,5 +63,8 @@ pub use settings::MetricsSettings;
 #[cfg(feature = "http-client")]
 pub use trace::TracePropagation;
 #[cfg(feature = "tracing")]
-pub use trace::{SpanId, TraceContext, TraceId, TraceParseError, TracingFilter, TracingSettings};
+pub use trace::{
+    FinishedSpan, SpanId, SpanSink, TraceContext, TraceId, TraceParseError, TracingFilter,
+    TracingSettings,
+};
 pub use view::{Measurement, MeterView};

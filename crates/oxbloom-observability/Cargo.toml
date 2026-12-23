@@ -13,13 +13,17 @@ tracing = ["web", "dep:tokio"]
 # `TracePropagation`, the `oxbloom-http-client` interceptor that carries the trace context; implies
 # `tracing`.
 http-client = ["tracing", "dep:oxbloom-http-client"]
+# The OTLP/JSON encoder of finished spans and the exporter built on it; implies `http-client`.
+otlp = ["http-client", "dep:serde_json", "dep:http", "tokio/sync", "tokio/time"]
 
 [dependencies]
 async-trait = { version = "0.1.92", optional = true }
+http = { version = "1.5.0", optional = true }
 oxbloom-config = { version = "0.1.0", path = "../oxbloom-config" }
 oxbloom-http-client = { version = "0.1.0", path = "../oxbloom-http-client", default-features = false, optional = true }
 oxbloom-web = { version = "0.1.0", path = "../oxbloom-web", optional = true }
 serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", optional = true }
 tokio = { version = "1.54.1", features = ["rt"], optional = true }
 tracing = "0.1.44"
 
@@ -32,6 +36,10 @@ oxbloom-tasks = { version = "0.1.0", path = "../oxbloom-tasks" }
 serde_json = "1.0.154"
 tokio = { version = "1.54.1", features = ["rt", "rt-multi-thread", "macros", "time", "test-util"] }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["std", "registry"] }
+
+[[test]]
+name = "finished_span"
+required-features = ["tracing"]
 
 [[test]]
 name = "filter"

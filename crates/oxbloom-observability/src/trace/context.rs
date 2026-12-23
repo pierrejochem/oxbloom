@@ -235,6 +235,11 @@ impl TraceContext {
         self.tracestate.as_deref()
     }
 
+    /// The shared `tracestate`, for a finished span that must not copy the text.
+    pub(super) fn tracestate_arc(&self) -> Option<Arc<str>> {
+        self.tracestate.clone()
+    }
+
     /// The context of the running request or scope, or `None` outside of one.
     ///
     /// A task started with `tokio::spawn` inside a scope does not inherit the context; run it
