@@ -13,6 +13,8 @@ web = ["dep:oxbloom-web", "dep:http"]
 logging = ["web", "dep:oxbloom-logging"]
 ssl = ["dep:oxbloom-ssl", "dep:oxbloom-core"]
 metrics = ["web", "dep:oxbloom-observability"]
+# Accepts the `management.tracing` section, which `oxbloom-observability` reads.
+tracing = []
 # The database indicator needs no driver: the application brings its own.
 data = ["dep:oxbloom-data"]
 

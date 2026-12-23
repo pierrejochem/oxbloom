@@ -13,8 +13,9 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(5);
 /// `health`, `info`, `loggers`, `metrics` and `prometheus`, `management.health.show-details` (`never`, the default, or
 /// `always`), `management.health.timeout` (default 5 seconds) and
 /// `management.health.readiness.include`. With the feature `metrics`, the section
-/// `management.metrics` is left to `oxbloom_observability::MetricsSettings`. A key that is not
-/// listed, directly under
+/// `management.metrics` is left to `oxbloom_observability::MetricsSettings`, and with the
+/// feature `tracing` the section `management.tracing` is left to
+/// `oxbloom_observability::TracingSettings`. A key that is not listed, directly under
 /// `management`, `management.endpoints`, `management.endpoint` or `management.health`, is a
 /// [`ConfigError`] that names the key and lists the valid ones, as under `ssl`.
 ///
@@ -102,6 +103,10 @@ struct RawManagement {
     /// `oxbloom-observability`, which reads and checks it; here it is only skipped.
     #[cfg(feature = "metrics")]
     metrics: serde::de::IgnoredAny,
+    /// The `management.tracing` section belongs to `TracingSettings` of
+    /// `oxbloom-observability`, which reads and checks it; here it is only skipped.
+    #[cfg(feature = "tracing")]
+    tracing: serde::de::IgnoredAny,
 }
 
 #[derive(Default, Deserialize)]
@@ -236,6 +241,23 @@ fn normalize(path: &str) -> Result<String, ConfigError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(feature = "tracing"))]
+    #[test]
+    fn management_tracing_is_an_unknown_key_without_the_feature() {
+        let config = Config::from_str("[management.tracing]\ntrust-incoming = false").unwrap();
+        let text = ActuatorSettings::from_config(&config)
+            .unwrap_err()
+            .to_string();
+        assert!(text.contains("tracing"), "{text}");
+    }
+
+    #[cfg(feature = "tracing")]
+    #[test]
+    fn management_tracing_is_accepted_with_the_feature() {
+        let config = Config::from_str("[management.tracing]\ntrust-incoming = false").unwrap();
+        assert!(ActuatorSettings::from_config(&config).is_ok());
+    }
 
     fn rejected(path: &str) {
         let error = normalize(path).expect_err(path);

@@ -100,6 +100,10 @@
 //! the `process.uptime` gauge and the filter that times every HTTP request, and serves the
 //! actuator endpoints `/metrics`, `/metrics/{name}` and `/prometheus`.
 //!
+//! Cargo feature `tracing` (implies `web`) adds `TracingAutoConfiguration`, which registers the
+//! `oxbloom_observability::TracingFilter` that gives every HTTP request a W3C trace context,
+//! configured by the `management.tracing.*` keys.
+//!
 //! Cargo feature `tasks` adds `TasksAutoConfiguration`, which runs the `#[scheduled]` methods
 //! of every `dyn Scheduling` bean with the `oxbloom-tasks` scheduler, configured by the
 //! `tasks.scheduling.*` keys, `SchedulerService`, which starts it after the web server and
@@ -206,6 +210,8 @@ pub use autoconfigure::MetricsAutoConfiguration;
 pub use autoconfigure::OAuth2ClientAutoConfiguration;
 #[cfg(feature = "ssl")]
 pub use autoconfigure::SslAutoConfiguration;
+#[cfg(feature = "tracing")]
+pub use autoconfigure::TracingAutoConfiguration;
 #[cfg(any(
     feature = "security",
     feature = "web",

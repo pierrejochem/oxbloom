@@ -38,6 +38,8 @@ mod session;
 mod ssl;
 #[cfg(feature = "tasks")]
 mod tasks;
+#[cfg(feature = "tracing")]
+mod trace;
 
 #[cfg(feature = "actuator")]
 pub use actuator::ActuatorAutoConfiguration;
@@ -99,13 +101,15 @@ pub use session::SessionAutoConfiguration;
 pub use ssl::SslAutoConfiguration;
 #[cfg(feature = "tasks")]
 pub use tasks::{RetryAutoConfiguration, SchedulerService, TasksAutoConfiguration};
+#[cfg(feature = "tracing")]
+pub use trace::TracingAutoConfiguration;
 
 use crate::autoconfig::AutoConfigurations;
 
 /// The auto-configurations of the enabled features, in order: with `security`,
 /// `JwtDecoderAutoConfiguration`, `PasswordEncoderAutoConfiguration`,
 /// `SessionAutoConfiguration` and then `SecurityAutoConfiguration`; with `ssl`,
-/// `SslAutoConfiguration`; with `metrics`, `MetricsAutoConfiguration`; with `actuator`,
+/// `SslAutoConfiguration`; with `metrics`, `MetricsAutoConfiguration`; with `tracing`, `TracingAutoConfiguration`; with `actuator`,
 /// `ActuatorAutoConfiguration`; with `web`,
 /// `RequestLogAutoConfiguration` and then `WebServerAutoConfiguration` (after the others when
 /// several features are on); with `tasks`, `TasksAutoConfiguration` and then
@@ -120,11 +124,12 @@ use crate::autoconfig::AutoConfigurations;
 /// use oxbloom_boot::{Banner, OxbloomApplication, OxbloomApplicationBuilder, auto_configurations};
 /// use oxbloom_config::Config;
 ///
-/// // `security` adds four auto-configurations, `ssl` one, `metrics` one, `actuator` one, `web`
+/// // `security` adds four auto-configurations, `ssl` one, `metrics` one, `tracing` one, `actuator` one, `web`
 /// // two, `tasks` two, `http-client` one, `oauth2` one and the `data-*` features one together.
 /// let expected = 4 * usize::from(cfg!(feature = "security"))
 ///     + usize::from(cfg!(feature = "ssl"))
 ///     + usize::from(cfg!(feature = "metrics"))
+///     + usize::from(cfg!(feature = "tracing"))
 ///     + usize::from(cfg!(feature = "actuator"))
 ///     + 2 * usize::from(cfg!(feature = "web"))
 ///     + 2 * usize::from(cfg!(feature = "tasks"))
@@ -203,14 +208,25 @@ use crate::autoconfig::AutoConfigurations;
 ///     // `management.endpoint.prometheus.enabled` to the actuator's 9 keys, and the 5
 ///     // `management.metrics` keys of `MetricsAutoConfiguration`.
 ///     let (actuator, metrics) = if cfg!(feature = "metrics") { (11, 5) } else { (9, 0) };
-///     assert_eq!(keys(all(), "management."), actuator + metrics);
-///     assert_eq!(keys(all().exclude::<ActuatorAutoConfiguration>(), "management."), metrics);
+///     // `tracing` adds the 2 `management.tracing` keys of `TracingAutoConfiguration`.
+///     let tracing = if cfg!(feature = "tracing") { 2 } else { 0 };
+///     assert_eq!(keys(all(), "management."), actuator + metrics + tracing);
+///     assert_eq!(
+///         keys(all().exclude::<ActuatorAutoConfiguration>(), "management."),
+///         metrics + tracing
+///     );
 /// }
 /// #[cfg(feature = "metrics")]
 /// {
 ///     use oxbloom_boot::MetricsAutoConfiguration;
 ///     assert_eq!(keys(all(), "management.metrics."), 5);
 ///     assert_eq!(keys(all().exclude::<MetricsAutoConfiguration>(), "management.metrics."), 0);
+/// }
+/// #[cfg(feature = "tracing")]
+/// {
+///     use oxbloom_boot::TracingAutoConfiguration;
+///     assert_eq!(keys(all(), "management.tracing."), 2);
+///     assert_eq!(keys(all().exclude::<TracingAutoConfiguration>(), "management.tracing."), 0);
 /// }
 /// #[cfg(feature = "tasks")]
 /// {
@@ -249,6 +265,8 @@ pub fn auto_configurations() -> AutoConfigurations {
     let list = list.add::<SslAutoConfiguration>();
     #[cfg(feature = "metrics")]
     let list = list.add::<MetricsAutoConfiguration>();
+    #[cfg(feature = "tracing")]
+    let list = list.add::<TracingAutoConfiguration>();
     #[cfg(feature = "actuator")]
     let list = list.add::<ActuatorAutoConfiguration>();
     #[cfg(feature = "web")]
