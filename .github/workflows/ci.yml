@@ -53,6 +53,10 @@ jobs:
         run: cargo test -p oxbloom-web --features tls
       - name: oxbloom-ssl with all features
         run: cargo test -p oxbloom-ssl --all-features
+      - name: oxbloom-observability with default features
+        run: cargo test -p oxbloom-observability
+      - name: oxbloom-observability with the web feature
+        run: cargo test -p oxbloom-observability --features web
       - name: oxbloom-actuator with all features
         run: cargo test -p oxbloom-actuator --all-features
       - name: oxbloom-actuator builds with each feature
@@ -60,6 +64,7 @@ jobs:
           cargo build -p oxbloom-actuator --no-default-features
           cargo build -p oxbloom-actuator --no-default-features --features ssl
           cargo build -p oxbloom-actuator --no-default-features --features logging
+          cargo build -p oxbloom-actuator --no-default-features --features metrics
       - name: oxbloom-tasks with all features
         run: cargo test -p oxbloom-tasks --all-features
       - name: oxbloom-tasks builds without default features
@@ -80,6 +85,8 @@ jobs:
           cargo build -p oxbloom-boot --no-default-features --features tasks,ssl
           cargo build -p oxbloom-boot --no-default-features --features tasks,security
           cargo build -p oxbloom-boot --no-default-features --features tasks,actuator
+          cargo build -p oxbloom-boot --no-default-features --features metrics
+          cargo build -p oxbloom-boot --no-default-features --features metrics,security
       - name: oxbloom-test with the web feature
         run: cargo test -p oxbloom-test --features web
       - name: oxbloom-test with the web and tls features
