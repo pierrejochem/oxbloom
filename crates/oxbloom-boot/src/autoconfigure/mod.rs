@@ -24,6 +24,8 @@ mod metrics;
 mod oauth2;
 #[cfg(feature = "oauth2")]
 mod oauth2_client;
+#[cfg(feature = "otlp")]
+mod otlp;
 #[cfg(feature = "security")]
 mod password;
 #[cfg(feature = "web")]
@@ -85,6 +87,8 @@ pub(crate) use oauth2::{
 };
 #[cfg(feature = "oauth2")]
 pub use oauth2_client::OAuth2ClientAutoConfiguration;
+#[cfg(feature = "otlp")]
+pub use otlp::OtlpExporterService;
 #[cfg(feature = "security")]
 pub use password::PasswordEncoderAutoConfiguration;
 #[cfg(feature = "web")]
@@ -208,8 +212,15 @@ use crate::autoconfig::AutoConfigurations;
 ///     // `management.endpoint.prometheus.enabled` to the actuator's 9 keys, and the 5
 ///     // `management.metrics` keys of `MetricsAutoConfiguration`.
 ///     let (actuator, metrics) = if cfg!(feature = "metrics") { (11, 5) } else { (9, 0) };
-///     // `tracing` adds the 2 `management.tracing` keys of `TracingAutoConfiguration`.
-///     let tracing = if cfg!(feature = "tracing") { 2 } else { 0 };
+///     // `tracing` adds the 2 `management.tracing` keys of `TracingAutoConfiguration`, and
+///     // `otlp` the 8 `management.tracing.otlp` keys to the same list.
+///     let tracing = if cfg!(feature = "otlp") {
+///         10
+///     } else if cfg!(feature = "tracing") {
+///         2
+///     } else {
+///         0
+///     };
 ///     assert_eq!(keys(all(), "management."), actuator + metrics + tracing);
 ///     assert_eq!(
 ///         keys(all().exclude::<ActuatorAutoConfiguration>(), "management."),
@@ -225,7 +236,9 @@ use crate::autoconfig::AutoConfigurations;
 /// #[cfg(feature = "tracing")]
 /// {
 ///     use oxbloom_boot::TracingAutoConfiguration;
-///     assert_eq!(keys(all(), "management.tracing."), 2);
+///     let otlp = if cfg!(feature = "otlp") { 8 } else { 0 };
+///     assert_eq!(keys(all(), "management.tracing."), 2 + otlp);
+///     assert_eq!(keys(all(), "management.tracing.otlp."), otlp);
 ///     assert_eq!(keys(all().exclude::<TracingAutoConfiguration>(), "management.tracing."), 0);
 /// }
 /// #[cfg(feature = "tasks")]

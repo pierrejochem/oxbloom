@@ -295,7 +295,7 @@ async fn conditions_report_names_the_skip_reason() {
 #[test]
 fn property_metadata_lists_both_keys() {
     let metadata = TracingAutoConfiguration::properties();
-    let keys: Vec<_> = metadata.iter().map(|p| p.key).collect();
+    let keys: Vec<_> = metadata.iter().map(|p| p.key).take(2).collect();
     assert_eq!(
         keys,
         [
@@ -303,6 +303,10 @@ fn property_metadata_lists_both_keys() {
             "management.tracing.trust-incoming"
         ]
     );
+    // With the feature `otlp` the eight `management.tracing.otlp` keys follow
+    // (`tests/otlp_autoconfig.rs`).
+    let total = if cfg!(feature = "otlp") { 10 } else { 2 };
+    assert_eq!(metadata.len(), total);
     for ((key, kind, default, description), p) in TracingSettings::PROPERTIES.iter().zip(metadata) {
         assert_eq!(p.key, *key);
         assert_eq!(p.type_name, *kind);
@@ -315,7 +319,27 @@ fn property_metadata_lists_both_keys() {
         .iter()
         .filter(|p| p.key.starts_with("management.tracing."))
         .count();
-    assert_eq!(listed, 2);
+    assert_eq!(listed, total);
+}
+
+#[cfg(not(feature = "otlp"))]
+#[tokio::test]
+async fn otlp_section_without_the_feature_fails_naming_the_feature() {
+    // Any `management.tracing.otlp` section, also one that turns the export off.
+    for toml in [
+        "[management.tracing.otlp]\nenabled = false\n",
+        "[management.tracing.otlp]\nenabled = true\nendpoint = \"https://collector.test\"\n",
+    ] {
+        let error = secured(toml).start_failing().await;
+        assert_eq!(error.phase(), StartupPhase::Container, "{toml}");
+        let text = error
+            .find_cause::<ConfigError>()
+            .expect("a ConfigError cause")
+            .to_string();
+        assert!(text.contains("management.tracing.otlp"), "{text}");
+        assert!(text.contains("`otlp`"), "{text}");
+        assert!(!text.contains("collector.test"), "{text}");
+    }
 }
 
 #[cfg(feature = "actuator")]

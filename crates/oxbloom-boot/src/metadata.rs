@@ -120,7 +120,7 @@ static BOOT: [PropertyMetadata; 8] = [
         "application.name",
         "String",
         Some("application"),
-        "The application name used in the startup events; read only with the `logging` feature.",
+        "The application name used in the startup events (read only with the `logging` feature) and the default of `management.tracing.otlp.service-name`.",
     ),
     PropertyMetadata::new(
         "oxbloom.profiles.active",

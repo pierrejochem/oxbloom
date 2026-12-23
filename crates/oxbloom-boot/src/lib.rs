@@ -104,6 +104,14 @@
 //! `oxbloom_observability::TracingFilter` that gives every HTTP request a W3C trace context,
 //! configured by the `management.tracing.*` keys.
 //!
+//! Cargo feature `otlp` (implies `tracing` and `http-client`) lets `TracingAutoConfiguration`
+//! send the server span of every sampled request to an OpenTelemetry collector as OTLP/HTTP
+//! with JSON when `management.tracing.otlp.enabled` is `true`: it registers the
+//! `oxbloom_observability::OtlpExporter` bean over the `dyn HttpClient` bean, which it gives to
+//! the tracing filter as its sink, and `OtlpExporterService`, which starts the exporter before
+//! the web server and sends the last spans after it stops. With the feature on and the key
+//! off, the beans are those of `tracing` alone.
+//!
 //! Cargo feature `tasks` adds `TasksAutoConfiguration`, which runs the `#[scheduled]` methods
 //! of every `dyn Scheduling` bean with the `oxbloom-tasks` scheduler, configured by the
 //! `tasks.scheduling.*` keys, `SchedulerService`, which starts it after the web server and
@@ -208,6 +216,8 @@ pub use autoconfigure::HttpClientAutoConfiguration;
 pub use autoconfigure::MetricsAutoConfiguration;
 #[cfg(feature = "oauth2")]
 pub use autoconfigure::OAuth2ClientAutoConfiguration;
+#[cfg(feature = "otlp")]
+pub use autoconfigure::OtlpExporterService;
 #[cfg(feature = "ssl")]
 pub use autoconfigure::SslAutoConfiguration;
 #[cfg(feature = "tracing")]

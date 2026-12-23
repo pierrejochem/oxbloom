@@ -25,6 +25,11 @@ metrics = ["actuator", "dep:oxbloom-observability", "oxbloom-observability/web",
 # `TracingAutoConfiguration`: the filter that gives every HTTP request a W3C trace context.
 # `oxbloom-actuator?/tracing` lets the actuator settings accept the `management.tracing` keys.
 tracing = ["web", "dep:oxbloom-observability", "oxbloom-observability/tracing", "oxbloom-actuator?/tracing"]
+# `TracingAutoConfiguration` with `management.tracing.otlp.enabled = true`: the `OtlpExporter`
+# bean, which sends the server span of every sampled request to an OpenTelemetry collector as
+# OTLP/HTTP with JSON over the `dyn HttpClient` bean, its `OtlpExporterService`, and the
+# tracing filter with the exporter as its sink.
+otlp = ["tracing", "http-client", "oxbloom-observability/otlp"]
 # `TasksAutoConfiguration`: the `oxbloom-tasks` scheduler of the `dyn Scheduling` beans.
 tasks = ["dep:oxbloom-tasks"]
 # `HttpClientAutoConfiguration`: the `dyn HttpClient` bean of the `http.client` keys. The client
@@ -107,6 +112,10 @@ required-features = ["metrics", "security"]
 [[test]]
 name = "tracing_autoconfig"
 required-features = ["tracing", "security"]
+
+[[test]]
+name = "otlp_autoconfig"
+required-features = ["otlp", "security"]
 
 [[test]]
 name = "autoconfigure_data_migrate"
