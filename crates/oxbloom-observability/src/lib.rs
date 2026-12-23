@@ -12,6 +12,8 @@
 //!
 //! With the cargo feature `tracing`, `TraceContext` carries a W3C trace context: a strict
 //! `traceparent` parser, new random ids and a task-local context for application code.
+//! `TracingFilter` runs every request inside the span `http.request` with that context, and
+//! `TracingSettings` reads the `management.tracing.*` keys.
 //!
 //! Do not put user identifiers or other unbounded values in a tag: each distinct value is a new
 //! series.
@@ -33,6 +35,8 @@
 mod error;
 #[cfg(feature = "web")]
 mod filter;
+#[cfg(feature = "web")]
+mod http;
 mod meter;
 mod name;
 mod prometheus;
@@ -50,5 +54,5 @@ pub use name::Tags;
 pub use registry::{Limits, MeterRegistry};
 pub use settings::MetricsSettings;
 #[cfg(feature = "tracing")]
-pub use trace::{SpanId, TraceContext, TraceId, TraceParseError};
+pub use trace::{SpanId, TraceContext, TraceId, TraceParseError, TracingFilter, TracingSettings};
 pub use view::{Measurement, MeterView};

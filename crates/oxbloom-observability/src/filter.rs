@@ -4,16 +4,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Instant;
 
-use oxbloom_web::{Filter, HttpMethod, MatchSlot, Next, Request, Response, order};
+use oxbloom_web::{Filter, MatchSlot, Next, Request, Response, order};
 
+use crate::http::{UNMATCHED, method_tag};
 use crate::{MeterRegistry, Tags};
 
 /// The timer of every request.
 const REQUESTS: &str = "http.server.requests";
 /// The gauge of the requests in progress.
 const ACTIVE: &str = "http.server.requests.active";
-/// The `uri` tag of a request that matched no route.
-const UNMATCHED: &str = "UNMATCHED";
 
 /// A [`Filter`] that times every request in the timer `http.server.requests` and counts the
 /// requests in progress in the gauge `http.server.requests.active`.
@@ -136,22 +135,6 @@ impl Drop for InFlight<'_> {
     }
 }
 
-/// The `method` tag. A custom method token comes from the client and is never a tag value.
-fn method_tag(method: &HttpMethod) -> &'static str {
-    match method {
-        HttpMethod::Get => "GET",
-        HttpMethod::Post => "POST",
-        HttpMethod::Put => "PUT",
-        HttpMethod::Patch => "PATCH",
-        HttpMethod::Delete => "DELETE",
-        HttpMethod::Head => "HEAD",
-        HttpMethod::Options => "OPTIONS",
-        HttpMethod::Trace => "TRACE",
-        HttpMethod::Connect => "CONNECT",
-        HttpMethod::Other(_) => "OTHER",
-    }
-}
-
 /// The `outcome` tag of a status code.
 fn outcome(code: u16) -> &'static str {
     match code {
@@ -206,12 +189,5 @@ mod tests {
         assert_eq!(outcome(99), "UNKNOWN");
         assert_eq!(outcome(600), "UNKNOWN");
         assert_eq!(outcome(999), "UNKNOWN");
-    }
-
-    #[test]
-    fn custom_methods_are_other() {
-        assert_eq!(method_tag(&HttpMethod::Other("GET".into())), "OTHER");
-        assert_eq!(method_tag(&HttpMethod::Other("brew".into())), "OTHER");
-        assert_eq!(method_tag(&HttpMethod::Get), "GET");
     }
 }

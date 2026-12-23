@@ -282,7 +282,6 @@ impl TraceContext {
     /// At most two values of each iterator are read. There must be exactly one `traceparent`
     /// and it must be valid; then there is a `tracestate` only if there is exactly one value of
     /// 1 to 512 bytes, each between 0x20 and 0x7e.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn incoming<'a>(
         mut traceparent: impl Iterator<Item = &'a [u8]>,
         mut tracestate: impl Iterator<Item = &'a [u8]>,
