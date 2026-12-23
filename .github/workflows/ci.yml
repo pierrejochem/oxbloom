@@ -59,6 +59,16 @@ jobs:
         run: cargo test -p oxbloom-observability --features web
       - name: oxbloom-observability with the tracing feature
         run: cargo test -p oxbloom-observability --features tracing
+      - name: oxbloom-observability with the otlp feature
+        run: cargo test -p oxbloom-observability --features otlp
+      - name: The otlp feature adds no OpenTelemetry, prost, tonic or ring crate
+        run: |
+          crates=$(cargo tree -e features -p oxbloom-observability -F otlp --prefix none | awk '{print $1}' | sort -u | grep -Ex 'ring|prost|tonic|opentelemetry.*' || true)
+          if [ -n "$crates" ]; then
+            echo "unexpected crates in the otlp feature tree:"
+            echo "$crates"
+            exit 1
+          fi
       - name: oxbloom-observability with all features
         run: cargo test -p oxbloom-observability --all-features
       - name: oxbloom-actuator with all features
@@ -97,6 +107,9 @@ jobs:
           cargo build -p oxbloom-boot --no-default-features --features tracing,http-client
           cargo build -p oxbloom-boot --no-default-features --features metrics,tracing
           cargo build -p oxbloom-boot --no-default-features --features metrics,http-client
+          cargo build -p oxbloom-boot --no-default-features --features otlp
+          cargo build -p oxbloom-boot --no-default-features --features otlp,security
+          cargo build -p oxbloom-boot --no-default-features --features metrics,otlp
       - name: oxbloom-test with the web feature
         run: cargo test -p oxbloom-test --features web
       - name: oxbloom-test with the web and tls features

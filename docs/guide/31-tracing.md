@@ -1,14 +1,15 @@
 # Tracing
 
-When one request crosses several services, nobody can tell which log lines belong together. Oxbloom gives every HTTP request a W3C trace context: a valid incoming `traceparent` header is continued, otherwise a new trace starts. The request runs inside the span `http.request`, the trace id and the span id are written into every log line of the request, application code can read the context with `TraceContext::current()`, and the interceptor `TracePropagation` carries the context into the calls of `oxbloom-http-client`. This is module M2, part b1. Nothing is exported: sending spans to an OpenTelemetry collector is part b2 and is not built.
+When one request crosses several services, nobody can tell which log lines belong together. Oxbloom gives every HTTP request a W3C trace context: a valid incoming `traceparent` header is continued, otherwise a new trace starts. The request runs inside the span `http.request`, the trace id and the span id are written into every log line of the request, application code can read the context with `TraceContext::current()`, and the interceptor `TracePropagation` carries the context into the calls of `oxbloom-http-client`. This is module M2, part b1. Part b2 sends the span of every sampled request to an OpenTelemetry collector over OTLP/HTTP with JSON; it is off by default and described in [Exporting spans (OTLP)](#exporting-spans-otlp).
 
 ```toml
 # Cargo.toml
 oxbloom-boot = { version = "0.1", features = ["tracing", "logging"] }   # `tracing` turns `web` on
 oxbloom-observability = { version = "0.1", features = ["tracing"] }     # only to use `TraceContext` in your code
+oxbloom-boot = { version = "0.1", features = ["otlp", "logging"] }      # also sends the spans to a collector
 ```
 
-The decisions are in [ADR 0099](../adr/0099-tracing.md), and every public item has an example in the [API reference](../API.md#417-oxbloom-observability). The metrics of the same crate are in [Metrics](30-metrics.md#metrics).
+The decisions are in [ADR 0099](../adr/0099-tracing.md) and, for the export, [ADR 0100](../adr/0100-otlp-export.md), and every public item has an example in the [API reference](../API.md#417-oxbloom-observability). The metrics of the same crate are in [Metrics](30-metrics.md#metrics).
 
 The cargo feature `tracing` of `oxbloom-observability` adds the module and the filter; it needs the feature `web` and the `rt` feature of `tokio`, and no other third-party crate. The feature `tracing` of `oxbloom-boot` turns on `web` and registers `TracingAutoConfiguration`. The feature `http-client` of `oxbloom-observability` adds `TracePropagation` and implies `tracing`. A build without these features is unchanged.
 
@@ -116,7 +117,7 @@ async fn handler_with_background_work() {
 
 The log lines of a spawned task carry the ids only if the task also runs inside the span, for example with `tracing::Instrument` and `Span::current()` taken in the handler. `scope` carries the task-local context only.
 
-`TraceContext::new_root()` starts a trace for work that has no request, such as a scheduled task. `child()` makes the context of a new span below another one, `parse_traceparent(&str)` parses a header value, and `traceparent()` writes a context as a version `00` header value. The `sampled` flag is carried to the next hop and does nothing else: a request that is not sampled still gets ids in the logs, and there is no sampling decision in Oxbloom.
+`TraceContext::new_root()` starts a trace for work that has no request, such as a scheduled task. `child()` makes the context of a new span below another one, `parse_traceparent(&str)` parses a header value, and `traceparent()` writes a context as a version `00` header value. The `sampled` flag is carried to the next hop, and with the OTLP export it decides whether a span is exported. A request that is not sampled still gets ids in the logs, and there is no sampling decision in Oxbloom.
 
 ## Header rules
 
@@ -159,6 +160,125 @@ Inside a request, or inside `TraceContext::scope`, the interceptor takes a child
 
 `Request::remove_header(name)` of `oxbloom-http-client`, which the interceptor uses, removes every value of a header in place and returns whether there was one.
 
+## Exporting spans (OTLP)
+
+With the cargo feature `otlp`, Oxbloom sends the server span `http.request` of every sampled request to an OpenTelemetry collector as OTLP/HTTP with JSON. The export is Oxbloom's own and small: it uses the shared `dyn HttpClient` bean, so no OpenTelemetry crate, `prost` or `tonic` comes into the build. It is off by default and never slows down or fails a request.
+
+```toml
+# Cargo.toml
+oxbloom-boot = { version = "0.1", features = ["otlp", "logging"] }   # `otlp` turns on `tracing` and `http-client`
+```
+
+```toml
+[management.tracing.otlp]
+enabled  = true
+endpoint = "https://collector.example.test:4318"
+
+[management.tracing.otlp.headers]
+authorization = "Bearer change-me"
+```
+
+The feature `otlp` of `oxbloom-observability` is `http-client`, `serde_json` and `http` (both are already dependencies of `oxbloom-http-client`) and the `sync` and `time` features of `tokio`. The feature `otlp` of `oxbloom-boot` is `tracing`, `http-client` and `oxbloom-observability/otlp`. A build without the feature is unchanged, and any `management.tracing.otlp` section in such a build, also one with `enabled = false`, fails the start with a `ConfigError::Invalid` on `management.tracing.otlp` that names the feature. A build with the feature and no `[management.tracing.otlp]` section behaves as without it.
+
+### Keys
+
+| Key | Default | Meaning |
+|---|---|---|
+| `management.tracing.otlp.enabled` | `false` | Registers the exporter, its service and the filter sink. The bean condition compares the text with `true`. |
+| `management.tracing.otlp.endpoint` | none | The base URL of the collector, required when `enabled` is `true`. An absolute `http` or `https` URL with a host, without user information, query or fragment, and not already ending in `/v1/traces`. Trailing `/` are trimmed and `/v1/traces` is added. It is checked also when `enabled` is `false`. |
+| `management.tracing.otlp.headers` | none | A table of at most 16 header names to string values, for example a token. A name is at most 64 bytes, an HTTP token, unique ignoring case, and none of `content-type`, `content-length`, `host`, `transfer-encoding`, `connection`, `te`, `upgrade` and `traceparent`. A value is at most 1024 bytes of visible ASCII, spaces and tabs, without leading or trailing whitespace; an empty value is accepted. Names are stored in lowercase. The values are secrets. |
+| `management.tracing.otlp.timeout` | `10s` | The limit of one export attempt and of the flush at the stop, from `1ms` to `60s`. |
+| `management.tracing.otlp.batch-size` | `512`, or `max-queue-size` when that is smaller | Spans that make the worker send at once, from 1 to 4096 and at most `max-queue-size`. An explicit value above `max-queue-size` is an error. |
+| `management.tracing.otlp.max-queue-size` | `2048` | Finished spans that wait for export, from 1 to 16384. Further spans are dropped. |
+| `management.tracing.otlp.flush-interval` | `5s` | The longest a span waits for its batch to fill, from `100ms` to `60s`. |
+| `management.tracing.otlp.service-name` | `application.name`, or `oxbloom` | The `service.name` of the spans, 1 to 128 bytes. The default is `application.name` cut at 128 bytes, and `oxbloom` when that is not set or empty. |
+
+`max-queue-size = 100` alone is valid: the default `batch-size` is then 100. Types, unknown keys and limits are checked also when `enabled` is `false`. Every error is a `ConfigError::Invalid` that names the key and never shows a value. A problem with the headers names `management.tracing.otlp.headers` and never a header name, because a mistyped table could put a credential in the name position. The keys are listed by `OtlpSettings::PROPERTIES` and, with the feature `otlp`, by `TracingAutoConfiguration::properties()`.
+
+### Setting a token from the environment
+
+A token belongs in the environment, not in a file in the repository. The keys work like TOML keys and stay redacted in every output:
+
+```sh
+OXBLOOM_MANAGEMENT_TRACING_OTLP_ENABLED=true
+OXBLOOM_MANAGEMENT_TRACING_OTLP_ENDPOINT=https://collector.example.test:4318
+OXBLOOM_MANAGEMENT_TRACING_OTLP_HEADERS_AUTHORIZATION="Bearer change-me"
+```
+
+### What is exported
+
+One body is one resource (the attribute `service.name`), one scope (`oxbloom-observability` with the crate version) and the spans of a batch, written with `serde_json` from typed structs, so every text is escaped. A span has:
+
+| Field | Value |
+|---|---|
+| `traceId`, `spanId`, `parentSpanId` | The ids of the request span as lowercase hex. The parent id is there only when a valid incoming `traceparent` was continued. |
+| `traceState` | The validated `tracestate` of the caller, only when the context has one. With `trust-incoming = false` there is none. |
+| `name`, `kind` | `http.request`, 2 (server). |
+| `startTimeUnixNano`, `endTimeUnixNano` | Decimal strings. The start is the wall clock when the filter was entered; the end is the start plus the monotonic elapsed time, and is never before the start. A clock before the epoch gives 0 and a larger value saturates at `u64::MAX`. |
+| `http.request.method` | One of the nine standard methods, or `_OTHER`. |
+| `http.route` | The pattern of the matched route, cut at 128 bytes at a character boundary. Left out when no route matched. |
+| `http.response.status_code` | The status as an `intValue`. Left out for a dropped request. |
+| `oxbloom.dropped` | `true`, only for a request whose future was dropped before it got an answer. Such a span has no status code. |
+| `status` | `{"code":2}` (error) for a status from 500 to 599, left out otherwise. |
+
+The raw path, the query string, header values and request text of a client are never exported. A request with `traceparent` flags that do not mark it as sampled is not exported.
+
+### Delivery
+
+The filter hands the span to the exporter with one non-blocking `try_send` into a queue of `max-queue-size` spans. Nothing on the request path logs, locks or waits for the exporter. A worker sends a batch when `batch-size` spans are waiting or `flush-interval` has passed since the first span of the batch; one export is in flight at a time.
+
+| Answer | What happens |
+|---|---|
+| 2xx | Success. |
+| 429, 5xx, a timeout, a network error | Retried: at most 3 attempts in total, with waits of 1 s and then 2 s. After the last one the batch is dropped. |
+| 3xx, any other 4xx (a 413 for a batch that is too large included), any other client error | The batch is dropped without a retry. |
+
+Each attempt runs in its own task under `timeout`, so a hanging or panicking client cannot stop the worker; a panic counts the batch as failed. The retry of `http.client.retry` never applies to the export, because it retries only idempotent methods and the export is a `POST`; the exporter's own attempts are the only retries.
+
+### Dropped spans
+
+Every dropped span is counted in the counter `oxbloom.tracing.spans.dropped` of the `MeterRegistry` bean (feature `metrics`), with the tag `reason`:
+
+| `reason` | Meaning |
+|---|---|
+| `queue_full` | The queue held `max-queue-size` spans, so the new one was dropped. |
+| `export_failed` | The batch was dropped after a failed attempt, a refused answer or a panic, or the worker was gone before a stop. The counter adds the spans of the batch. |
+| `shutdown` | The span was unsent at the stop deadline, or was finished after the queue closed. |
+
+The three counters are created, at 0, when the exporter is built. If the registry refuses the second or the third, the first stays registered at 0 and the exporter runs without counting, after one warning. Without a registry, drops are only counted into the warning.
+
+A warning at the level `warn` and the target `oxbloom::trace::otlp` names the cause (`status 503`, the text of the client error, `queue full` or `panic`) and the number of spans dropped since the last warning. It is written from the worker, at most once per 60 seconds, and never holds the endpoint, a header or a span. When the endpoint is plain `http` to a host other than `localhost` or a loopback address, `start` logs one warning at the same target that names `management.tracing.otlp.endpoint`, because the spans and the header values then cross the network unencrypted.
+
+### Start and stop
+
+With the feature `otlp` and `enabled = true`, `TracingAutoConfiguration` registers the `OtlpExporter` bean (over the `dyn HttpClient` bean, and with the feature `metrics` over the `MeterRegistry` bean), the `OtlpExporterService` as a `dyn Service` and the default `TracingFilter` with the exporter as its sink. It runs after `HttpClientAutoConfiguration` and `MetricsAutoConfiguration`. Without a `dyn HttpClient` bean, for example when `HttpClientAutoConfiguration` is excluded and the application registers none, the start fails with an error on `management.tracing.otlp.enabled`.
+
+The service has phase 0: it starts the worker before the web server and stops after it, when no more requests finish. It keeps no run alive, so an application without a server ends after its runners, and the spans they finished are sent at the stop. Spans finished before the start wait in the queue.
+
+At the stop the exporter closes the queue and sends what is left, one attempt per batch, within `timeout` from the start of the stop. An attempt in flight is awaited until that deadline; if it fails, its batch is counted `export_failed` and gets no further attempt. A batch that waits in a backoff gets one final attempt. Spans still unsent at the deadline are counted `shutdown`. Boot's `shutdown_timeout` (default 30 seconds) is shared with the stop of the web server and the other services. If it ends first, the flush stops there, silently, and the rest of the spans is lost.
+
+### Part of tracing, and your own beans
+
+- **OTLP is a part of tracing.** With `management.tracing.enabled = false`, or any value other than `true`, the group registers neither the filter nor the exporter, and all `management.tracing.otlp` settings are ignored silently: they are not read and not checked, and a section without the feature `otlp` raises no error either.
+- **Your own `TracingFilter` bean** replaces the filter of boot and gets no sink. The exporter and its service are still built and started, and then idle. Give the exporter to your filter yourself:
+
+```rust
+use std::sync::Arc;
+use oxbloom_observability::{OtlpExporter, TracingFilter};
+
+fn filter(exporter: Arc<OtlpExporter>) -> TracingFilter {
+    TracingFilter::new().with_sink(exporter)
+}
+```
+
+- **Your own `SpanSink`** can be given to `TracingFilter::with_sink` instead. `finish` runs on the request path and must never block or panic.
+- **Redirects.** A redirect to another origin that the client follows keeps custom headers, so the token would go to a host you did not configure. The `ReqwestClient` follows no redirect by default, and then a 3xx answer is dropped and counted `export_failed`. Boot refuses to start with the export enabled while `http.client.follow-redirects` is above 0; the error names both keys. An application that registers its own `dyn HttpClient` bean is responsible for its redirect policy, and the check cannot see it.
+- **Your own `dyn HttpClient` bean** is used as it is. If it wraps `TracePropagation`, the export call still carries no `traceparent`, also when `finish` runs inside a request. If it retries, its attempts multiply with the exporter's, and the timeout of each attempt keeps its bound.
+
+### Memory
+
+The queue holds at most `max-queue-size` spans, each of about 1 KiB at most: the ids, a `tracestate` of at most 512 bytes and a route of at most 128 bytes. While a batch is collected and sent, the exporter also holds that batch and its encoded body and the copy of the body that the attempt owns. The real bound is about `max-queue-size + batch-size` spans, and at most 2 × `max-queue-size` of them (`batch-size` is at most `max-queue-size`), plus two encoded batches in flight. With the defaults that is about 2560 spans and two bodies of at most 512 spans.
+
 ## Security
 
 - Only validated ids are logged. A header that fails validation is dropped, so a client cannot put control characters, line feeds, quotes or long text into a log line, a span field or an error answer through `traceparent` or `tracestate`. The tests send such values, including a 10 KB value, invalid UTF-8 and duplicates, and check that neither the log output nor the response contains them.
@@ -166,12 +286,16 @@ Inside a request, or inside `TraceContext::scope`, the interceptor takes a child
 - The `tracestate` is never logged and never in a `Debug` output.
 - No header is echoed: not in a normal answer and not in an error answer.
 - With `trust-incoming = false` the headers are ignored. With `enabled = false` no filter is registered and a request is not changed.
-- Nothing is sent anywhere. The ids are in your own logs and in the headers of the calls you make through the interceptor.
+- Nothing is sent anywhere unless you turn the export on. The ids are in your own logs and in the headers of the calls you make through the interceptor; with `management.tracing.otlp.enabled = true` the spans also go to the collector you name.
+- No credential reaches a log line, an error, a `Debug` output or a metric: not a header value, user information of the endpoint, a query, and not the endpoint itself. The endpoint is refused when it holds user information, a query or a fragment, and header errors name the table and never a name or value. The tests send hostile paths, queries, headers and methods and check that none of them reaches the exported body.
 
 ## Not implemented
 
-- Export of spans, including OTLP to an OpenTelemetry collector (M2b part 2, open). `tracing` stays the only facade; the export will hang on the span of this slice.
-- A sampling decision. The `sampled` flag is only carried.
+- Spans for application code, handlers, database calls and tasks, and the client spans of `TracePropagation`: only the server span `http.request` is exported. OTLP metrics and logs, Protobuf, gRPC and the `opentelemetry` crates (`tracing` stays the only facade).
+- An own sampler or a sampling probability: the `sampled` flag is respected.
+- A persistent queue, compression, `Retry-After` and the parsing of `partialSuccess` in the answer.
+- More resource attributes (`telemetry.sdk.*`, `service.version`, `deployment.environment`), span links and events, a counter of exported spans, span names of the form `{method} {route}`, and a dedicated exporter client with its own `http.client`-like keys.
+- A sampling decision. The `sampled` flag is carried, and the export respects it, but Oxbloom never decides it.
 - Baggage, the B3 headers and the Jaeger headers.
 - Spans for handlers, database calls, tasks or retries, and a tracing endpoint in the actuator.
 - Automatic registration of `TracePropagation` in `HttpClientAutoConfiguration`.
@@ -188,3 +312,9 @@ Inside a request, or inside `TraceContext::scope`, the interceptor takes a child
 - **The text formats show the ids as the stock formatters print span fields.** Only the JSON format has the top-level keys.
 - **With the boot features `metrics` and `http-client` but not `tracing`,** the trace module is compiled in and nothing registers it.
 - **Every request allocates the pattern `String` read from the route slot and the `Arc` of the slot.** This is the same cost as the metrics filter and is not cached.
+- **The export is best effort.** A full queue, three failed attempts, a stop that is too slow and a dying process lose spans. They are counted when a registry bean exists, and never queued without a bound.
+- **The exporter adds no copy of the route to an answered request:** the `String` that the filter read from the route slot for the span is moved to the exporter. A request whose future is dropped reads the route from the slot once more, which is one clone. A sampled request with a sink also clones its `TraceContext`, which shares the `tracestate`.
+- **A 2xx answer above `max-body-bytes` of the client** is `HttpClientError::TooLarge` and counts `export_failed` without a retry. It is rare, because a collector answers with a small body.
+- **A large batch may exceed the body limit of a collector.** A full batch of 4096 spans can be refused with a 413; the batch is then dropped once and not retried. Lower `batch-size` for such a collector.
+- **An application's own `TracingFilter` bean gets no sink,** and an exporter that boot built for it is idle.
+- **The flush at the stop can end early.** Boot's shared `shutdown_timeout` can end it before `timeout`, silently.

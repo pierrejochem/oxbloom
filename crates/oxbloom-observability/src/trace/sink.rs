@@ -106,10 +106,10 @@ impl fmt::Debug for FinishedSpan {
 impl FinishedSpan {
     /// Makes a finished span of `context`, with `dropped` false.
     ///
-    /// The ids and the `tracestate` come from the context. `method` that is not one of the nine
-    /// standard names (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`, `TRACE`,
-    /// `CONNECT`), also `OTHER`, becomes `_OTHER`. A `route` longer than 128 bytes is cut at a
-    /// character boundary.
+    /// The ids and the `tracestate` come from the context. A `method` that is not one of the
+    /// nine standard names (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`, `TRACE`,
+    /// `CONNECT`), including `OTHER`, becomes `_OTHER`. A `route` longer than 128 bytes is cut at
+    /// a character boundary.
     ///
     /// # Examples
     ///

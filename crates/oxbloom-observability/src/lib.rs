@@ -19,9 +19,11 @@
 //! `oxbloom-http-client` interceptor that sends the context of the running request in the
 //! `traceparent` header of outgoing calls. An application registers it by hand.
 //!
-//! With the cargo feature `otlp` (which implies `http-client`), a `SpanSink` receives the
-//! `FinishedSpan` of every sampled request, and `OtlpExporter` is a sink that sends them in
-//! batches as OTLP/JSON to an OpenTelemetry collector through an `oxbloom-http-client` client.
+//! With the cargo feature `tracing`, `TracingFilter::with_sink` gives a `SpanSink` the
+//! `FinishedSpan` of every sampled request. With the cargo feature `otlp` (which implies
+//! `http-client`), `OtlpExporter` is such a sink: it queues the spans without blocking, and a
+//! background worker encodes them in batches as OTLP/JSON and sends them through an
+//! `oxbloom-http-client` client to an OpenTelemetry collector.
 //!
 //! Do not put user identifiers or other unbounded values in a tag: each distinct value is a new
 //! series.

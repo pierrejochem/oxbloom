@@ -131,7 +131,7 @@ Limits:
 |---|---|
 | `oxbloom.main.conditions-report` | `console` prints the conditions evaluation report right after the container is built, `off` (the default) prints nothing. Any other value fails the run in the `Config` phase; the error names the key, not the value. |
 | `oxbloom.main.banner-mode` | `console` prints the banner (the default banner when the builder turned it off), `off` prints nothing. Any other value fails the run in the `Config` phase. |
-| `application.name` | The application name in the startup events ("Starting demo"). Default `application`. Read only with the feature `logging`. |
+| `application.name` | The application name in the startup events ("Starting demo"), default `application`, read only with the feature `logging`. It is also the default of `management.tracing.otlp.service-name` (the `service.name` of the exported spans), where a missing or empty name gives `oxbloom`; that default is read with the feature `otlp`, whether or not `logging` is on. |
 | `oxbloom.logging.enabled` | `false` skips installing the logging subscriber. Default `true`. A value that is not a boolean fails the run in the `Config` phase. Read only with the feature `logging`. |
 | `server.address` | The IP address `WebServer` binds to. Default `127.0.0.1`. A host name is a `ConfigError`. |
 | `server.port` | The port `WebServer` binds to. Default `8080`; `0` picks a free port. |

@@ -22,7 +22,7 @@ Only what is implemented and tested is documented as available. Anything else is
 | `oxbloom-tasks` | Task scheduling and retry: fixed-rate, fixed-delay and cron triggers with zones, the `Scheduler`, `RetryPolicy` with backoff and jitter, and the `#[scheduling]`, `#[scheduled]` and `#[retryable]` macros | `Trigger`, `CronExpr`, `Zone`, `TriggerError`, `parse_duration`, `Task`, `Scheduling`, `Outcome`, `TaskError`, `BoxFuture`, `RunFn`, `Scheduler`, `SchedulerConfig`, `TaskStatus`, `TasksSettings`, `RetryPolicy`, `Backoff`, `Jitter`, `RetryDefaults`, `RetryError`, `defaults`, `set_defaults`, `reset_defaults`, `scheduling`, `scheduled`, `retryable` |
 | `oxbloom-http-client` | Outbound HTTP: the `HttpClient` trait, requests and responses, a `reqwest` client with safe defaults, retry for idempotent requests, interceptors, the `http.client.*` settings | `HttpClient`, `Request`, `Response`, `Body`, `HttpClientError`, `Interceptor`, `InterceptedClient`, `ClientBuilder` and `ReqwestClient` (feature `reqwest`), `RetryingClient` (feature `retry`), `HttpClientSettings` (feature `config`) |
 | `oxbloom-data` | Pooled SQL on `sqlx` for PostgreSQL, MySQL and SQLite: the `data.*` settings, lazy pools in a `DataSources` registry, explicit transactions with savepoints and per-driver options, retry after serialization failures, fixed error text | `DataSources`, `DataSettings`, `SourceSettings`, `Driver`, `SslMode`, `TlsMaterial`, `DataError`, `SourceError`, `transaction`, `TransactionOptions`, `Isolation`, `TransactionError`, `TransactionDatabase`, `RetryableError`, `transaction_with_retry` (feature `retry`), `PROPERTIES`, `sqlx` |
-| `oxbloom-observability` | Metrics: a `MeterRegistry` of counters, gauges and timers with name, tag and size limits, the Prometheus text renderer and, with the feature `web`, a per-route request timer. Tracing: a W3C trace context, a request span and, with the feature `http-client`, trace propagation to outgoing calls | `MeterRegistry`, `Counter`, `Gauge`, `Timer`, `TimerGuard`, `Tags`, `MeterError`, `MetricsSettings`, `Limits`, `MeterView`, `Measurement`, `MetricsFilter` (feature `web`), `TraceId`, `SpanId`, `TraceContext`, `TraceParseError`, `TracingFilter`, `TracingSettings` (feature `tracing`), `TracePropagation` (feature `http-client`) |
+| `oxbloom-observability` | Metrics: a `MeterRegistry` of counters, gauges and timers with name, tag and size limits, the Prometheus text renderer and, with the feature `web`, a per-route request timer. Tracing: a W3C trace context, a request span and, with the feature `http-client`, trace propagation to outgoing calls | `MeterRegistry`, `Counter`, `Gauge`, `Timer`, `TimerGuard`, `Tags`, `MeterError`, `MetricsSettings`, `Limits`, `MeterView`, `Measurement`, `MetricsFilter` (feature `web`), `TraceId`, `SpanId`, `TraceContext`, `TraceParseError`, `TracingFilter`, `TracingSettings`, `SpanSink`, `FinishedSpan`, `OtlpSettings` (feature `tracing`), `TracePropagation` (feature `http-client`), `OtlpExporter` (feature `otlp`) |
 | `oxbloom-cli` | `oxbloom` binary: project generator | `new`, `list` |
 | `examples/todos` | A CRUD REST API on the web, security and logging stack (controller with `#[post]`, `#[get]`, `#[put]`, `#[patch]`, `#[delete]`, a thread-safe in-memory store, `Json<T>` and `Request::json`, `tracing` events at the target `todos`, a scheduled cleanup task) | `cargo run -p todos -- --server.port=0` or `make run-todos` |
 | `examples/hello` | A small application that uses the current features (configuration and beans, trait injection, lifecycle, runners, listeners, exit codes, security and `WebServer` auto-configured through a `SecurityCustomizer` and a `dyn Controller`, a custom failure analyzer, an auto-configuration with a user override) | `cargo run -p hello -- --server.port=0` |
@@ -41,7 +41,7 @@ startup events, the `LoggingSystem` bean and a built-in analyzer for invalid `lo
 SSL bundle errors. `oxbloom-web/tls` adds `App::serve_tls`. `oxbloom-ssl/di` implements
 `oxbloom_di::Lifecycle` for `SslBundles`. `oxbloom-boot/actuator` (it turns `web` on) enables `oxbloom-actuator/web` and adds
 `ActuatorAutoConfiguration`; with `logging` or `ssl` it also enables `oxbloom-actuator/logging` or
-`oxbloom-actuator/ssl`. `oxbloom-boot/metrics` (it turns `actuator` on) enables `oxbloom-actuator/metrics` and `oxbloom-observability/web` and adds `MetricsAutoConfiguration`, and `oxbloom-actuator/metrics` (it turns `web` on) adds `ActuatorController::with_metrics`; `oxbloom-observability/web` adds `MetricsFilter`; `oxbloom-observability/tracing` (it turns `web` on and adds `tokio` with only `rt`) adds `TraceContext`, `TracingFilter` and `TracingSettings`, and `oxbloom-observability/http-client` (it turns `tracing` on) adds `TracePropagation`; `oxbloom-boot/tracing` (it turns `web` on) enables `oxbloom-observability/tracing` and `oxbloom-actuator?/tracing` and adds `TracingAutoConfiguration`, and `oxbloom-actuator/tracing` accepts the `management.tracing` keys; `oxbloom-boot/tasks` adds `oxbloom-tasks`, `TasksAutoConfiguration`, `RetryAutoConfiguration` and
+`oxbloom-actuator/ssl`. `oxbloom-boot/metrics` (it turns `actuator` on) enables `oxbloom-actuator/metrics` and `oxbloom-observability/web` and adds `MetricsAutoConfiguration`, and `oxbloom-actuator/metrics` (it turns `web` on) adds `ActuatorController::with_metrics`; `oxbloom-observability/web` adds `MetricsFilter`; `oxbloom-observability/tracing` (it turns `web` on and adds `tokio` with only `rt`) adds `TraceContext`, `TracingFilter` and `TracingSettings`, and `oxbloom-observability/http-client` (it turns `tracing` on) adds `TracePropagation`; `oxbloom-observability/otlp` (it turns `http-client` on and adds `serde_json`, `http` and the `sync` and `time` features of `tokio`) adds `OtlpExporter` and makes `OtlpSettings` read the `management.tracing.otlp` keys; `oxbloom-boot/otlp` (it turns on `tracing`, `http-client` and `oxbloom-observability/otlp`) adds `OtlpExporterService` and the exporter wiring of `TracingAutoConfiguration`; `oxbloom-boot/tracing` (it turns `web` on) enables `oxbloom-observability/tracing` and `oxbloom-actuator?/tracing` and adds `TracingAutoConfiguration`, and `oxbloom-actuator/tracing` accepts the `management.tracing` keys; `oxbloom-boot/tasks` adds `oxbloom-tasks`, `TasksAutoConfiguration`, `RetryAutoConfiguration` and
 `SchedulerService`; the macros `#[scheduling]`, `#[scheduled]` and `#[retryable]` have no feature flag. `oxbloom-http-client/json` (default) adds `Body::Json`; `reqwest` (default) adds `ClientBuilder` and `ReqwestClient`; `retry` adds `RetryingClient` and `oxbloom-tasks`; `config` (it implies `reqwest` and `retry`) adds `HttpClientSettings`. `oxbloom-boot/http-client` enables `oxbloom-http-client/config` and adds `HttpClientAutoConfiguration` and a built-in analyzer for invalid `http.client` configuration; `oxbloom-test/http-client` adds `MockHttpClient` and `MockResponse`. `oxbloom-data/postgres`, `mysql` and `sqlite` turn on the `sqlx` driver and rustls with `aws-lc-rs` and the platform roots; `oxbloom-data/retry` adds `transaction_with_retry` and does not change `transaction`. `oxbloom-boot/data-postgres`, `data-mysql` and `data-sqlite` enable `oxbloom-data` with that driver and `retry` and add `DataAutoConfiguration`, `DataService`, the default pool bean and a built-in analyzer for invalid `data` configuration; with `actuator` they enable `oxbloom-actuator/data` (`DataHealthIndicator`). `oxbloom-test/data` adds `TestDatabase` over SQLite (it turns on `oxbloom-boot/data-sqlite`); `data-postgres` and `data-mysql` add the server-backed databases. `oxbloom-test/tls` adds `TestClient::connect_tls` and
 `RunningApp::client_tls`. With either
 feature, `oxbloom_boot::auto_configurations()` lists the auto-configurations of the enabled
@@ -7345,6 +7345,11 @@ span's `uri` and `status` are not on lines written inside the request. A dropped
 without them and no context behind. The filter adds no response header and echoes no trace header, also not in an
 error answer. The raw path, the query string and header values never become a field.
 
+`with_sink(Arc<dyn SpanSink>)` sets a sink that gets one `FinishedSpan` for every sampled request, when the request
+ends or its future is dropped (a dropped request has `dropped = true` and no status). Without a sink the filter does no
+more than before; with one, a sampled request costs one `SystemTime::now()`, one `Instant::now()`, a guard on the stack
+and the call of `finish`. `Debug` shows whether a sink is set.
+
 ```rust
 # async fn demo() -> Result<(), Box<dyn std::error::Error>> {
 let app = App::new()
@@ -7373,6 +7378,66 @@ both `true` by default); `PROPERTIES` lists the two keys. An unknown key or a va
 let config = Config::from_str("[management.tracing]\ntrust-incoming = false")?;
 let settings = TracingSettings::from_config(&config)?;
 assert!(settings.enabled && !settings.trust_incoming);
+```
+
+#### `SpanSink` and `FinishedSpan` (feature `tracing`)
+
+`SpanSink` is `trait SpanSink: Send + Sync { fn finish(&self, span: FinishedSpan); }`. `finish` runs on the request
+path and must never block, wait for I/O or panic; a sink that cannot take the span drops it. `FinishedSpan` is
+`#[non_exhaustive]` with the public fields `trace_id`, `span_id`, `parent_span_id`, `start_unix_nanos`,
+`end_unix_nanos` (nanoseconds since the Unix epoch), `method` (one of the nine standard names or `_OTHER`), `route`
+(the pattern cut at 128 bytes), `status`, `dropped` and `tracestate`. `FinishedSpan::new(&TraceContext, start, end,
+route, status, method)` builds one for tests and sinks of your own; it sets `dropped` to `false`, and a `method` that is
+not one of the nine standard names, including `OTHER`, becomes `_OTHER`. Its `Debug` shows only the length of the
+`tracestate`.
+
+```rust
+let collect = Arc::new(Collect::default()); // a `SpanSink` that pushes into a `Mutex<Vec<FinishedSpan>>`
+let app = App::new().filter(TracingFilter::new().with_sink(collect.clone()));
+let span = FinishedSpan::new(&TraceContext::new_root(), 100, 142, Some("/users/{id}"), Some(200), "GET");
+collect.finish(span);
+```
+
+#### `OtlpSettings` (feature `tracing`; the section is read with the feature `otlp`)
+
+`OtlpSettings::from_config(&Config)` reads `management.tracing.otlp` and `application.name`, and is the field `otlp` of
+`TracingSettings` (which is `#[non_exhaustive]`). The fields are `enabled` (default `false`), `endpoint`, `headers`
+(`Vec<(String, Secret<String>)>`, lowercase names, sorted), `timeout` (10 s), `batch_size` (512, or `max_queue_size`
+when that is smaller), `max_queue_size` (2048), `flush_interval` (5 s) and `service_name`; `PROPERTIES` lists the eight
+keys. Types, unknown keys and limits are checked also when `enabled` is `false`; the endpoint is required only when it
+is `true`. Every error is a `ConfigError::Invalid` that names the key and never shows a value, and the errors of the
+headers name the table, never a header. Without the feature `otlp`, any `management.tracing.otlp` section is a
+`ConfigError::Invalid` that names the feature. `Debug` shows the number of headers and whether an endpoint is set.
+The limits are in the [guide](guide/31-tracing.md#keys).
+
+```rust
+let config = Config::from_str(
+    "[management.tracing.otlp]\nenabled = true\nendpoint = \"http://localhost:4318\"\nmax-queue-size = 100",
+)?;
+let settings = OtlpSettings::from_config(&config)?;
+assert!(settings.enabled && settings.batch_size == 100);
+```
+
+#### `OtlpExporter` (feature `otlp`)
+
+`OtlpExporter::new(&OtlpSettings, Arc<dyn HttpClient>, Option<&MeterRegistry>)` builds the exporter without a runtime,
+with the same checks as `OtlpSettings::from_config`; it does not read `enabled` and fails with a `ConfigError::Invalid`
+on a missing or invalid endpoint. It is a `SpanSink`: `finish` is one non-blocking `try_send` into a queue of
+`max_queue_size` spans, and a drop is counted as `queue_full` (or `shutdown` after the stop). `start()` spawns the
+worker (it needs a Tokio runtime with the time driver; a second call does nothing) and logs one `warn` event when the
+endpoint is plain `http` to a remote host. `shutdown().await` closes the queue and sends what is left, one attempt per
+batch, within one `timeout`; without `start` it drains the queue itself. The worker posts OTLP/JSON to the endpoint
+followed by `/v1/traces`, with at most 3 attempts (waits of 1 s and 2 s) for a 429, a 5xx, a timeout and a network
+error, and counts `oxbloom.tracing.spans.dropped` with the tag `reason` (`queue_full`, `export_failed` or `shutdown`).
+`Debug` shows the batch size, the queue size, the header count and whether the worker started, never the endpoint or a
+header.
+
+```rust
+let exporter = Arc::new(OtlpExporter::new(&settings, client, Some(&registry))?);
+let app = App::new().filter(TracingFilter::new().with_sink(exporter.clone()));
+exporter.start();
+// ... serve ...
+exporter.shutdown().await;
 ```
 
 #### `TracePropagation` (feature `http-client`)
@@ -7412,8 +7477,21 @@ meters. The three endpoints need authentication with the feature `security`, and
 `true` (a string condition, so another value silently skips it, as for metrics). It registers `TracingSettings` (a bad
 key or value fails the build with a `DiError::Creation` whose source is the `ConfigError`) and, unless the application
 registered one, a `TracingFilter` as `dyn Filter` with `trust-incoming` from the key. It runs before
-`ActuatorAutoConfiguration` and `WebServerAutoConfiguration`. Known limits: every request allocates the pattern
-`String` read from the slot and the `Arc` of the slot, and nothing is exported (OTLP is the open slice M2b2).
+`ActuatorAutoConfiguration` and `WebServerAutoConfiguration`. Known limit: every request allocates the pattern
+`String` read from the slot and the `Arc` of the slot.
+
+With the feature `otlp` of `oxbloom-boot` and `management.tracing.otlp.enabled = true` (a bean condition on the text
+`true`), the group also registers, after `HttpClientAutoConfiguration` and `MetricsAutoConfiguration`: the
+`OtlpExporter` over the `dyn HttpClient` bean and, with `metrics`, the `MeterRegistry` bean; the public
+`OtlpExporterService` as `dyn Service` (phase 0, `keeps_running` is `false`; `start` starts the worker and `stop` flushes
+within the exporter's `timeout`, or less when the shared `shutdown_timeout` ends first); and the default `TracingFilter`
+with the exporter as its sink. Without a `dyn HttpClient` bean, or while `http.client.follow-redirects` is above 0, the
+build fails with a `DiError::Creation` whose source is a `ConfigError::Invalid` on `management.tracing.otlp.enabled`.
+An application's own `TracingFilter` bean gets no sink (call `with_sink` with the `OtlpExporter` bean), and with
+`management.tracing.enabled` other than `true` the group registers neither the filter nor the exporter. Without the
+feature, a `management.tracing.otlp` section fails the build with an error that names the feature. The guide is
+[Exporting spans (OTLP)](guide/31-tracing.md#exporting-spans-otlp) and the decisions are in
+[ADR 0100](adr/0100-otlp-export.md).
 
 ## 5. Recipe: a complete small service
 
