@@ -5,13 +5,14 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
-# The features gate the optional parts: `web` the controller, `logging` the loggers endpoint,
+# The features gate the optional parts: `web` the controller, `logging` the loggers endpoint, `metrics` the metrics endpoints,
 # `ssl` the certificate indicator and `data` the database indicator. The health and availability
 # types are always available.
 [features]
 web = ["dep:oxbloom-web", "dep:http"]
 logging = ["web", "dep:oxbloom-logging"]
 ssl = ["dep:oxbloom-ssl", "dep:oxbloom-core"]
+metrics = ["web", "dep:oxbloom-observability"]
 # The database indicator needs no driver: the application brings its own.
 data = ["dep:oxbloom-data"]
 
@@ -21,6 +22,7 @@ http = { version = "1.5.0", optional = true }
 oxbloom-config = { version = "0.1.0", path = "../oxbloom-config" }
 oxbloom-core = { version = "0.1.0", path = "../oxbloom-core", optional = true }
 oxbloom-data = { version = "0.1.0", path = "../oxbloom-data", optional = true }
+oxbloom-observability = { version = "0.1.0", path = "../oxbloom-observability", optional = true }
 oxbloom-logging = { version = "0.1.0", path = "../oxbloom-logging", optional = true }
 oxbloom-ssl = { version = "0.1.0", path = "../oxbloom-ssl", optional = true }
 oxbloom-web = { version = "0.1.0", path = "../oxbloom-web", optional = true }
@@ -51,3 +53,7 @@ required-features = ["ssl"]
 [[test]]
 name = "data_indicator"
 required-features = ["data"]
+
+[[test]]
+name = "metrics"
+required-features = ["metrics"]

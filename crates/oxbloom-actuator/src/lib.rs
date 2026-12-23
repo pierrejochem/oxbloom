@@ -27,6 +27,8 @@ mod controller;
 mod data_indicator;
 #[cfg(feature = "logging")]
 mod loggers;
+#[cfg(feature = "metrics")]
+mod metrics;
 #[cfg(feature = "ssl")]
 mod ssl_indicator;
 

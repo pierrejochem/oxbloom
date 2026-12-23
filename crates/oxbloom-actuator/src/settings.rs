@@ -10,7 +10,7 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Read with [`from_config`](ActuatorSettings::from_config). The keys are
 /// `management.endpoints.enabled`, `management.endpoints.base-path` (default `/actuator`),
 /// `management.endpoints.health.public`, `management.endpoint.<id>.enabled` for the ids
-/// `health`, `info` and `loggers`, `management.health.show-details` (`never`, the default, or
+/// `health`, `info`, `loggers`, `metrics` and `prometheus`, `management.health.show-details` (`never`, the default, or
 /// `always`), `management.health.timeout` (default 5 seconds) and
 /// `management.health.readiness.include`. A key that is not listed, directly under
 /// `management`, `management.endpoints`, `management.endpoint` or `management.health`, is a
@@ -55,6 +55,10 @@ pub struct ActuatorSettings {
     pub info_enabled: bool,
     /// `management.endpoint.loggers.enabled`.
     pub loggers_enabled: bool,
+    /// `management.endpoint.metrics.enabled`.
+    pub metrics_enabled: bool,
+    /// `management.endpoint.prometheus.enabled`.
+    pub prometheus_enabled: bool,
 }
 
 impl Default for ActuatorSettings {
@@ -80,6 +84,8 @@ impl Default for ActuatorSettings {
             health_enabled: true,
             info_enabled: true,
             loggers_enabled: true,
+            metrics_enabled: true,
+            prometheus_enabled: true,
         }
     }
 }
@@ -112,6 +118,8 @@ struct RawEndpoint {
     health: RawEnabled,
     info: RawEnabled,
     loggers: RawEnabled,
+    metrics: RawEnabled,
+    prometheus: RawEnabled,
 }
 
 #[derive(Default, Deserialize)]
@@ -188,6 +196,8 @@ impl ActuatorSettings {
             health_enabled: raw.endpoint.health.enabled.unwrap_or(true),
             info_enabled: raw.endpoint.info.enabled.unwrap_or(true),
             loggers_enabled: raw.endpoint.loggers.enabled.unwrap_or(true),
+            metrics_enabled: raw.endpoint.metrics.enabled.unwrap_or(true),
+            prometheus_enabled: raw.endpoint.prometheus.enabled.unwrap_or(true),
         })
     }
 }

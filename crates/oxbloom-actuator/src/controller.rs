@@ -42,6 +42,8 @@ pub struct ActuatorController {
     info: Arc<Info>,
     #[cfg(feature = "logging")]
     loggers: Option<Arc<oxbloom_logging::LoggingSystem>>,
+    #[cfg(feature = "metrics")]
+    metrics: Option<Arc<oxbloom_observability::MeterRegistry>>,
 }
 
 impl ActuatorController {
@@ -74,6 +76,8 @@ impl ActuatorController {
             info,
             #[cfg(feature = "logging")]
             loggers: None,
+            #[cfg(feature = "metrics")]
+            metrics: None,
         }
     }
 
@@ -124,6 +128,57 @@ impl ActuatorController {
     #[must_use]
     pub fn with_loggers(mut self, logging: Arc<oxbloom_logging::LoggingSystem>) -> Self {
         self.loggers = Some(logging);
+        self
+    }
+
+    /// Serves the metrics endpoints over `registry`: `GET {base}/metrics` answers
+    /// `{"names":[...]}` (sorted), `GET {base}/metrics/{name}` answers the Spring-shaped JSON
+    /// (`name`, `description`, `baseUnit`, `measurements` and `availableTags`) and
+    /// `GET {base}/prometheus` answers the text exposition format 0.0.4 with
+    /// `Content-Type: text/plain; version=0.0.4; charset=utf-8`.
+    ///
+    /// The query parameter `tag=key:value` narrows `metrics/{name}` to the series with that tag;
+    /// it may appear up to 10 times and is split at the first `:`. A `{name}` that breaks the
+    /// meter name rule, an unknown name and a filter that matches no series are a 404 problem
+    /// answer, and the invalid name is not looked up. A malformed `tag`, or more than 10 of
+    /// them, is a 400 problem answer. Neither answer repeats the name or the tag. A gauge value
+    /// or timer measurement that is `NaN` or infinite has no JSON number and is `null`. The
+    /// endpoints follow `management.endpoint.metrics.enabled` and
+    /// `management.endpoint.prometheus.enabled`.
+    ///
+    /// Available with the cargo feature `metrics`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use std::time::Duration;
+    /// use oxbloom_actuator::*;
+    /// use oxbloom_observability::{MeterRegistry, Tags};
+    /// use oxbloom_web::{App, Controller, HttpMethod, Request};
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap().block_on(async {
+    /// let registry = Arc::new(MeterRegistry::default());
+    /// registry.counter("shop.orders", Tags::none()).unwrap().add(3);
+    /// let controller = Arc::new(
+    ///     ActuatorController::new(
+    ///         ActuatorSettings::default(),
+    ///         Arc::new(Availability::new()),
+    ///         Arc::new(HealthRunner::new(vec![], Duration::from_secs(1))),
+    ///         Arc::new(Info { build: BuildInfo::default(), platform: Platform::None, contributors: vec![] }),
+    ///     )
+    ///     .with_metrics(registry),
+    /// );
+    /// let app = App::new().routes(controller.routes()).unwrap();
+    /// let res = app.handle(Request::new(HttpMethod::Get, "/actuator/metrics/shop.orders")).await;
+    /// assert_eq!(res.status(), 200);
+    /// assert!(String::from_utf8_lossy(res.body()).contains(r#""value":3.0"#));
+    /// # });
+    /// ```
+    #[cfg(feature = "metrics")]
+    #[must_use]
+    pub fn with_metrics(mut self, registry: Arc<oxbloom_observability::MeterRegistry>) -> Self {
+        self.metrics = Some(registry);
         self
     }
 }
@@ -216,6 +271,15 @@ impl Controller for ActuatorController {
             && let Some(logging) = &self.loggers
         {
             routes.extend(crate::loggers::routes(&base, logging));
+        }
+        #[cfg(feature = "metrics")]
+        if let Some(registry) = &self.metrics {
+            routes.extend(crate::metrics::routes(
+                &base,
+                registry,
+                self.settings.metrics_enabled,
+                self.settings.prometheus_enabled,
+            ));
         }
         routes
     }

@@ -1792,6 +1792,7 @@ dependencies = [
  "oxbloom-core",
  "oxbloom-data",
  "oxbloom-logging",
+ "oxbloom-observability",
  "oxbloom-ssl",
  "oxbloom-web",
  "rcgen",
