@@ -1941,6 +1941,7 @@ name = "oxbloom-observability"
 version = "0.1.0"
 dependencies = [
  "oxbloom-config",
+ "serde",
  "tracing",
  "tracing-subscriber",
 ]

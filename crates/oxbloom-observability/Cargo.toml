@@ -7,6 +7,7 @@ rust-version.workspace = true
 
 [dependencies]
 oxbloom-config = { version = "0.1.0", path = "../oxbloom-config" }
+serde = { version = "1.0.229", features = ["derive"] }
 tracing = "0.1.44"
 
 [dev-dependencies]

@@ -29,10 +29,12 @@ mod meter;
 mod name;
 mod prometheus;
 mod registry;
+mod settings;
 mod view;
 
 pub use error::MeterError;
 pub use meter::{Counter, Gauge, Timer, TimerGuard};
 pub use name::Tags;
 pub use registry::{Limits, MeterRegistry};
+pub use settings::MetricsSettings;
 pub use view::{Measurement, MeterView};

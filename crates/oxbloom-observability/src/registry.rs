@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use crate::name::validate_name;
-use crate::{Counter, Gauge, MeterError, Tags, Timer};
+use crate::{Counter, Gauge, MeterError, MetricsSettings, Tags, Timer};
 
 /// The name of the counter of refused meters.
 const DROPPED: &str = "oxbloom.metrics.dropped";
@@ -206,6 +206,22 @@ impl fmt::Debug for MeterRegistry {
 }
 
 impl MeterRegistry {
+    /// Creates a registry with the limits and timer buckets of the settings.
+    ///
+    /// ```
+    /// use oxbloom_observability::{MeterRegistry, MetricsSettings, Tags};
+    ///
+    /// let settings = MetricsSettings { max_series: 1, ..MetricsSettings::default() };
+    /// let registry = MeterRegistry::new(settings);
+    /// registry.counter("logins", Tags::of([("realm", "a")]))?;
+    /// registry.counter("logins", Tags::of([("realm", "b")]))?;
+    /// assert_eq!(registry.series_count("logins"), 1);
+    /// # Ok::<(), oxbloom_observability::MeterError>(())
+    /// ```
+    pub fn new(settings: MetricsSettings) -> MeterRegistry {
+        MeterRegistry::with_limits(settings.limits())
+    }
+
     /// Creates a registry with the given limits and timer buckets.
     ///
     /// ```
