@@ -70,6 +70,8 @@ A request that `reqwest` cannot build, such as one with an unparsable URL or a s
 
 An `Interceptor` changes a request before it is sent, for example to add an `Authorization` header. `InterceptedClient` runs its interceptors in registration order and then calls the inner client. An error from an interceptor stops the request. There is no response interceptor.
 
+With the feature `http-client` of `oxbloom-observability`, `TracePropagation` is an interceptor that sets the `traceparent` header of a call from the trace context of the running request; register it by hand with `InterceptedClient::with`, boot does not add it. `Request::remove_header(name)` removes every value of a header in place, matched without regard to case, and returns whether there was one; the interceptor uses it to drop a `tracestate` that the caller set. See [Tracing](31-tracing.md#outgoing-calls).
+
 ## Retry
 
 `RetryingClient` (feature `retry`) wraps another client and uses the `RetryPolicy` of `oxbloom-tasks`. Only `GET`, `HEAD`, `PUT`, `DELETE` and `OPTIONS` are retried; a `POST` or `PATCH` is sent once. `Network` and `Timeout` errors and the statuses 502, 503 and 504 are retried. When the attempts run out after a retryable status, the last response is returned, not an error. Each attempt gets the inner client's full timeout, so the worst case is about `max_attempts` times the timeout plus the waits.
@@ -176,7 +178,7 @@ A bean that needs the client injects `Arc<dyn HttpClient>`. The JWKS fetcher can
 - **Buffered bodies only.** A request body and a response body are held in memory; the response limit bounds the second. There is no streaming.
 - **The JWKS fetcher built with `with_client` is bounded by the client you give it.** It checks 1 MiB only after the body is buffered, so the real memory bound is the limit of that client.
 - **`MockHttpClient` matches exact URLs and cannot script an error.** Its `on_fn` closure runs while the mock's state lock is held, so the closure must not call the same mock.
-- **No metrics and no request logging yet.**
+- **No metrics and no request logging yet.** The trace context is carried only by the interceptor `TracePropagation`, which you register yourself.
 - **Build `tls` configurations on `aws-lc-rs`.** The client does not reject a `ring` provider.
 
 ## Testing behind a proxy

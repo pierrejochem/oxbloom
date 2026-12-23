@@ -22,9 +22,10 @@ use crate::metadata::PropertyMetadata;
 ///   fails the build with `DiError::Creation` whose source is the `ConfigError` naming the key;
 /// - a [`TracingFilter`] as `dyn Filter`, which continues a valid incoming `traceparent` unless
 ///   `management.tracing.trust-incoming` is `false`, unless the application registered a
-///   `TracingFilter` of its own (`on_missing_bean`). It declares the outermost slot, so the
-///   span covers the request log, the metrics timer and the security chain, and
-///   `TraceContext::current()` works in a handler behind authentication.
+///   `TracingFilter` of its own (`on_missing_bean`). It declares the slot `order::TRACING`
+///   (-450): inside the metrics timer, and outside the request log, error handling and the
+///   security chain, so the span covers them and `TraceContext::current()` works in a handler
+///   behind authentication.
 ///
 /// It runs before `ActuatorAutoConfiguration` and before `WebServerAutoConfiguration`, which
 /// collects the filter. With the feature `actuator`, `management.tracing` is accepted by the

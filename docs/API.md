@@ -22,7 +22,7 @@ Only what is implemented and tested is documented as available. Anything else is
 | `oxbloom-tasks` | Task scheduling and retry: fixed-rate, fixed-delay and cron triggers with zones, the `Scheduler`, `RetryPolicy` with backoff and jitter, and the `#[scheduling]`, `#[scheduled]` and `#[retryable]` macros | `Trigger`, `CronExpr`, `Zone`, `TriggerError`, `parse_duration`, `Task`, `Scheduling`, `Outcome`, `TaskError`, `BoxFuture`, `RunFn`, `Scheduler`, `SchedulerConfig`, `TaskStatus`, `TasksSettings`, `RetryPolicy`, `Backoff`, `Jitter`, `RetryDefaults`, `RetryError`, `defaults`, `set_defaults`, `reset_defaults`, `scheduling`, `scheduled`, `retryable` |
 | `oxbloom-http-client` | Outbound HTTP: the `HttpClient` trait, requests and responses, a `reqwest` client with safe defaults, retry for idempotent requests, interceptors, the `http.client.*` settings | `HttpClient`, `Request`, `Response`, `Body`, `HttpClientError`, `Interceptor`, `InterceptedClient`, `ClientBuilder` and `ReqwestClient` (feature `reqwest`), `RetryingClient` (feature `retry`), `HttpClientSettings` (feature `config`) |
 | `oxbloom-data` | Pooled SQL on `sqlx` for PostgreSQL, MySQL and SQLite: the `data.*` settings, lazy pools in a `DataSources` registry, explicit transactions with savepoints and per-driver options, retry after serialization failures, fixed error text | `DataSources`, `DataSettings`, `SourceSettings`, `Driver`, `SslMode`, `TlsMaterial`, `DataError`, `SourceError`, `transaction`, `TransactionOptions`, `Isolation`, `TransactionError`, `TransactionDatabase`, `RetryableError`, `transaction_with_retry` (feature `retry`), `PROPERTIES`, `sqlx` |
-| `oxbloom-observability` | Metrics: a `MeterRegistry` of counters, gauges and timers with name, tag and size limits, the Prometheus text renderer and, with the feature `web`, a per-route request timer | `MeterRegistry`, `Counter`, `Gauge`, `Timer`, `TimerGuard`, `Tags`, `MeterError`, `MetricsSettings`, `Limits`, `MeterView`, `Measurement`, `MetricsFilter` (feature `web`) |
+| `oxbloom-observability` | Metrics: a `MeterRegistry` of counters, gauges and timers with name, tag and size limits, the Prometheus text renderer and, with the feature `web`, a per-route request timer. Tracing: a W3C trace context, a request span and, with the feature `http-client`, trace propagation to outgoing calls | `MeterRegistry`, `Counter`, `Gauge`, `Timer`, `TimerGuard`, `Tags`, `MeterError`, `MetricsSettings`, `Limits`, `MeterView`, `Measurement`, `MetricsFilter` (feature `web`), `TraceId`, `SpanId`, `TraceContext`, `TraceParseError`, `TracingFilter`, `TracingSettings` (feature `tracing`), `TracePropagation` (feature `http-client`) |
 | `oxbloom-cli` | `oxbloom` binary: project generator | `new`, `list` |
 | `examples/todos` | A CRUD REST API on the web, security and logging stack (controller with `#[post]`, `#[get]`, `#[put]`, `#[patch]`, `#[delete]`, a thread-safe in-memory store, `Json<T>` and `Request::json`, `tracing` events at the target `todos`, a scheduled cleanup task) | `cargo run -p todos -- --server.port=0` or `make run-todos` |
 | `examples/hello` | A small application that uses the current features (configuration and beans, trait injection, lifecycle, runners, listeners, exit codes, security and `WebServer` auto-configured through a `SecurityCustomizer` and a `dyn Controller`, a custom failure analyzer, an auto-configuration with a user override) | `cargo run -p hello -- --server.port=0` |
@@ -41,7 +41,7 @@ startup events, the `LoggingSystem` bean and a built-in analyzer for invalid `lo
 SSL bundle errors. `oxbloom-web/tls` adds `App::serve_tls`. `oxbloom-ssl/di` implements
 `oxbloom_di::Lifecycle` for `SslBundles`. `oxbloom-boot/actuator` (it turns `web` on) enables `oxbloom-actuator/web` and adds
 `ActuatorAutoConfiguration`; with `logging` or `ssl` it also enables `oxbloom-actuator/logging` or
-`oxbloom-actuator/ssl`. `oxbloom-boot/metrics` (it turns `actuator` on) enables `oxbloom-actuator/metrics` and `oxbloom-observability/web` and adds `MetricsAutoConfiguration`, and `oxbloom-actuator/metrics` (it turns `web` on) adds `ActuatorController::with_metrics`; `oxbloom-observability/web` adds `MetricsFilter`; `oxbloom-boot/tasks` adds `oxbloom-tasks`, `TasksAutoConfiguration`, `RetryAutoConfiguration` and
+`oxbloom-actuator/ssl`. `oxbloom-boot/metrics` (it turns `actuator` on) enables `oxbloom-actuator/metrics` and `oxbloom-observability/web` and adds `MetricsAutoConfiguration`, and `oxbloom-actuator/metrics` (it turns `web` on) adds `ActuatorController::with_metrics`; `oxbloom-observability/web` adds `MetricsFilter`; `oxbloom-observability/tracing` (it turns `web` on and adds `tokio` with only `rt`) adds `TraceContext`, `TracingFilter` and `TracingSettings`, and `oxbloom-observability/http-client` (it turns `tracing` on) adds `TracePropagation`; `oxbloom-boot/tracing` (it turns `web` on) enables `oxbloom-observability/tracing` and `oxbloom-actuator?/tracing` and adds `TracingAutoConfiguration`, and `oxbloom-actuator/tracing` accepts the `management.tracing` keys; `oxbloom-boot/tasks` adds `oxbloom-tasks`, `TasksAutoConfiguration`, `RetryAutoConfiguration` and
 `SchedulerService`; the macros `#[scheduling]`, `#[scheduled]` and `#[retryable]` have no feature flag. `oxbloom-http-client/json` (default) adds `Body::Json`; `reqwest` (default) adds `ClientBuilder` and `ReqwestClient`; `retry` adds `RetryingClient` and `oxbloom-tasks`; `config` (it implies `reqwest` and `retry`) adds `HttpClientSettings`. `oxbloom-boot/http-client` enables `oxbloom-http-client/config` and adds `HttpClientAutoConfiguration` and a built-in analyzer for invalid `http.client` configuration; `oxbloom-test/http-client` adds `MockHttpClient` and `MockResponse`. `oxbloom-data/postgres`, `mysql` and `sqlite` turn on the `sqlx` driver and rustls with `aws-lc-rs` and the platform roots; `oxbloom-data/retry` adds `transaction_with_retry` and does not change `transaction`. `oxbloom-boot/data-postgres`, `data-mysql` and `data-sqlite` enable `oxbloom-data` with that driver and `retry` and add `DataAutoConfiguration`, `DataService`, the default pool bean and a built-in analyzer for invalid `data` configuration; with `actuator` they enable `oxbloom-actuator/data` (`DataHealthIndicator`). `oxbloom-test/data` adds `TestDatabase` over SQLite (it turns on `oxbloom-boot/data-sqlite`); `data-postgres` and `data-mysql` add the server-backed databases. `oxbloom-test/tls` adds `TestClient::connect_tls` and
 `RunningApp::client_tls`. With either
 feature, `oxbloom_boot::auto_configurations()` lists the auto-configurations of the enabled
@@ -737,6 +737,7 @@ equal values keep registration order.
 | Constant | Value | Who uses it |
 |---|---|---|
 | `order::METRICS` | -500 | `MetricsFilter` of `oxbloom-observability` (feature `web`); the outermost slot |
+| `order::TRACING` | -450 | `TracingFilter` of `oxbloom-observability` (feature `tracing`); inside the metrics timer, outside the request log |
 | `order::REQUEST_LOG` | -400 | `RequestLogFilter` |
 | `order::CORS` | -350 | `CorsFilter` |
 | `order::ERROR_HANDLING` | -300 | built-in error filter (installed in every `App`) |
@@ -1164,7 +1165,7 @@ the application's business. With `oxbloom-boot` use `RequestLogAutoConfiguration
   `proxy-authorization`, `cookie`, `set-cookie`, `x-api-key`, `x-auth-token`, `x-csrf-token` and `x-xsrf-token`, in any case and with `-` or `_`
   (not `.`), and any value flagged sensitive. A name that only contains a credential word, such as `x-my-token`,
   is not redacted; this includes a custom `security.csrf.header-name`, which must not be allowlisted.
-- It takes the slot `order::REQUEST_LOG` (-400), the outermost slot of the web crate (only `order::METRICS`, -500, of `oxbloom-observability` is further out), so it wraps error handling, the body limit and the
+- It takes the slot `order::REQUEST_LOG` (-400), the outermost slot of the web crate (only `order::METRICS`, -500, and `order::TRACING`, -450, of `oxbloom-observability` are further out; inside a request with the tracing filter the line carries the trace id and span id through the span, see [section 4.17](#417-oxbloom-observability)), so it wraps error handling, the body limit and the
   security chain. The request log records 401, 403, 404, 405, 413 and 500 answers.
 
 ```rust
@@ -4980,6 +4981,16 @@ is never colored. Both are read case-insensitively. `JsonField` is `Timestamp`, 
 `Message`, `Span` or `Thread`, the fields that `logging.json.fields.<field>` and
 `logging.json.names.<field>` accept; `JsonField::ALL` lists them in declaration order. The order of the keys inside a JSON line is alphabetical and not guaranteed.
 
+Inside a span that declares the fields `trace_id` and `span_id` (the `http.request` span of `TracingFilter` in
+[section 4.17](#417-oxbloom-observability)) and has recorded both as strings, a JSON line also has the top-level
+keys `trace_id` and `span_id`, taken from the nearest such span. A nearer span with only one of them is skipped.
+The keys are written last, so they win over an event field of the same name and over a built-in field renamed to
+`trace_id` or `span_id` by `logging.json.names`, and they appear also when `logging.json.fields.span` is `false`.
+Outside such a span the line is unchanged. `oxbloom-logging` does not depend on `oxbloom-observability`, and the
+three text formats are the stock formatters, which print the span fields in their own way (`full`:
+`http.request{trace_id=T span_id=S ...}: message`; `compact`: the fields after the message; `pretty`: a following
+line `in oxbloom::trace::http.request with trace_id: T, span_id: S`).
+
 ```rust
 let config = Config::from_str(
     "[logging.file]\nenabled = true\nrotation = \"hourly\"\nformat = \"json\"",
@@ -6071,7 +6082,9 @@ problem answers is fixed text, but the `instance` field of every problem answer 
 answers too) echoes the request path. The third answers the text format 0.0.4 with the content type
 `text/plain; version=0.0.4; charset=utf-8`. `ActuatorSettings` accepts a `[management.metrics]` table only with the
 feature `metrics` (it belongs to `MetricsSettings`); without the feature it is an unknown key. Boot logs a `warn` event
-at `oxbloom::boot` when it registers the metrics endpoints without the feature `security`.
+at `oxbloom::boot` when it registers the metrics endpoints without the feature `security`. In the same way
+`ActuatorSettings` accepts a `[management.tracing]` table only with the feature `tracing` (it belongs to
+`TracingSettings`, section 4.17); without the feature it is an unknown key.
 
 ```rust
 use oxbloom_web::{App, Controller, HttpMethod, Request};
@@ -6544,7 +6557,7 @@ async fn ping(client: Arc<dyn HttpClient>) -> Result<String, HttpClientError> {
 
 #### `Request` and `Body`
 
-`Request::new(method, url)`, `Request::get(url)` and `Request::post(url)` start a request. The builder methods are `header(name, value)` (replaces an existing value), `body(Body)` and `timeout(Duration)`. `set_header(&mut self, name, value) -> Result<(), HttpClientError>` is for interceptors. The getters are `method()` (an owned `Method`), `url()`, `headers()`, `body_ref()`, `timeout_value()` and `validate()`. `Body` is `Empty`, `Bytes(Vec<u8>)`, `Form(Vec<(String, String)>)` and, with the feature `json`, `Json(serde_json::Value)`; the matching `Content-Type` is set when you did not set one.
+`Request::new(method, url)`, `Request::get(url)` and `Request::post(url)` start a request. The builder methods are `header(name, value)` (replaces an existing value), `body(Body)` and `timeout(Duration)`. `set_header(&mut self, name, value) -> Result<(), HttpClientError>` is for interceptors, and so is `remove_header(&mut self, name: &str) -> bool`, which removes every value of a header in place (the name is matched without regard to case; an invalid name removes nothing and returns `false`). The getters are `method()` (an owned `Method`), `url()`, `headers()`, `body_ref()`, `timeout_value()` and `validate()`. `Body` is `Empty`, `Bytes(Vec<u8>)`, `Form(Vec<(String, String)>)` and, with the feature `json`, `Json(serde_json::Value)`; the matching `Content-Type` is set when you did not set one.
 
 ```rust
 let request = Request::post("https://idp.example.test/token")
@@ -6594,7 +6607,7 @@ let client = RetryingClient::new(Arc::new(ClientBuilder::new().build()?), policy
 
 #### `Interceptor` and `InterceptedClient`
 
-`Interceptor::before(&self, request: &mut Request) -> Result<(), HttpClientError>` runs before the send. `InterceptedClient::new(inner)` and `.with(Arc<dyn Interceptor>)` register interceptors, which run in registration order; an error stops the request. `execute` validates the request before the interceptors and again after them.
+`Interceptor::before(&self, request: &mut Request) -> Result<(), HttpClientError>` runs before the send (`TracePropagation` of `oxbloom-observability` is an interceptor, section 4.17). `InterceptedClient::new(inner)` and `.with(Arc<dyn Interceptor>)` register interceptors, which run in registration order; an error stops the request. `execute` validates the request before the interceptors and again after them.
 
 ```rust
 struct Trace;
@@ -7139,13 +7152,13 @@ assert!(key.starts_with(b"-----BEGIN PRIVATE KEY-----"));
 
 ### 4.17 `oxbloom-observability`
 
-Metrics for Oxbloom applications: the `MeterRegistry` with counters, gauges and timers, the `MetricsSettings` of the
+Metrics and tracing for Oxbloom applications. Metrics: the `MeterRegistry` with counters, gauges and timers, the `MetricsSettings` of the
 `management.metrics.*` keys, the Prometheus text renderer and, with the feature `web`, the `MetricsFilter` that
 times every HTTP request per route. In an application, `MetricsAutoConfiguration` (feature `metrics` of
 `oxbloom-boot`) registers the settings, the registry, the gauge `process.uptime` and the filter, and the actuator
 serves the numbers (see [section 4.12](#412-oxbloom-actuator)). The guide chapter is [Metrics](guide/30-metrics.md#metrics)
 and the decisions are in [ADR 0098](adr/0098-metrics.md). The default build of the crate depends on
-`oxbloom-config`, `serde` and `tracing` only; the feature `web` adds `oxbloom-web` and `MetricsFilter`. Rules to remember:
+`oxbloom-config`, `serde` and `tracing` only; the feature `web` adds `oxbloom-web` and `MetricsFilter`, and the features `tracing` and `http-client` add the tracing types described under "Tracing" below. Rules to remember for metrics:
 
 - A meter name matches `[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)*` and has at most 100 characters. A tag key matches
   `[a-z][a-z0-9_]*`, a meter has at most 10 tags, and a tag value over 128 bytes is cut at a character boundary.
@@ -7271,6 +7284,115 @@ assert!(registry.render_prometheus().contains(r#"uri="UNMATCHED""#));
 # Ok(()) }
 ```
 
+#### Tracing (feature `tracing`)
+
+With the cargo feature `tracing` (it turns `web` on and adds `tokio` with only `rt`), the crate gives every request of
+an `oxbloom-web` application a W3C trace context. The guide chapter is [Tracing](guide/31-tracing.md#tracing) and the
+decisions are in [ADR 0099](adr/0099-tracing.md). Imports for the examples below:
+
+```rust
+use oxbloom_observability::{TraceContext, TraceId, TraceParseError, TracingFilter, TracingSettings};
+```
+
+Rules to remember:
+
+- A `traceparent` is `version-traceid-parentid-flags` in lowercase hex. Version `00` is exactly 55 bytes. A higher
+  version other than `ff` is valid when the first four fields parse and the value is exactly 55 bytes or is longer
+  with a `-` after the flags. Version `ff`, all-zero ids, uppercase hex, wrong lengths and extra fields in version
+  `00` are invalid. A value over 512 bytes is invalid without being parsed, and several `traceparent` headers are
+  invalid.
+- A new trace has the flags `01`. A continued trace keeps the caller's flags masked with `0x03`. `sampled` is carried
+  only; there is no sampling decision.
+- A `tracestate` is kept only next to a valid `traceparent`, as exactly one header of 1 to 512 bytes of 0x20 to
+  0x7e. It is never logged and never shown by `Debug`.
+- Ids are random from `std::hash::RandomState` mixed with a counter and the clock, never all zeros, and not secret.
+- `TraceParseError` (`TooLong`, `Length`, `Version`, `Format`, `ZeroId`) has fixed messages that never repeat the input.
+
+#### `TraceId`, `SpanId` and `TraceContext`
+
+`TraceId` (128 bits) and `SpanId` (64 bits) print as 32 and 16 lowercase hex digits (`Display`) and parse from
+them (`FromStr`). `TraceContext` is `#[non_exhaustive]` with the public fields `trace_id`, `span_id`,
+`parent_span_id: Option<SpanId>` and `sampled`; make one with `new_root()`, `child()` or
+`parse_traceparent(&str) -> Result<TraceContext, TraceParseError>`. A parsed context has the header's parent id as its
+`span_id` and no `parent_span_id`. `traceparent()` writes a version `00` value, and `tracestate()` reads the kept
+`tracestate`. `TraceContext::current()` is the context of the running request or `None`, and
+`context.scope(future).await` runs a future with that context as the current one. The context lives in a task-local,
+so a task started with `tokio::spawn` does not inherit it.
+
+```rust
+let ctx = TraceContext::parse_traceparent("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")?;
+assert!(ctx.sampled);
+let child = ctx.child();
+assert_eq!(child.trace_id, ctx.trace_id);
+assert_eq!(child.parent_span_id, Some(ctx.span_id));
+assert_eq!(TraceContext::parse_traceparent("nope"), Err(TraceParseError::Length));
+let id: TraceId = "4bf92f3577b34da6a3ce929d0e0e4736".parse()?;
+assert_eq!(id, ctx.trace_id);
+```
+
+#### `TracingFilter` (feature `tracing`)
+
+`TracingFilter::new()` is an `oxbloom_web::Filter` with `order()` `order::TRACING` (-450): inside the metrics timer
+and outside the request log, error handling and the security chain. `with_trust_incoming(false)` ignores both
+headers and starts a new trace for every request (use it on a service that faces the internet). The filter attaches
+the `MatchSlot`, builds the context (the child of a valid incoming one, otherwise a new root), and runs the rest of the
+chain with `Instrument` inside the span `http.request`, with the context as `TraceContext::current()`. The span has
+the level ERROR and the target `oxbloom::trace`, so every level directive keeps it except `off` and a directive for
+that target. Its fields are `trace_id`, `span_id`, `parent_span_id` (only with a parent), `method` (the nine standard
+methods or `OTHER`) and, recorded after the chain returns, `uri` (the route pattern or `UNMATCHED`) and `status`.
+The request log line, which runs inside the chain, carries the ids through the span and keeps its own `status`; the
+span's `uri` and `status` are not on lines written inside the request. A dropped request future leaves the span
+without them and no context behind. The filter adds no response header and echoes no trace header, also not in an
+error answer. The raw path, the query string and header values never become a field.
+
+```rust
+# async fn demo() -> Result<(), Box<dyn std::error::Error>> {
+let app = App::new()
+    .filter(TracingFilter::new())
+    .route(Route::new(HttpMethod::Get, "/trace", |_| async {
+        TraceContext::current().map(|c| c.trace_id.to_string()).unwrap_or_default()
+    }))?;
+let mut req = Request::new(HttpMethod::Get, "/trace");
+req.headers.insert("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01".parse()?);
+assert_eq!(app.handle(req).await.body(), "4bf92f3577b34da6a3ce929d0e0e4736");
+# Ok(()) }
+```
+
+#### `TracingSettings` (feature `tracing`)
+
+`TracingSettings::from_config(&Config)` reads `management.tracing` (`enabled` and `trust_incoming` are public fields,
+both `true` by default); `PROPERTIES` lists the two keys. An unknown key or a value that is not a boolean is a
+`ConfigError` that names the key and never shows the value.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `management.tracing.enabled` | `true` | Only `true` (or a missing key) switches the auto-configuration on; any other value, such as `yes`, silently skips it. |
+| `management.tracing.trust-incoming` | `true` | `false` ignores `traceparent` and `tracestate` and starts a new trace for every request. |
+
+```rust
+let config = Config::from_str("[management.tracing]\ntrust-incoming = false")?;
+let settings = TracingSettings::from_config(&config)?;
+assert!(settings.enabled && !settings.trust_incoming);
+```
+
+#### `TracePropagation` (feature `http-client`)
+
+`TracePropagation::new()` is an `oxbloom_http_client::Interceptor` (the feature implies `tracing`). Inside a request
+or a `scope` it takes a child of the current context and sets `traceparent` from it: the trace id of the request, a
+new span id and the flags of the request. A `traceparent` that the caller set is replaced. It sets the context's
+`tracestate`, or removes one that the caller set (`Request::remove_header`). It logs one `debug` event at
+`oxbloom::trace` with the ids and the method, never the URL. Outside a request nothing is added or removed, so a
+`traceparent` that the caller set stays. One call gets one span id: `InterceptedClient` over `RetryingClient` reuses it
+for every attempt, and `RetryingClient` over `InterceptedClient` gives each attempt its own. The interceptor does not
+look at the target host, and boot does not register it.
+
+```rust
+let client = InterceptedClient::new(inner).with(Arc::new(TracePropagation::new()));
+let response = TraceContext::new_root()
+    .scope(async { client.execute(Request::get("https://api.example.test/")).await })
+    .await?;
+```
+
 #### Boot wiring
 
 `MetricsAutoConfiguration` runs when `management.endpoints.enabled` and `management.metrics.enabled` are missing or
@@ -7283,6 +7405,15 @@ and its Prometheus name is `process_uptime`. Inject the registry as `Arc<MeterRe
 meters. The three endpoints need authentication with the feature `security`, and
 `management.endpoints.health.public = true` does not open them; without `security` boot logs a `warn` event at
 `oxbloom::boot`.
+
+#### Boot wiring of tracing
+
+`TracingAutoConfiguration` (feature `tracing` of `oxbloom-boot`) runs when `management.tracing.enabled` is missing or
+`true` (a string condition, so another value silently skips it, as for metrics). It registers `TracingSettings` (a bad
+key or value fails the build with a `DiError::Creation` whose source is the `ConfigError`) and, unless the application
+registered one, a `TracingFilter` as `dyn Filter` with `trust-incoming` from the key. It runs before
+`ActuatorAutoConfiguration` and `WebServerAutoConfiguration`. Known limits: every request allocates the pattern
+`String` read from the slot and the `Arc` of the slot, and nothing is exported (OTLP is the open slice M2b2).
 
 ## 5. Recipe: a complete small service
 

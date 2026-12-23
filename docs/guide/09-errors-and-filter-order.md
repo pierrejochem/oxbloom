@@ -8,6 +8,8 @@ Every `Filter` has a slot, a plain `i32`. A lower number runs first (it is the o
 
 | Constant | Value | Filter |
 |---|---|---|
+| `METRICS` | -500 | `MetricsFilter` of `oxbloom-observability` (feature `web`); see [Metrics](30-metrics.md#what-is-measured-by-default) |
+| `TRACING` | -450 | `TracingFilter` of `oxbloom-observability` (feature `tracing`); inside the metrics timer, outside the request log; see [Tracing](31-tracing.md#the-span) |
 | `REQUEST_LOG` | -400 | `RequestLogFilter` |
 | `CORS` | -350 | `CorsFilter`; outside error handling and security |
 | `ERROR_HANDLING` | -300 | built in; renders every error answer |

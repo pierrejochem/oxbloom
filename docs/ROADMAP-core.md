@@ -1131,7 +1131,7 @@ Deferred minors from the M3b reviews (parked, small):
 - The build matrix test does not touch `oxbloom_data::migrate`, and its nested builds cost about 27 seconds.
 
 ### M2a: Metrics (`oxbloom-observability`, `oxbloom-web`, `oxbloom-actuator`, `oxbloom-boot`) — done
-Done on 2026-12-23 on the branch `m2a-metrics`; design in `docs/superpowers/specs/2026-12-23-metrics-design.md`, plan in `docs/superpowers/plans/2026-12-23-metrics.md` (local files, named without a link), decisions in ADR 0098, usage in the guide chapter 30 (Metrics; the roadmap chapter is now 31) and `docs/API.md` (sections 4.12 and 4.17).
+Done on 2026-12-23 on the branch `m2a-metrics`; design in `docs/superpowers/specs/2026-12-23-metrics-design.md`, plan in `docs/superpowers/plans/2026-12-23-metrics.md` (local files, named without a link), decisions in ADR 0098, usage in the guide chapter 30 (Metrics; the roadmap chapter was 31 then and is 32 since M2b1) and `docs/API.md` (sections 4.12 and 4.17).
 
 Delivered:
 - The new crate `oxbloom-observability`: `MeterRegistry` with counters, gauges (also `gauge_fn`) and timers, `Tags`, `MeterError`, `MetricsSettings` (the `management.metrics.*` keys), the Prometheus text renderer and the JSON views. Names, tag keys, the number of tags and the length of tag values are bounded, two names that would export the same Prometheus name are a `MeterError::Conflict`, the tag key `le` is reserved on timers, and `management.metrics.max-meters` (10000) and `max-series` (1000) are refused with a detached meter, the counter `oxbloom.metrics.dropped` and one `warn` event per name at `oxbloom::observability`.
@@ -1145,6 +1145,22 @@ Not in M2a: binders for tasks, retry, data pools and sessions, percentile and SL
 Known limits (also in the guide): the problem answers of `oxbloom-web` echo the request path in `instance` (also for `/loggers`), `process.uptime` counts from the creation of its bean, and a second `MetricsFilter` on one registry times a request twice.
 
 Gate numbers at the end of M2a: `cargo test --workspace --all-features --no-fail-fast` 4625 passed, 0 failed, 64 ignored (4475 passed before M2a; counted by summing the `test result` lines, doctests included); `make check-examples` 79 passed, 0 failed; clippy with `-D warnings` for the workspace with all features and `cargo fmt --check` clean; `cargo tree -i ring --workspace --all-features` finds nothing; boot test matrix (`cargo test -p oxbloom-boot`): `--no-default-features` 566, `--features data-sqlite` 596, `--features data-sqlite,data-migrate` 614 (all three unchanged), `--features metrics` 591, `--features metrics,security` 591, `--all-features` 734, each with 0 failed and 1 ignored (the probe); builds of `oxbloom-observability` with default features and with `web`, of `oxbloom-actuator` with `--no-default-features` and with `metrics`, and of `oxbloom-boot --no-default-features` with none, `metrics`, `actuator`, `tasks`, `data-sqlite,actuator,metrics` and `metrics,security` pass; stack probes unchanged: boot needs 238 KB without the feature `logging` and 239 KB with all features, and each value passes and one KB less overflows (exit 101). The first gate run overflowed the 16 GB tmpfs and was discarded; the numbers above come from a second run on the final commit `571f031`, with the examples and the feature builds repeated after the build cache was removed again. The flaky `oxbloom-ssl` test `repeat_warning_comes_after_24_hours_not_before` did not fail in this gate.
+
+### M2b1: Tracing (`oxbloom-observability`, `oxbloom-web`, `oxbloom-logging`, `oxbloom-http-client`, `oxbloom-actuator`, `oxbloom-boot`) — done
+Done on 2026-12-23 on the branch `m2b-tracing`; design in `docs/superpowers/specs/2026-12-23-tracing-design.md`, plan in `docs/superpowers/plans/2026-12-23-tracing.md` (local files, named without a link), decisions in ADR 0099, usage in the guide chapter 31 (Tracing; the roadmap chapter is now 32) and `docs/API.md` (sections 4.9, 4.14, 4.17 and the `order` table).
+
+Delivered:
+- `oxbloom-observability` (feature `tracing`, which implies `web` and adds `tokio` with only `rt`): `TraceId`, `SpanId`, `TraceContext` (strict `traceparent` parser without allocation, `new_root`, `child`, `traceparent`, `tracestate`, the task-local `current` and `scope`), `TraceParseError` with fixed texts, `TracingFilter` and `TracingSettings` (`management.tracing.enabled` and `management.tracing.trust-incoming`). A value over 512 bytes, several `traceparent` headers, version `ff`, uppercase hex and zero ids are invalid; a `tracestate` is kept only next to a valid `traceparent`, as one header of at most 512 printable ASCII bytes, and is never logged.
+- `TracingFilter` at the new `order::TRACING` (-450), inside the metrics timer and outside the request log: the span `http.request` at level ERROR and target `oxbloom::trace` with `trace_id`, `span_id`, `parent_span_id` (only with a parent), `method`, and `uri` and `status` recorded after the chain returns. A dropped request leaves the span without them and no context behind.
+- `oxbloom-logging`: the JSON format writes the top-level keys `trace_id` and `span_id` from the nearest enclosing span that has both; the keys win over an event field of the same name and over renamed built-in fields. The three text formats show the ids as the stock formatters print span fields.
+- `TracePropagation` (feature `http-client` of `oxbloom-observability`, which implies `tracing`): an interceptor for `oxbloom-http-client` with one new span id per logical call, registered by hand. `Request::remove_header` in `oxbloom-http-client`.
+- `oxbloom-actuator` gets the empty feature `tracing`, which accepts `management.tracing`. `oxbloom-boot` (feature `tracing`): `TracingAutoConfiguration`. With the feature off, the boot code, the stack probes and the dependency tree are unchanged.
+
+Not in M2b1: the export of spans (OTLP, M2b2), a sampling decision, baggage, B3 and Jaeger headers, spans for handlers, database calls and tasks, a tracing endpoint, and automatic registration of the interceptor.
+
+Known limits (also in the guide): `uri` and `status` are on the span only, a spawned task does not inherit the context, `oxbloom::trace=off` removes the ids from the logs, a non-boolean `management.tracing.enabled` silently disables the group, and every request allocates the pattern `String` and the `Arc` of the slot.
+
+Gate numbers: to be filled by the controller.
 
 ### C10: Test support (`oxbloom-test`)
 
@@ -1205,7 +1221,7 @@ Deferred minors from the C10b reviews:
 6. **C4 Conditions and auto-configuration** (C4a, the mechanism, and C4b, auto-configuring the existing wiring with property metadata, done).
 7. **C10 Test support** (C10a, the context runner and clock, and C10b, `TestApp`, `TestClient` and slicing, done).
 8. **C7 SSL bundles** (done) and **C8 Availability, info and health** (done), **C9a Tasks and scheduling** (done) and **C9b Retry** (done).
-9. Security Slice 8 (method security, done) and 9 (the HTTP client and module M1, OAuth2 login and the OAuth2 client, done). M2a (metrics, `oxbloom-observability`) is done on 2026-12-23, and M2b (tracing and OpenTelemetry export) is open. M3a (the data core, `oxbloom-data`) and M3b (migrations) are done; next candidates, on the user's request: `oxbloom-ai`, jobs and the rest of `IDEA.md`.
+9. Security Slice 8 (method security, done) and 9 (the HTTP client and module M1, OAuth2 login and the OAuth2 client, done). M2a (metrics, `oxbloom-observability`) and M2b1 (tracing) are done on 2026-12-23, and M2b2 (OpenTelemetry export, OTLP) is open. M3a (the data core, `oxbloom-data`) and M3b (migrations) are done; next candidates, on the user's request: `oxbloom-ai`, jobs and the rest of `IDEA.md`.
 10. **C11 Service connections** after the database and queue crates exist.
 
 ## Open questions for the design steps
