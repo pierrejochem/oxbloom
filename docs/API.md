@@ -7381,7 +7381,7 @@ assert!(settings.enabled && !settings.trust_incoming);
 or a `scope` it takes a child of the current context and sets `traceparent` from it: the trace id of the request, a
 new span id and the flags of the request. A `traceparent` that the caller set is replaced. It sets the context's
 `tracestate`, or removes one that the caller set (`Request::remove_header`). It logs one `debug` event at
-`oxbloom::trace` with the ids and the method, never the URL. Outside a request nothing is added or removed, so a
+`oxbloom::trace` with the fields `trace_id`, `client_span_id` (the new span id) and `method`, never the URL. Outside a request nothing is added or removed, so a
 `traceparent` that the caller set stays. One call gets one span id: `InterceptedClient` over `RetryingClient` reuses it
 for every attempt, and `RetryingClient` over `InterceptedClient` gives each attempt its own. The interceptor does not
 look at the target host, and boot does not register it.

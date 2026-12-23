@@ -56,7 +56,7 @@ The slot is `order::TRACING`, -450. It is inside the metrics timer (`METRICS`, -
 
 ## Trace ids in log lines
 
-Log lines take the ids from the span scope, not from the task-local context: `oxbloom-logging` reads the fields `trace_id` and `span_id` of the nearest enclosing span that has both. A line written inside a child span of the request therefore has them too. A line outside any request is unchanged.
+Log lines take the ids from the span scope, not from the task-local context: `oxbloom-logging` reads the fields `trace_id` and `span_id` of the nearest enclosing span that declares both as string fields. A nearer application or library span that declares both therefore wins over `http.request`. A line written inside a child span of the request therefore has them too. A line outside any request is unchanged.
 
 **JSON.** The line has the top-level keys `trace_id` and `span_id` (the line below is illustrative, not captured output):
 
@@ -64,7 +64,7 @@ Log lines take the ids from the span scope, not from the task-local context: `ox
 {"level":"info","message":"created todo","span":{"method":"POST","name":"http.request","span_id":"d4ac0a8a2f3e10c4","trace_id":"4bf92f3577b34da6a3ce929d0e0e4736"},"span_id":"d4ac0a8a2f3e10c4","target":"todos","thread":"tokio-runtime-worker","timestamp":"2026-12-23T09:30:12.481Z","trace_id":"4bf92f3577b34da6a3ce929d0e0e4736"}
 ```
 
-The two keys are written last and win over an event field of the same name, and over a built-in field that `logging.json.names` renamed to `trace_id` or `span_id`, so a forged `trace_id` field of the application never replaces the real id. They also appear when `logging.json.fields.span` is `false`. A nearer span that declares both fields but has not recorded both, or whose value is not a string, is skipped for an outer one.
+The two keys are written last and win over an event field of the same name, and over a built-in field that `logging.json.names` renamed to `trace_id` or `span_id`, so a forged `trace_id` event field of the application never replaces the ids of the span. This holds for event fields only: a span of the application that declares both fields is the nearest one and supplies the ids itself. They also appear when `logging.json.fields.span` is `false`. A nearer span that declares both fields but has not recorded both, or whose value is not a string, is skipped for an outer one.
 
 **Text.** The three text formats are the stock `tracing-subscriber` formatters, and they print the fields of the enclosing span in their own way. Oxbloom did not change them. With the span fields `trace_id` and `span_id`, as checked in the tests of `oxbloom-logging`:
 
@@ -150,7 +150,7 @@ fn traced(client: Arc<dyn HttpClient>) -> InterceptedClient {
 }
 ```
 
-Inside a request, or inside `TraceContext::scope`, the interceptor takes a child of the current context and sets the `traceparent` header of the call: the trace id of the request, a new span id and the flags of the request. It sets the `tracestate` header when the context has one and removes a `tracestate` that the caller set. A `traceparent` that the caller set is replaced. It never forwards a header value that it did not build from the context. It logs one `debug` event at the target `oxbloom::trace` with the trace id, the new span id and the method, and never the URL or a header value.
+Inside a request, or inside `TraceContext::scope`, the interceptor takes a child of the current context and sets the `traceparent` header of the call: the trace id of the request, a new span id and the flags of the request. It sets the `tracestate` header when the context has one and removes a `tracestate` that the caller set. A `traceparent` that the caller set is replaced. It never forwards a header value that it did not build from the context. It logs one `debug` event at the target `oxbloom::trace` with the fields `trace_id`, `client_span_id` (the new span id) and `method`, and never the URL or a header value.
 
 - **One new span id per logical call.** `InterceptedClient` over `RetryingClient` runs the interceptor once, so the attempts of a retry all carry the same span id. With `RetryingClient` over `InterceptedClient`, every attempt goes through the interceptor and gets its own span id.
 - **Outside a request** there is no context, and the request is left exactly as it was. A `traceparent` that the caller set stays and is forwarded; nothing is added or removed.
@@ -181,6 +181,8 @@ Inside a request, or inside `TraceContext::scope`, the interceptor takes a child
 
 - **`uri` and `status` are on the span only,** after the chain returns, and not on the lines written inside the request. A dropped request leaves the span without them.
 - **The context does not reach spawned tasks.** Use `TraceContext::scope`, and instrument the task with the span for its log lines.
+- **A panic in a filter between the tracing slot (-450) and error handling (-300)** is caught and logged by the outer panic guard, outside the span, so that log line has no ids, and the span gets no `uri` and `status`. The answer is 500.
+- **Two `TracingFilter`s nest, with sibling contexts.** Each filter builds its context from the incoming headers, not from the context of the other one, so both are children of the same incoming span (or two unrelated new traces when there is no valid header). The inner filter supplies `TraceContext::current` to the handler, and its span sits inside the span of the outer one, so the two spans have different ids. Register an application filter as a `TracingFilter` bean so that the filter of boot stands down.
 - **A directive that switches `oxbloom::trace` off removes the ids from the log lines.**
 - **A non-boolean `management.tracing.enabled` silently disables the group,** as it does for metrics.
 - **The text formats show the ids as the stock formatters print span fields.** Only the JSON format has the top-level keys.
