@@ -43,7 +43,7 @@ let app = App::new().filter(Audit);
 // App::new().filter_ordered(order::SECURITY + 50, Audit)
 ```
 
-Because the request log is outermost, it records what the security chain and the body limit answer. The request log event now exists for 401, 403, 404, 405, 413 and 500. An oversized request body gets 413 before security runs, so a client without credentials sees 413, not 401. A plain filter at `DEFAULT` runs after the security chain and never sees a request that the chain rejects.
+Because the request log is the outermost of the web crate's own filters, inside the metrics and tracing filters, it records what the security chain and the body limit answer. The request log event now exists for 401, 403, 404, 405, 413 and 500. An oversized request body gets 413 before security runs, so a client without credentials sees 413, not 401. A plain filter at `DEFAULT` runs after the security chain and never sees a request that the chain rejects.
 
 Two zones need care. A filter ordered below `order::SECURITY` runs before authentication: it sees unauthenticated requests (no `Authentication` in the extensions), and a response it returns itself is sent without any authorization check. A filter ordered below `order::BODY_LIMIT` sees an empty body for a request whose body was over `server.max-body-bytes`, and it can tell why only by calling `Request::body_too_large()`, which is `true` exactly when the server cut the body.
 

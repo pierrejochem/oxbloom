@@ -18,7 +18,8 @@ use crate::http::{UNMATCHED, method_tag};
 /// is started. A value over 512 bytes is refused without being parsed.
 ///
 /// The span has the level ERROR and the target `oxbloom::trace`, so it is enabled under every
-/// level directive except `off` and a directive aimed at `oxbloom::trace`. Its fields are
+/// level directive except `off`, as a root level or as the level of the target
+/// `oxbloom::trace`. Its fields are
 /// `trace_id`, `span_id`, `parent_span_id` (only when there is a parent), `method` (one of the
 /// nine standard methods, or `OTHER`), and, after the rest of the chain has answered, `uri`
 /// (the pattern of the matched route, or `UNMATCHED`) and `status`. Only validated ids reach a

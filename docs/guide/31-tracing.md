@@ -46,7 +46,7 @@ If the application registers a `TracingFilter` of its own, boot does not add a s
 
 `uri` and `status` are known only when the chain has answered. The filter records them on the span after the chain returns. They are therefore on the span, which a span consumer sees when it closes, and not on the log lines written inside the request. The request log line (see [Logging](07-logging.md#request-logging)) runs inside the chain: it carries the ids through the span and keeps its own `status` field, but the span's `uri` and `status` are not yet set when it is written. The raw path, the query string, header values and the `tracestate` never become a field.
 
-A request future that is dropped before the chain returns, for example because the client went away, closes the span without `uri` and `status`. No context is left behind for the next request on the thread. A handler panic is answered 500 by the error handling inside the chain, so `uri` and `status` are recorded as for any other answer, and the `request panicked` event and the request log line carry the ids.
+A request future that is dropped before the chain returns, for example because the client went away, closes the span without `uri` and `status`. No context is left behind for the next request on the thread. Error handling (-300) sits inside the tracing slot, so a handler panic is answered 500 inside the chain and the span gets that status, and the `request panicked` event and the request log line carry the ids. A panic in a filter between the tracing slot and error handling is caught outside the whole chain and answered 500, and it leaves the span without `uri` and `status`.
 
 The filter adds no header to the response and never echoes a trace header, also not in an error answer.
 
@@ -58,7 +58,7 @@ The slot is `order::TRACING`, -450. It is inside the metrics timer (`METRICS`, -
 
 Log lines take the ids from the span scope, not from the task-local context: `oxbloom-logging` reads the fields `trace_id` and `span_id` of the nearest enclosing span that has both. A line written inside a child span of the request therefore has them too. A line outside any request is unchanged.
 
-**JSON.** The line has the top-level keys `trace_id` and `span_id`:
+**JSON.** The line has the top-level keys `trace_id` and `span_id` (the line below is illustrative, not captured output):
 
 ```json
 {"level":"info","message":"created todo","span":{"method":"POST","name":"http.request","span_id":"d4ac0a8a2f3e10c4","trace_id":"4bf92f3577b34da6a3ce929d0e0e4736"},"span_id":"d4ac0a8a2f3e10c4","target":"todos","thread":"tokio-runtime-worker","timestamp":"2026-12-23T09:30:12.481Z","trace_id":"4bf92f3577b34da6a3ce929d0e0e4736"}
@@ -74,13 +74,13 @@ The two keys are written last and win over an event field of the same name, and 
 | `compact` | `<time>  INFO http.request: app: inside trace_id=<T> span_id=<S>` |
 | `pretty` | `<time>  INFO app: inside`, then a line `at <file>:<line>` and a line `in oxbloom::trace::http.request with trace_id: <T>, span_id: <S>` |
 
-The span of a real request has more fields than these two, and the formatters print the ones that are recorded, in the order of the table above: `parent_span_id` when there is one and `method`. `uri` and `status` come only after the chain has returned, so they are not on a line inside the request. Use the JSON format for machine use; the three text formats are for reading.
+The span of a real request has more fields than these two. The formatters also print `method` and, for a continued trace, `parent_span_id`; the order of the fields is the formatters' business. `uri` and `status` come only after the chain has returned, so they are not on a line inside the request. Use the JSON format for machine use; the three text formats are for reading.
 
 ### The level rule
 
 The span is created at level ERROR with the target `oxbloom::trace`. A span is skipped when its level or its target is switched off, so:
 
-- A root level such as `warn`, and a level directive for another target, keep the span. The ids are in the log lines at every root level except `off`.
+- A root level such as `warn`, and a level directive for another target, keep the span; so does a directive for `oxbloom::trace` itself at `info`, `warn` or `error`. The ids are in the log lines at every root level except `off`.
 - A directive that turns the target `oxbloom::trace` off, or a root level of `off`, removes the span, and the log lines then have no ids. Do not set it unless you want that:
 
 ```toml
@@ -162,7 +162,7 @@ Inside a request, or inside `TraceContext::scope`, the interceptor takes a child
 ## Security
 
 - Only validated ids are logged. A header that fails validation is dropped, so a client cannot put control characters, line feeds, quotes or long text into a log line, a span field or an error answer through `traceparent` or `tracestate`. The tests send such values, including a 10 KB value, invalid UTF-8 and duplicates, and check that neither the log output nor the response contains them.
-- Memory and time are bounded: a value is read to at most 512 bytes, at most two values of each header are looked at, and the parser does not allocate.
+- Memory and time are bounded: a value is read to at most 512 bytes, at most two values of each header are looked at, and validation does not allocate (a kept `tracestate` is copied once).
 - The `tracestate` is never logged and never in a `Debug` output.
 - No header is echoed: not in a normal answer and not in an error answer.
 - With `trust-incoming = false` the headers are ignored. With `enabled = false` no filter is registered and a request is not changed.

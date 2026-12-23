@@ -772,7 +772,7 @@ assert_eq!(Ordered(order::REQUEST_LOG, Tag).order(), -400);
 let app = App::new().filter(Tag).filter_ordered(order::BODY_LIMIT + 1, Tag);
 ```
 
-Effects: the request log (outermost) records 401, 403, 404, 405, 413 and 500; an oversized body gets 413 before
+Effects: the request log (outermost of the web crate's own filters) records 401, 403, 404, 405, 413 and 500; an oversized body gets 413 before
 security runs, so a client without credentials sees 413; a filter at `DEFAULT` runs after security.
 
 A filter ordered below `order::SECURITY` runs before authentication: it sees unauthenticated requests (no
@@ -7337,8 +7337,8 @@ and outside the request log, error handling and the security chain. `with_trust_
 headers and starts a new trace for every request (use it on a service that faces the internet). The filter attaches
 the `MatchSlot`, builds the context (the child of a valid incoming one, otherwise a new root), and runs the rest of the
 chain with `Instrument` inside the span `http.request`, with the context as `TraceContext::current()`. The span has
-the level ERROR and the target `oxbloom::trace`, so every level directive keeps it except `off` and a directive for
-that target. Its fields are `trace_id`, `span_id`, `parent_span_id` (only with a parent), `method` (the nine standard
+the level ERROR and the target `oxbloom::trace`, so every level directive keeps it except `off`, as a root level or as
+the level of the target `oxbloom::trace` (`oxbloom::trace=info`, `warn` or `error` still enable it). Its fields are `trace_id`, `span_id`, `parent_span_id` (only with a parent), `method` (the nine standard
 methods or `OTHER`) and, recorded after the chain returns, `uri` (the route pattern or `UNMATCHED`) and `status`.
 The request log line, which runs inside the chain, carries the ids through the span and keeps its own `status`; the
 span's `uri` and `status` are not on lines written inside the request. A dropped request future leaves the span
