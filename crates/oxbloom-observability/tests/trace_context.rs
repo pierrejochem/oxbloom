@@ -44,6 +44,21 @@ fn higher_version_is_accepted_with_or_without_extra_fields() {
 }
 
 #[test]
+fn higher_version_flags_are_masked_and_a_trailing_dash_alone_is_accepted() {
+    let ctx = TraceContext::parse_traceparent(&format!("cc-{IDS}-ff")).unwrap();
+    assert!(ctx.sampled);
+    assert!(ctx.traceparent().ends_with("-03"));
+    let value = format!("cc-{IDS}-01-");
+    assert_eq!(value.len(), 56);
+    assert_eq!(
+        TraceContext::parse_traceparent(&value)
+            .unwrap()
+            .traceparent(),
+        VALID
+    );
+}
+
+#[test]
 fn higher_version_without_a_dash_after_the_flags_is_invalid() {
     assert_eq!(
         TraceContext::parse_traceparent(&format!("cc-{IDS}-01x")),
@@ -55,6 +70,14 @@ fn higher_version_without_a_dash_after_the_flags_is_invalid() {
 fn invalid_cases() -> Vec<(String, TraceParseError)> {
     let mut cases = vec![
         (format!("ff-{IDS}-01"), TraceParseError::Version),
+        // Hex is lowercase only, so an uppercase version is a format error, even `FF`.
+        (format!("CC-{IDS}-01"), TraceParseError::Format),
+        (format!("FF-{IDS}-01"), TraceParseError::Format),
+        (format!("0g-{IDS}-01"), TraceParseError::Format),
+        (
+            "cc-00000000000000000000000000000000-00f067aa0ba902b7-01".to_owned(),
+            TraceParseError::ZeroId,
+        ),
         (
             "00-4BF92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01".to_owned(),
             TraceParseError::Format,

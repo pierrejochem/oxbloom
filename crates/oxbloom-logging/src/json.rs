@@ -21,8 +21,9 @@ use crate::settings::{JsonField, JsonOptions};
 ///
 /// The keys are the configured names of the enabled fields. Event fields other than `message`
 /// are added as extra keys with their JSON types; the built-in keys win a name clash. Inside a
-/// span that carries the fields `trace_id` and `span_id` (the nearest one in the span scope of
-/// the event), the line also holds the top-level keys `trace_id` and `span_id`; the span values
+/// span that declares the string fields `trace_id` and `span_id` (the nearest such span in the
+/// span scope of the event, so a nearer application or library span that declares both wins
+/// over `http.request`), the line also holds the top-level keys `trace_id` and `span_id`; the span values
 /// replace any other field of that name on purpose, so a forged event field cannot beat the
 /// real ids: an event field and a built-in field renamed through `logging.json.names.*` to
 /// `trace_id` or `span_id` both lose inside such a span. Pair it

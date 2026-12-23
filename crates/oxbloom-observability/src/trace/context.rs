@@ -415,6 +415,8 @@ mod tests {
         );
         let over = "a".repeat(513);
         assert_eq!(state(&[over.as_bytes()]), None);
+        assert_eq!(state(&[b"a= b"]).as_deref(), Some("a= b"));
+        assert_eq!(state(&[b"a=\x1fb"]), None);
         assert_eq!(state(&[b"a=\x7f"]), None);
         assert_eq!(state(&[b"a=\n"]), None);
         assert_eq!(state(&[b"a=\t"]), None);

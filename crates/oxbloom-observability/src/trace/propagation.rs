@@ -21,7 +21,8 @@ use super::TraceContext;
 /// context and sends no header; run it with [`TraceContext::scope`] to carry the context along.
 ///
 /// The interceptor logs one `debug` event at target `oxbloom::trace` with the trace id, the
-/// new span id and the method. The URL and the header values are never logged.
+/// new span id (as the field `client_span_id`, because the JSON log format writes the span ids
+/// of the request last under the keys `trace_id` and `span_id`) and the method. The URL and the header values are never logged.
 ///
 /// Register it by hand; boot does not add it.
 ///
@@ -94,7 +95,7 @@ impl Interceptor for TracePropagation {
         tracing::debug!(
             target: "oxbloom::trace",
             trace_id = %context.trace_id,
-            span_id = %context.span_id,
+            client_span_id = %context.span_id,
             method = %request.method(),
             "trace context added to an outgoing request"
         );

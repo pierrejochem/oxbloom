@@ -25,8 +25,10 @@ use serde::Deserialize;
 /// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct TracingSettings {
-    /// `management.tracing.enabled`. Default `true`. This type only records the key; boot's
-    /// tracing auto-configuration reads it and registers no filter when it is not `true`.
+    /// `management.tracing.enabled`. Default `true`. This type only records the key and
+    /// nothing reads this field. Boot's tracing auto-configuration decides with the string
+    /// condition `management.tracing.enabled` and registers no filter unless the value is
+    /// missing or `true`; a value that is not a boolean skips the group without an error.
     pub enabled: bool,
     /// `management.tracing.trust-incoming`. Default `true`. When `false`, the incoming
     /// `traceparent` and `tracestate` headers are ignored and every request starts a new trace.

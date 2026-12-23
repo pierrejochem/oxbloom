@@ -105,6 +105,28 @@ async fn filter_is_registered_by_default_and_the_context_reaches_a_handler_behin
 }
 
 #[tokio::test]
+async fn a_rejected_request_answers_no_trace_header_and_never_echoes_the_incoming_ones() {
+    let app = secured("").start().await;
+    // No `authorization`: the security chain answers 401 behind the tracing slot.
+    let res = app
+        .client()
+        .get("/trace")
+        .header("traceparent", PARENT)
+        .header("tracestate", "congo=t61rcWkgMzE")
+        .send()
+        .await;
+    assert_eq!(res.status(), 401);
+    let body = res.text();
+    let headers = res.into_inner().headers().clone();
+    assert!(headers.get("traceparent").is_none(), "{headers:?}");
+    assert!(headers.get("tracestate").is_none(), "{headers:?}");
+    for forbidden in ["4bf92f35", "00f067aa", "congo"] {
+        assert!(!body.contains(forbidden), "{body}");
+    }
+    app.stop().await;
+}
+
+#[tokio::test]
 async fn disabled_registers_no_filter_and_leaves_the_request_unchanged() {
     runner()
         .config_str("[management.tracing]\nenabled = false\n")
@@ -194,13 +216,39 @@ async fn an_application_tracing_filter_is_used_instead() {
     assert_ne!(seen.trace_id.to_string(), TRACE_ID);
     app.stop().await;
 
+    // The group's default filter stands down: its `on_missing_bean` record for `TracingFilter`
+    // did not match, so only the application's filter is registered.
     runner()
         .configure(|b| b.instance(TracingFilter::new()))
         .run(|view| {
             let report = view.conditions().to_string();
-            assert!(report.contains("on_missing_bean"), "{report}");
+            assert_eq!(default_filter_records(view, false).len(), 1, "{report}");
+            assert!(default_filter_records(view, true).is_empty(), "{report}");
         })
         .await;
+    // Without an application filter the same record matches: exactly one default filter.
+    runner()
+        .run(|view| {
+            let report = view.conditions().to_string();
+            assert_eq!(default_filter_records(view, true).len(), 1, "{report}");
+            assert!(default_filter_records(view, false).is_empty(), "{report}");
+        })
+        .await;
+}
+
+/// The `on_missing_bean` records of the default `TracingFilter` bean (a closure in the boot
+/// module) whose outcome is `matched`.
+fn default_filter_records(view: &oxbloom_test::ContextView<'_>, matched: bool) -> Vec<String> {
+    view.conditions()
+        .records()
+        .iter()
+        .filter(|r| {
+            r.condition() == "on_missing_bean"
+                && r.registration().contains("autoconfigure/trace.rs")
+        })
+        .filter(|r| r.matched() == matched)
+        .map(|r| r.registration().to_owned())
+        .collect()
 }
 
 #[tokio::test]

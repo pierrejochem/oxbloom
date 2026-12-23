@@ -323,11 +323,13 @@ async fn span_fields_are_ids_method_uri_and_status() {
     let res = app.handle(Request::new(HttpMethod::Post, "/users/7")).await;
     assert_eq!(res.status(), 405);
     app.handle(get("/users/1", &[("traceparent", VALID)])).await;
+    // A panic in the handler is answered 500 inside the chain, so the span gets that status.
+    assert_eq!(app.handle(get("/boom", &[])).await.status(), 500);
 
     let spans = capture.requests();
-    assert_eq!(spans.len(), 4);
+    assert_eq!(spans.len(), 5);
     let plain = ["method", "span_id", "status", "trace_id", "uri"];
-    for span in &spans[..3] {
+    for span in spans[..3].iter().chain(&spans[4..]) {
         assert_eq!(keys(span), plain, "{span:?}");
     }
     assert_eq!(
@@ -352,6 +354,7 @@ async fn span_fields_are_ids_method_uri_and_status() {
             ("GET", "UNMATCHED", "404"),
             ("POST", "/users/{id}", "405"),
             ("GET", "/users/{id}", "200"),
+            ("GET", "/boom", "500"),
         ]
     );
     for span in &spans {

@@ -99,6 +99,12 @@ fn order_metrics_is_below_request_log() {
     const { assert!(order::METRICS < order::REQUEST_LOG) };
 }
 
+#[test]
+fn order_tracing_sits_between_metrics_and_request_log() {
+    assert_eq!(order::TRACING, -450);
+    const { assert!(order::METRICS < order::TRACING && order::TRACING < order::REQUEST_LOG) };
+}
+
 #[tokio::test]
 async fn attach_returns_the_slot_that_is_present() {
     let slot = MatchSlot::new();

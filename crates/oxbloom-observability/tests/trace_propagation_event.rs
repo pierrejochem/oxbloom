@@ -85,14 +85,14 @@ fn the_debug_event_has_ids_and_method_but_never_the_url() {
             .unwrap_or_else(|| panic!("no field {name}: {event:?}"))
     };
     assert_eq!(field("trace_id"), root.trace_id.to_string());
-    let span_id = field("span_id");
+    let span_id = field("client_span_id");
     assert_eq!(span_id.len(), 16);
     assert_ne!(span_id, root.span_id.to_string());
     assert_eq!(field("method"), "POST");
     let names: Vec<_> = event.fields.iter().map(|(n, _)| n.as_str()).collect();
     for name in &names {
         assert!(
-            ["message", "trace_id", "span_id", "method"].contains(name),
+            ["message", "trace_id", "client_span_id", "method"].contains(name),
             "unexpected field {name}"
         );
     }

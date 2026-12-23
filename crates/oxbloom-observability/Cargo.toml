@@ -60,3 +60,7 @@ required-features = ["http-client"]
 [[test]]
 name = "trace_propagation_event"
 required-features = ["http-client"]
+
+[[test]]
+name = "trace_propagation_logs"
+required-features = ["http-client"]

@@ -85,6 +85,8 @@ fn assert_no_cors_headers(headers: &HeaderMap) {
 #[test]
 fn order_table_is_complete() {
     let table = [
+        order::METRICS,
+        order::TRACING,
         order::REQUEST_LOG,
         order::CORS,
         order::ERROR_HANDLING,
@@ -94,7 +96,10 @@ fn order_table_is_complete() {
         order::SECURITY,
         order::DEFAULT,
     ];
-    assert_eq!(table, [-400, -350, -300, -250, -200, -150, -100, 0]);
+    assert_eq!(
+        table,
+        [-500, -450, -400, -350, -300, -250, -200, -150, -100, 0]
+    );
     assert!(table.windows(2).all(|w| w[0] < w[1]));
 }
 
