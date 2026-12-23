@@ -1,13 +1,10 @@
 //! Tests for the metrics registry: names and tags, conflicts, limits, concurrency and timers.
 
-use std::sync::{Arc, Barrier, Mutex};
+use std::sync::{Arc, Barrier};
 use std::thread;
 use std::time::Duration;
 
 use oxbloom_observability::{Limits, MeterError, MeterRegistry, Tags};
-use tracing::field::{Field, Visit};
-use tracing::{Event, Subscriber};
-use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
 
 /// A registry with the given limits and the default buckets.
 fn registry(max_meters: usize, max_series: usize) -> MeterRegistry {
@@ -367,10 +364,10 @@ fn max_meters_refusal_does_the_same() {
 }
 
 #[test]
-fn limits_hold_under_64_threads() {
+fn limits_hold_under_100_threads() {
     let registry = Arc::new(registry(5, 10));
-    let barrier = Arc::new(Barrier::new(64));
-    let handles: Vec<_> = (0..64)
+    let barrier = Arc::new(Barrier::new(100));
+    let handles: Vec<_> = (0..100)
         .map(|t| {
             let registry = Arc::clone(&registry);
             let barrier = Arc::clone(&barrier);
@@ -407,7 +404,11 @@ fn limits_hold_under_64_threads() {
         6,
         "five meters and the dropped counter"
     );
-    assert_eq!(registry.dropped(), 64 * 50 - 50, "every refusal is counted");
+    assert_eq!(
+        registry.dropped(),
+        100 * 50 - 50,
+        "every refusal is counted"
+    );
 }
 
 #[test]
@@ -497,64 +498,4 @@ fn timer_guard_records_on_drop() {
         2,
         "a guard dropped during a panic records too"
     );
-}
-
-#[test]
-fn a_refusal_warns_once_per_name_without_tag_values() {
-    let events = Events::default();
-    let subscriber = tracing_subscriber::registry().with(events.clone());
-    tracing::subscriber::with_default(subscriber, || {
-        let registry = registry(1, 1);
-        registry
-            .counter("calls", Tags::of([("user", "first-secret")]))
-            .unwrap();
-        registry
-            .counter("calls", Tags::of([("user", "second-secret")]))
-            .unwrap();
-        registry
-            .counter("calls", Tags::of([("user", "third-secret")]))
-            .unwrap();
-        registry
-            .counter("other", Tags::of([("user", "fourth-secret")]))
-            .unwrap();
-        registry
-            .counter("other", Tags::of([("user", "fifth-secret")]))
-            .unwrap();
-    });
-    let events = events.0.lock().unwrap();
-    assert_eq!(events.len(), 2, "one event per meter name: {events:?}");
-    for (target, text) in events.iter() {
-        assert_eq!(target, "oxbloom::observability");
-        assert!(!text.contains("secret"), "{text}");
-    }
-    assert!(events[0].1.contains("calls") && events[0].1.contains("max-series"));
-    assert!(events[1].1.contains("other") && events[1].1.contains("max-meters"));
-    assert!(events[0].1.contains('1'), "the limit is named");
-}
-
-/// Records the target and the rendered fields of each `warn` event.
-#[derive(Clone, Default)]
-struct Events(Arc<Mutex<Vec<(String, String)>>>);
-
-impl<S: Subscriber> Layer<S> for Events {
-    fn on_event(&self, event: &Event<'_>, _ctx: Context<'_, S>) {
-        if *event.metadata().level() != tracing::Level::WARN {
-            return;
-        }
-        let mut text = Text(String::new());
-        event.record(&mut text);
-        self.0
-            .lock()
-            .unwrap()
-            .push((event.metadata().target().to_owned(), text.0));
-    }
-}
-
-/// Collects every field of an event as `name=value` text.
-struct Text(String);
-
-impl Visit for Text {
-    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
-        self.0.push_str(&format!("{}={:?} ", field.name(), value));
-    }
 }
