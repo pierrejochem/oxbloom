@@ -182,6 +182,10 @@ impl<K, V: Validate> Validate for BTreeMap<K, V> {
 
 impl<K: Ord, V: Validate, S> Validate for HashMap<K, V, S> {
     fn validate_into(&self, v: &mut Validator<'_>) {
+        // A truncated result visits nothing, so the entries are not collected and sorted.
+        if v.stopped() {
+            return;
+        }
         let mut entries: Vec<(&K, &V)> = self.iter().collect();
         entries.sort_unstable_by(|a, b| a.0.cmp(b.0));
         items(v, entries.into_iter().map(|(_, value)| value));

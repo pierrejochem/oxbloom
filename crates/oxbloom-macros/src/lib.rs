@@ -3,7 +3,8 @@
 //! `oxbloom_di`, and `#[auto_configuration]`, used through `oxbloom_boot`), scheduled tasks and
 //! retry (`#[scheduling]`, `#[scheduled]` and `#[retryable]`, used through `oxbloom_tasks`), and
 //! method security (`#[method_security]` with `#[pre_authorize]`, `#[post_authorize]`,
-//! `#[pre_filter]` and `#[post_filter]`, used through `oxbloom_security`).
+//! `#[pre_filter]` and `#[post_filter]`, used through `oxbloom_security`), and the derive
+//! `#[derive(Validate)]`, used through `oxbloom_validation`.
 //!
 //! Controllers:
 //! `#[controller("/base")]` goes on an `impl` block. Methods annotated with
@@ -20,6 +21,7 @@ mod method_security;
 mod options;
 mod retryable;
 mod scheduling;
+mod validate;
 
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
@@ -1438,4 +1440,96 @@ method_security_attr! {
     /// # Ok::<(), std::io::Error>(())
     /// ```
     post_filter;
+}
+
+/// Derives `oxbloom_validation::Validate` for a struct with named fields from the
+/// `#[validate(..)]` rules on its fields. Use it through `oxbloom_validation::Validate`; the
+/// generated code names the `oxbloom_validation` crate, so the dependency must not be renamed.
+///
+/// The field rules, checked in the order they are written:
+///
+/// - `length(min = .., max = ..)`: the number of characters (`chars`) of a string, or of
+///   elements of a collection, through `HasLength`; either bound may be left out. Code `length`.
+/// - `range(min = .., max = ..)`: an inclusive range. The bounds are integer or float literals
+///   (optionally negated) of the field's own type, so a float field needs `1.0`, not `1`, and
+///   `u128` and `i128` bounds are exact. NaN always fails. Code `range`.
+/// - `pattern = ".."`: the value must match the whole regex, which the derive anchors as
+///   `^(?:..)$` and parses at compile time; an input over `PATTERN_MAX_INPUT` bytes fails.
+///   Code `pattern`.
+/// - `email`: the documented simple email check of `oxbloom_validation`. Code `email`.
+/// - `required`: only on an `Option<T>` field; fails on `None`. A present empty value passes,
+///   so add `length(min = 1)` to refuse it. Code `required`.
+/// - `custom = "path::to::check"`: calls `check(&value) -> Result<(), CustomError>`; a `String`
+///   field can take a `fn(&str)`. It may be given several times.
+/// - `nested`: validates the field with its own `Validate` impl, one nesting level deeper;
+///   `Vec`, `Option`, `Box`, `Arc`, `VecDeque` and maps of such types work too.
+///
+/// A field written as `Option<T>` (also `std::option::Option<T>` or `core::option::Option<T>`;
+/// a type alias is not recognized) skips every rule but `required` on `None` and checks the
+/// inner value otherwise, so `Option<Option<T>>` unwraps one level. On the struct itself,
+/// `#[validate(custom = "check")]` calls `check(&self)` after every field, at the struct's path.
+///
+/// Errors are reported in field order. The path of a field is the name serde reads:
+/// `#[serde(rename = "..")]` (or its `deserialize` form), else the field name after the
+/// struct's `#[serde(rename_all = "..")]` (any of the eight conventions, or its `deserialize`
+/// form). A `#[serde(flatten)]` field adds no segment and allows only `nested` and `custom`;
+/// `#[serde(skip)]` and `#[serde(skip_deserializing)]` fields cannot carry rules; `alias` and
+/// every other serde key are ignored. The derive registers `serde` as a helper attribute, as other
+/// derives that read serde names do, so `#[serde(..)]` is accepted even without serde's derive.
+///
+/// Compile errors, each at the offending token: enums, unions, tuple and unit structs; generic
+/// parameters, lifetimes and const generics; an unknown or repeated rule (only `custom` may
+/// repeat); `required` on a field that is not an `Option`; `length` or `range` without bounds or
+/// with `min` greater than `max`; a `range` bound that is not a literal; an invalid pattern;
+/// rules on a skipped field; rules other than `nested` and `custom` on a flattened field;
+/// `rename_all_fields`, `rename_all(serialize = ..)` alone, `rename(serialize = ..)` alone and an
+/// unknown `rename_all` convention.
+///
+/// # Examples
+///
+/// ```
+/// use oxbloom_validation::{CustomError, Validate};
+///
+/// fn not_blank(value: &str) -> Result<(), CustomError> {
+///     if value.trim().is_empty() {
+///         return Err(CustomError::with_code("blank", "must not be blank"));
+///     }
+///     Ok(())
+/// }
+///
+/// #[derive(Validate)]
+/// struct Line {
+///     #[validate(range(min = 1, max = 99))]
+///     quantity: u32,
+/// }
+///
+/// #[derive(Validate)]
+/// struct Order {
+///     #[validate(custom = "not_blank", length(max = 200))]
+///     title: String,
+///     #[validate(required, email)]
+///     contact: Option<String>,
+///     #[validate(pattern = "[A-Z]{3}-[0-9]{4}")]
+///     sku: String,
+///     #[validate(length(min = 1), nested)]
+///     lines: Vec<Line>,
+/// }
+///
+/// let order = Order {
+///     title: " ".to_owned(),
+///     contact: None,
+///     sku: "ABC-1234".to_owned(),
+///     lines: vec![Line { quantity: 1 }, Line { quantity: 0 }],
+/// };
+/// let errors = order.validate().unwrap_err();
+/// let found: Vec<(&str, &str)> = errors.errors().iter().map(|e| (e.path(), e.code())).collect();
+/// assert_eq!(
+///     found,
+///     [("title", "blank"), ("contact", "required"), ("lines[1].quantity", "range")]
+/// );
+/// assert_eq!(errors.errors()[2].message(), "must be between 1 and 99");
+/// ```
+#[proc_macro_derive(Validate, attributes(validate, serde))]
+pub fn validate(input: TokenStream) -> TokenStream {
+    validate::expand(input.into()).into()
 }

@@ -1,0 +1,5 @@
+error: unknown `rename_all` convention; expected one of "lowercase", "UPPERCASE", "PascalCase", "camelCase", "snake_case", "SCREAMING_SNAKE_CASE", "kebab-case" or "SCREAMING-KEBAB-CASE"
+ --> tests/ui/validate/unknown_rename_all.rs:5:22
+  |
+5 | #[serde(rename_all = "camel_case")]
+  |                      ^^^^^^^^^^^^

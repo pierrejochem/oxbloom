@@ -257,6 +257,9 @@ impl<'a> Validator<'a> {
 
     /// Runs `f` with the field `name` appended to the path.
     ///
+    /// `name` is `&'static str` because it must come from code, never from input: a path is
+    /// shown to clients and must not echo what they sent.
+    ///
     /// # Examples
     ///
     /// ```
@@ -272,7 +275,7 @@ impl<'a> Validator<'a> {
     ///
     /// assert_eq!(Body.validate().unwrap_err().errors()[0].path(), "user.name");
     /// ```
-    pub fn field(&mut self, name: &str, f: impl FnOnce(&mut Self)) {
+    pub fn field(&mut self, name: &'static str, f: impl FnOnce(&mut Self)) {
         if self.stopped() {
             return;
         }
@@ -498,10 +501,12 @@ mod tests {
 
     #[test]
     fn path_is_cut_at_max_path_bytes() {
-        // Ten nested 40-byte names.
-        let names: Vec<String> = (0..10).map(|i| format!("{i}").repeat(40)).collect();
+        // Ten nested 40-byte names. `field` takes static names, so the test leaks them.
+        let names: Vec<&'static str> = (0..10)
+            .map(|i| &*format!("{i}").repeat(40).leak())
+            .collect();
         let full = names.join(".");
-        fn down(v: &mut Validator<'_>, names: &[String]) {
+        fn down(v: &mut Validator<'_>, names: &[&'static str]) {
             match names.split_first() {
                 None => bad(v),
                 Some((first, rest)) => v.field(first, |v| down(v, rest)),
@@ -516,19 +521,19 @@ mod tests {
         assert_eq!(kept, names[..6].join("."));
 
         // A path of exactly 256 bytes is kept whole: 6 names of 40 bytes, 5 dots and 11 bytes.
-        let mut exact: Vec<String> = names[..6].to_vec();
-        exact.push("x".repeat(10));
+        let mut exact: Vec<&'static str> = names[..6].to_vec();
+        exact.push("x".repeat(10).leak());
         let joined = exact.join(".");
         assert_eq!(joined.len(), 256);
         assert_eq!(paths_of(Limits::default(), |v| down(v, &exact)), [joined]);
 
         // A single 300-byte name of two-byte characters.
-        let wide = ["é".repeat(150)];
+        let wide: [&'static str; 1] = ["é".repeat(150).leak()];
         assert_eq!(wide[0].len(), 300);
         assert_eq!(paths_of(Limits::default(), |v| down(v, &wide)), ["..."]);
 
         // A short prefix and a name that does not fit: the prefix stays.
-        let mixed = ["user".to_owned(), "é".repeat(150), "name".to_owned()];
+        let mixed: [&'static str; 3] = ["user", "é".repeat(150).leak(), "name"];
         assert_eq!(
             paths_of(Limits::default(), |v| down(v, &mixed)),
             ["user..."]

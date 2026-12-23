@@ -1931,9 +1931,11 @@ dependencies = [
  "oxbloom-di",
  "oxbloom-security",
  "oxbloom-tasks",
+ "oxbloom-validation",
  "oxbloom-web",
  "proc-macro2",
  "quote",
+ "regex-syntax",
  "syn 3.0.10",
  "tokio",
 ]
@@ -2067,7 +2069,10 @@ dependencies = [
  "oxbloom-macros",
  "regex",
  "regex-syntax",
+ "serde",
+ "serde_json",
  "tracing",
+ "trybuild",
 ]
 
 [[package]]

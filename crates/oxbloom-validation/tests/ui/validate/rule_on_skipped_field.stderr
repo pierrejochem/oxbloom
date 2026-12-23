@@ -1,0 +1,5 @@
+error: the field `name` has `#[serde(skip_deserializing)]`, so it is never read and its `#[validate(..)]` rules would never apply; remove the rules or the `skip_deserializing`
+ --> tests/ui/validate/rule_on_skipped_field.rs:6:13
+  |
+6 |     #[serde(skip_deserializing)]
+  |             ^^^^^^^^^^^^^^^^^^

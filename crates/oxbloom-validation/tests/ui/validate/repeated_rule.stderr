@@ -1,0 +1,5 @@
+error: `email` is given twice on the field `email`; only `custom` may be repeated
+ --> tests/ui/validate/repeated_rule.rs:6:16
+  |
+6 |     #[validate(email)]
+  |                ^^^^^

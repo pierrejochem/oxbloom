@@ -1,0 +1,7 @@
+error[E0308]: mismatched types
+ --> tests/ui/validate/range_float_bound_on_integer.rs:5:28
+  |
+5 |     #[validate(range(min = 1.5))]
+  |                            ^^^ expected `u32`, found floating-point number
+6 |     quantity: u32,
+  |               --- expected because of the type of the constant

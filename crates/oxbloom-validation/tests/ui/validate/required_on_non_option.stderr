@@ -1,0 +1,5 @@
+error: `required` on the field `name` needs an `Option<T>` field; it fails only on `None`
+ --> tests/ui/validate/required_on_non_option.rs:5:16
+  |
+5 |     #[validate(required)]
+  |                ^^^^^^^^

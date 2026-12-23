@@ -418,11 +418,12 @@ fn path_is_cut_through_the_public_api() {
     struct Deep(usize);
     impl Validate for Deep {
         fn validate_into(&self, v: &mut Validator<'_>) {
+            const NAME: &str = "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn";
             fn down(v: &mut Validator<'_>, left: usize) {
                 if left == 0 {
                     v.error(CustomError::new("bad"));
                 } else {
-                    v.field(&"n".repeat(40), |v| down(v, left - 1));
+                    v.field(NAME, |v| down(v, left - 1));
                 }
             }
             down(v, self.0);

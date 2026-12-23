@@ -1,0 +1,5 @@
+error: `#[derive(Validate)]` supports structs with named fields only; implement `Validate` by hand for this type
+ --> tests/ui/validate/tuple_struct.rs:4:12
+  |
+4 | struct Name(#[validate(length(min = 1))] String);
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

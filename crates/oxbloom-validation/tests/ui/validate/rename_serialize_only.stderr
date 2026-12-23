@@ -1,0 +1,5 @@
+error: `rename(serialize = ..)` without `deserialize` on the field `user_name` is not supported; add `deserialize = ..` or use `rename = ..`
+ --> tests/ui/validate/rename_serialize_only.rs:6:13
+  |
+6 |     #[serde(rename(serialize = "userName"))]
+  |             ^^^^^^

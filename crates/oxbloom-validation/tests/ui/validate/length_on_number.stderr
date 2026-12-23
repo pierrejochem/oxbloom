@@ -1,0 +1,23 @@
+error[E0277]: `u32` has no length for the `length` rule
+ --> tests/ui/validate/length_on_number.rs:5:16
+  |
+5 |     #[validate(length(max = 3))]
+  |                ^^^^^^ `length` needs a string or a collection
+  |
+  = help: the trait `HasLength` is not implemented for `u32`
+  = note: `length` works on `str`, `String`, slices, `Vec`, `VecDeque`, sets and maps; use `range` for numbers
+  = help: the following other types implement trait `HasLength`:
+            BTreeMap<K, V>
+            BTreeSet<T>
+            HashMap<K, V, S>
+            HashSet<T, S>
+            String
+            Vec<T>
+            VecDeque<T>
+            [T]
+            str
+note: required by a bound in `oxbloom_validation::__private::length`
+ --> src/rules.rs
+  |
+  | pub fn length<T: HasLength + ?Sized>(
+  |                  ^^^^^^^^^ required by this bound in `length`

@@ -12,6 +12,40 @@
 //! skips inputs over [`PATTERN_MAX_INPUT`] bytes and builds each regex with
 //! [`REGEX_SIZE_LIMIT`]; the regex engines run in linear time.
 //!
+//! Most types derive the trait; `#[derive(Validate)]` lists the rules in its documentation:
+//!
+//! ```
+//! use oxbloom_validation::{CustomError, Validate};
+//!
+//! fn not_blank(value: &str) -> Result<(), CustomError> {
+//!     if value.trim().is_empty() {
+//!         return Err(CustomError::with_code("blank", "must not be blank"));
+//!     }
+//!     Ok(())
+//! }
+//!
+//! #[derive(Validate)]
+//! struct NewTodo {
+//!     #[validate(custom = "not_blank", length(max = 200))]
+//!     title: String,
+//!     #[validate(range(min = 1, max = 5))]
+//!     priority: Option<u8>,
+//! }
+//!
+//! let todo = NewTodo { title: "Buy tea".to_owned(), priority: Some(2) };
+//! assert_eq!(todo.validate(), Ok(()));
+//!
+//! let todo = NewTodo { title: " ".to_owned(), priority: Some(9) };
+//! let errors = todo.validate().unwrap_err();
+//! assert_eq!(errors.to_string(), "validation failed: 2 errors");
+//! assert_eq!(errors.errors()[0].path(), "title");
+//! assert_eq!(errors.errors()[0].code(), "blank");
+//! assert_eq!(errors.errors()[1].path(), "priority");
+//! assert_eq!(errors.errors()[1].message(), "must be between 1 and 5");
+//! ```
+//!
+//! A hand-written impl records its errors through the [`Validator`]:
+//!
 //! ```
 //! use oxbloom_validation::{CustomError, Validate, Validator};
 //!
@@ -44,6 +78,8 @@ mod validate;
 mod validator;
 
 pub use error::{CustomError, FieldError, ValidationErrors};
+/// The derive of [`Validate`](trait@Validate); see its documentation for the rules.
+pub use oxbloom_macros::Validate;
 pub use rules::HasLength;
 pub use validate::Validate;
 pub use validator::{Limits, Validator};

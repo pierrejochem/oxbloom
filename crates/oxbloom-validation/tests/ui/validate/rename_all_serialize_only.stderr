@@ -1,0 +1,5 @@
+error: `rename_all(serialize = ..)` without `deserialize` is not supported by `#[derive(Validate)]`; add `deserialize = ..` or use `rename_all = ..`
+ --> tests/ui/validate/rename_all_serialize_only.rs:5:9
+  |
+5 | #[serde(rename_all(serialize = "camelCase"))]
+  |         ^^^^^^^^^^
