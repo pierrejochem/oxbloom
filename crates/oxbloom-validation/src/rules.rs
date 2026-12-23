@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fmt::Display;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use regex::{Regex, RegexBuilder};
 
@@ -15,8 +15,9 @@ use crate::{PATTERN_MAX_INPUT, REGEX_SIZE_LIMIT, email};
 ///
 /// `length_up_to(limit)` returns `min(length, limit)` and does at most `limit` steps, so a long
 /// string costs at most `max + 1` steps. `str` and `String` count Unicode scalar values
-/// (`chars`), not bytes and not grapheme clusters. The units name what is counted in the
-/// messages.
+/// (`chars`), not bytes and not grapheme clusters. A reference, `Box`, `Arc` or `Cow` counts
+/// what it holds, so `&'static str`, `Box<str>`, `Arc<str>` and `Cow<'_, str>` work too. The units
+/// name what is counted in the messages.
 ///
 /// # Examples
 ///
@@ -32,7 +33,7 @@ use crate::{PATTERN_MAX_INPUT, REGEX_SIZE_LIMIT, email};
 #[diagnostic::on_unimplemented(
     message = "`{Self}` has no length for the `length` rule",
     label = "`length` needs a string or a collection",
-    note = "`length` works on `str`, `String`, slices, `Vec`, `VecDeque`, sets and maps; use `range` for numbers"
+    note = "`length` works on `str`, `String`, slices, `Vec`, `VecDeque`, sets and maps, also behind `&`, `Box`, `Arc` or `Cow`; use `range` for numbers"
 )]
 pub trait HasLength {
     /// The unit after the number 1, such as "character".
@@ -65,6 +66,86 @@ impl HasLength for String {
     const UNIT_MANY: &'static str = "characters";
     fn length_up_to(&self, limit: usize) -> usize {
         self.as_str().length_up_to(limit)
+    }
+}
+
+/// A reference counts what it points to, as in a `&'static str` field.
+///
+/// # Examples
+///
+/// ```
+/// use oxbloom_validation::HasLength;
+///
+/// let text: &&str = &"héllo";
+/// assert_eq!(text.length_up_to(10), 5);
+/// assert_eq!(<&str as HasLength>::UNIT_MANY, "characters");
+/// ```
+impl<T: HasLength + ?Sized> HasLength for &T {
+    const UNIT_ONE: &'static str = T::UNIT_ONE;
+    const UNIT_MANY: &'static str = T::UNIT_MANY;
+    fn length_up_to(&self, limit: usize) -> usize {
+        (**self).length_up_to(limit)
+    }
+}
+
+/// A box counts what it holds, as in a `Box<str>` or `Box<[T]>` field.
+///
+/// # Examples
+///
+/// ```
+/// use oxbloom_validation::HasLength;
+///
+/// let text: Box<str> = "héllo".into();
+/// assert_eq!(text.length_up_to(3), 3);
+/// let items: Box<[u8]> = Box::new([1, 2]);
+/// assert_eq!(items.length_up_to(10), 2);
+/// ```
+impl<T: HasLength + ?Sized> HasLength for Box<T> {
+    const UNIT_ONE: &'static str = T::UNIT_ONE;
+    const UNIT_MANY: &'static str = T::UNIT_MANY;
+    fn length_up_to(&self, limit: usize) -> usize {
+        (**self).length_up_to(limit)
+    }
+}
+
+/// An `Arc` counts what it shares, as in an `Arc<str>` field.
+///
+/// # Examples
+///
+/// ```
+/// use std::sync::Arc;
+/// use oxbloom_validation::HasLength;
+///
+/// let text: Arc<str> = Arc::from("🙂🙂");
+/// assert_eq!(text.length_up_to(10), 2);
+/// ```
+impl<T: HasLength + ?Sized> HasLength for Arc<T> {
+    const UNIT_ONE: &'static str = T::UNIT_ONE;
+    const UNIT_MANY: &'static str = T::UNIT_MANY;
+    fn length_up_to(&self, limit: usize) -> usize {
+        (**self).length_up_to(limit)
+    }
+}
+
+/// A `Cow` counts what it borrows or owns, as in a `Cow<'_, str>` field.
+///
+/// # Examples
+///
+/// ```
+/// use std::borrow::Cow;
+/// use oxbloom_validation::HasLength;
+///
+/// let borrowed: Cow<'_, str> = Cow::Borrowed("héllo");
+/// let owned: Cow<'_, str> = Cow::Owned(String::from("héllo"));
+/// assert_eq!(borrowed.length_up_to(10), 5);
+/// assert_eq!(owned.length_up_to(2), 2);
+/// assert_eq!(<Cow<'_, [u8]> as HasLength>::UNIT_ONE, "element");
+/// ```
+impl<B: HasLength + ToOwned + ?Sized> HasLength for Cow<'_, B> {
+    const UNIT_ONE: &'static str = B::UNIT_ONE;
+    const UNIT_MANY: &'static str = B::UNIT_MANY;
+    fn length_up_to(&self, limit: usize) -> usize {
+        (**self).length_up_to(limit)
     }
 }
 
@@ -476,6 +557,22 @@ mod tests {
         assert_eq!(String::from("🙂🙂").length_up_to(10), 2);
         assert_eq!("abcdef".length_up_to(4), 4);
         assert_eq!(run(|v| length(v, "🙂", Some(1), Some(1))), Ok(()));
+    }
+
+    #[test]
+    fn wrappers_count_what_they_hold_up_to_the_limit() {
+        let text: &str = "héllo";
+        assert_eq!((&text).length_up_to(3), 3);
+        assert_eq!(Box::<str>::from("héllo").length_up_to(10), 5);
+        assert_eq!(Arc::<str>::from("héllo").length_up_to(4), 4);
+        assert_eq!(Cow::<str>::Borrowed("héllo").length_up_to(10), 5);
+        assert_eq!(Cow::<[u8]>::Owned(vec![1, 2, 3]).length_up_to(2), 2);
+        assert_eq!(<Box<str> as HasLength>::UNIT_ONE, "character");
+        assert_eq!(<Arc<[u8]> as HasLength>::UNIT_MANY, "elements");
+        assert_eq!(
+            length_message_of(&Arc::<str>::from(""), Some(1), Some(2)),
+            "must have at least 1 and at most 2 characters"
+        );
     }
 
     #[test]

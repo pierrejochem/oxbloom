@@ -1472,9 +1472,13 @@ method_security_attr! {
 /// Errors are reported in field order. The path of a field is the name serde reads:
 /// `#[serde(rename = "..")]` (or its `deserialize` form), else the field name after the
 /// struct's `#[serde(rename_all = "..")]` (any of the eight conventions, or its `deserialize`
-/// form). A `#[serde(flatten)]` field adds no segment and allows only `nested` and `custom`;
+/// form; the `serialize` and `deserialize` forms are merged across attributes, as serde merges
+/// them). A `#[serde(flatten)]` field adds no segment and allows only `nested` and `custom`;
 /// `#[serde(skip)]` and `#[serde(skip_deserializing)]` fields cannot carry rules; `alias` and
-/// every other serde key are ignored. The derive registers `serde` as a helper attribute, as other
+/// every other serde key are ignored, and so are the serde attributes of a field without rules.
+/// `#[serde(transparent)]`, `#[serde(from = "..")]` and `#[serde(try_from = "..")]` on the struct
+/// are refused, because serde then reads the JSON through another type and the reported paths
+/// would not match the keys the client sends. The derive registers `serde` as a helper attribute, as other
 /// derives that read serde names do, so `#[serde(..)]` is accepted even without serde's derive.
 ///
 /// Compile errors, each at the offending token: enums, unions, tuple and unit structs; generic
@@ -1482,7 +1486,8 @@ method_security_attr! {
 /// repeat); `required` on a field that is not an `Option`; `length` or `range` without bounds or
 /// with `min` greater than `max`; a `range` bound that is not a literal; an invalid pattern;
 /// rules on a skipped field; rules other than `nested` and `custom` on a flattened field;
-/// `rename_all_fields`, `rename_all(serialize = ..)` alone, `rename(serialize = ..)` alone and an
+/// `rename_all_fields`, `transparent`, `from` and `try_from` on the struct; `rename_all(serialize =
+/// ..)` or `rename(serialize = ..)` without a `deserialize` name where rules depend on it; and an
 /// unknown `rename_all` convention.
 ///
 /// # Examples

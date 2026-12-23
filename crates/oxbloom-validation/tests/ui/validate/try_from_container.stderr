@@ -1,0 +1,5 @@
+error: `#[serde(try_from)]` is not supported by `#[derive(Validate)]`: serde reads this struct through another type, so the reported paths would not match the JSON keys the client sends; derive `Validate` on the type serde reads instead
+  --> tests/ui/validate/try_from_container.rs:16:9
+   |
+16 | #[serde(try_from = "Raw")]
+   |         ^^^^^^^^

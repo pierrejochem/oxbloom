@@ -713,3 +713,120 @@ fn depth_through_the_derive() {
     assert_eq!(errors.errors()[0].code(), "depth");
     assert_eq!(errors.errors()[0].path(), vec!["child"; 33].join("."));
 }
+
+fn macro_whole(_: &FromMacro) -> Result<(), CustomError> {
+    Err(CustomError::with_code("whole", "fails as a whole"))
+}
+
+/// Derives `Validate` on a struct whose rules arrive through `tt` fragments, so the rule tokens
+/// carry the syntax context of this macro rather than that of the derive.
+macro_rules! validated {
+    ($name:ident, [$($whole:tt)*], [$($name_rules:tt)*], [$($count_rules:tt)*], [$($item_rules:tt)*]) => {
+        #[derive(Validate)]
+        #[validate($($whole)*)]
+        struct $name {
+            #[validate($($name_rules)*)]
+            name: Option<String>,
+            #[validate($($count_rules)*)]
+            count: u8,
+            #[validate($($item_rules)*)]
+            items: Vec<Item>,
+        }
+    };
+}
+
+validated!(
+    FromMacro,
+    [custom = "macro_whole"],
+    [
+        required,
+        length(min = 2),
+        pattern = "[a-z]+",
+        email,
+        custom = "checks::not_blank"
+    ],
+    [range(min = 1, max = 9)],
+    [length(max = 3), nested]
+);
+
+#[test]
+fn rules_from_macro_rules_fragments_resolve() {
+    let body = FromMacro {
+        name: Some("a".to_owned()),
+        count: 0,
+        items: vec![Item::bad()],
+    };
+    assert_eq!(
+        report(&body),
+        expect(&[
+            ("name", "length"),
+            ("name", "email"),
+            ("count", "range"),
+            ("items[0].name", "length"),
+            ("", "whole"),
+        ])
+    );
+    let missing = FromMacro {
+        name: None,
+        count: 1,
+        items: vec![],
+    };
+    assert_eq!(
+        report(&missing),
+        expect(&[("name", "required"), ("", "whole")])
+    );
+}
+
+#[derive(Validate)]
+struct Borrowed {
+    #[validate(length(min = 2, max = 3))]
+    text: &'static str,
+    #[validate(length(min = 2, max = 3))]
+    boxed: Box<str>,
+    #[validate(length(min = 2, max = 3))]
+    shared: Arc<str>,
+    #[validate(length(min = 2, max = 3))]
+    cow: std::borrow::Cow<'static, str>,
+    #[validate(length(max = 1))]
+    items: Box<[u8]>,
+    #[validate(length(max = 1))]
+    list: &'static [u8],
+}
+
+#[test]
+fn length_works_through_references_boxes_arcs_and_cows() {
+    let good = Borrowed {
+        text: "ab",
+        boxed: "héé".into(),
+        shared: Arc::from("🙂🙂"),
+        cow: "abc".into(),
+        items: Box::new([1]),
+        list: &[],
+    };
+    assert_eq!(good.validate(), Ok(()));
+    let bad = Borrowed {
+        text: "a",
+        boxed: "abcd".into(),
+        shared: Arc::from(""),
+        cow: String::from("abcd").into(),
+        items: Box::new([1, 2]),
+        list: &[1, 2],
+    };
+    let errors = bad.validate().unwrap_err();
+    assert_eq!(
+        pairs(&errors),
+        expect(&[
+            ("text", "length"),
+            ("boxed", "length"),
+            ("shared", "length"),
+            ("cow", "length"),
+            ("items", "length"),
+            ("list", "length"),
+        ])
+    );
+    assert_eq!(
+        errors.errors()[1].message(),
+        "must have at least 2 and at most 3 characters"
+    );
+    assert_eq!(errors.errors()[4].message(), "must have at most 1 element");
+}

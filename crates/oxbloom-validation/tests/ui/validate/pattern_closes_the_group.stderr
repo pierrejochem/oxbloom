@@ -1,0 +1,5 @@
+error: invalid `pattern` on the field `name`: unopened group
+ --> tests/ui/validate/pattern_closes_the_group.rs:5:26
+  |
+5 |     #[validate(pattern = "a)|(b")]
+  |                          ^^^^^^^

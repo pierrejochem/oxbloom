@@ -4,6 +4,12 @@
 //! Generated code names only absolute paths (`::oxbloom_validation`, `::core`), so a module
 //! that defines its own `Option`, `Result` or `__private` does not change it. Every `pattern` is
 //! parsed with `regex-syntax` here, so an invalid one is a compile error at its span.
+//!
+//! Serde handling: `rename`, `rename_all` (both with their `deserialize` forms, merged across
+//! attributes) and `flatten` change the reported path; `skip` and `skip_deserializing` fields
+//! cannot carry rules; `rename_all_fields`, `transparent`, `from` and `try_from` on the struct
+//! are refused, because the paths would not match the JSON keys serde reads; every other key is
+//! skipped, and fields without rules are not read at all.
 
 mod case;
 
@@ -491,14 +497,18 @@ fn parse_rule(meta: &ParseNestedMeta<'_>, field: &str, rules: &mut Vec<Rule>) ->
 /// The name-changing serde attributes of a field.
 #[derive(Default)]
 struct SerdeField {
+    /// The name serde reads, from `rename = ..` or `rename(deserialize = ..)`.
     rename: Option<String>,
+    /// The span of a `rename` that gave only a `serialize` name, in any attribute.
+    serialize_only: Option<Span>,
     flatten: bool,
     /// The serde key that skips the field, with its span.
     skip: Option<(&'static str, Span)>,
 }
 
 /// Reads `rename`, `flatten`, `skip` and `skip_deserializing` from the `#[serde(..)]`
-/// attributes of a field and skips every other key.
+/// attributes of a field and skips every other key. The two directions of `rename` are merged
+/// across attributes, as serde merges them.
 fn parse_serde_field(attrs: &[Attribute], field: &str, errors: &mut Errors) -> SerdeField {
     let mut serde = SerdeField::default();
     for attr in attrs.iter().filter(|attr| attr.path().is_ident("serde")) {
@@ -515,19 +525,10 @@ fn parse_serde_field(attrs: &[Attribute], field: &str, errors: &mut Errors) -> S
                 };
                 if meta.input.peek(syn::token::Paren) {
                     let (deserialize, serialize) = parse_directions(&meta, usage)?;
-                    match (deserialize, serialize) {
-                        (Some(name), _) => serde.rename = Some(name.value()),
-                        (None, Some(_)) => {
-                            return Err(Error::new(
-                                meta.path.span(),
-                                format!(
-                                    "`rename(serialize = ..)` without `deserialize` on the field \
-                                     `{field}` is not supported; add `deserialize = ..` or use \
-                                     `rename = ..`"
-                                ),
-                            ));
-                        }
-                        (None, None) => {}
+                    if let Some(name) = deserialize {
+                        serde.rename = Some(name.value());
+                    } else if serialize.is_some() && serde.serialize_only.is_none() {
+                        serde.serialize_only = Some(meta.path.span());
                     }
                 } else {
                     serde.rename = Some(string_value(&meta, usage)?.value());
@@ -568,10 +569,25 @@ fn parse_directions(
     Ok((deserialize, serialize))
 }
 
-/// Reads `rename_all` from the `#[serde(..)]` attributes of the struct, refuses
-/// `rename_all_fields`, and skips every other key.
-fn parse_serde_container(attrs: &[Attribute], errors: &mut Errors) -> Option<Case> {
-    let mut case = None;
+/// The name-changing serde attributes of the struct.
+#[derive(Default)]
+struct SerdeContainer {
+    /// The convention serde reads with, from `rename_all = ..` or
+    /// `rename_all(deserialize = ..)`.
+    case: Option<Case>,
+    /// The span of a `rename_all` that gave only a `serialize` convention, in any attribute.
+    serialize_only: Option<Span>,
+}
+
+/// The container forms that make serde read the JSON through another type, so the paths of
+/// this struct would not be the keys the client sends.
+const READ_THROUGH: [&str; 3] = ["transparent", "from", "try_from"];
+
+/// Reads `rename_all` from the `#[serde(..)]` attributes of the struct, merging its two
+/// directions across attributes; refuses `rename_all_fields`, `transparent`, `from` and
+/// `try_from`; and skips every other key.
+fn parse_serde_container(attrs: &[Attribute], errors: &mut Errors) -> SerdeContainer {
+    let mut serde = SerdeContainer::default();
     for attr in attrs.iter().filter(|attr| attr.path().is_ident("serde")) {
         let result = attr.parse_nested_meta(|meta| {
             if meta.path.is_ident("rename_all") {
@@ -586,19 +602,17 @@ fn parse_serde_container(attrs: &[Attribute], errors: &mut Errors) -> Option<Cas
                     match parse_directions(&meta, usage)? {
                         (Some(text), _) => text,
                         (None, Some(_)) => {
-                            return Err(Error::new(
-                                meta.path.span(),
-                                "`rename_all(serialize = ..)` without `deserialize` is not \
-                                 supported by `#[derive(Validate)]`; add `deserialize = ..` or \
-                                 use `rename_all = ..`",
-                            ));
+                            if serde.serialize_only.is_none() {
+                                serde.serialize_only = Some(meta.path.span());
+                            }
+                            return Ok(());
                         }
                         (None, None) => return Ok(()),
                     }
                 } else {
                     string_value(&meta, usage)?
                 };
-                case = Some(Case::from_name(&text.value()).ok_or_else(|| {
+                serde.case = Some(Case::from_name(&text.value()).ok_or_else(|| {
                     Error::new(
                         text.span(),
                         "unknown `rename_all` convention; expected one of \"lowercase\", \
@@ -612,6 +626,16 @@ fn parse_serde_container(attrs: &[Attribute], errors: &mut Errors) -> Option<Cas
                     "`rename_all_fields` is not supported by `#[derive(Validate)]`, which \
                      derives structs only; use `rename_all` on the struct",
                 ));
+            } else if let Some(form) = READ_THROUGH.iter().find(|form| meta.path.is_ident(form)) {
+                return Err(Error::new(
+                    meta.path.span(),
+                    format!(
+                        "`#[serde({form})]` is not supported by `#[derive(Validate)]`: serde \
+                         reads this struct through another type, so the reported paths would \
+                         not match the JSON keys the client sends; derive `Validate` on the \
+                         type serde reads instead"
+                    ),
+                ));
             } else {
                 skip_value(&meta)?;
             }
@@ -619,7 +643,7 @@ fn parse_serde_container(attrs: &[Attribute], errors: &mut Errors) -> Option<Cas
         });
         errors.check(result);
     }
-    case
+    serde
 }
 
 /// The inner type when `ty` is written as `Option<T>`, `std::option::Option<T>` or
@@ -663,12 +687,26 @@ fn option_inner(ty: &Type) -> Option<&Type> {
     }
 }
 
+/// The idents of the validator and of the current value, with the call-site span.
+fn locals() -> (Ident, Ident) {
+    (
+        Ident::new("__oxbloom_v", Span::call_site()),
+        Ident::new("__value", Span::call_site()),
+    )
+}
+
 /// The code of one rule, with `__oxbloom_v` the validator and `__value` a reference to the
 /// (inner) value in scope.
 fn emit_rule(rule: &Rule, value_ty: &Type, type_name: &str, field_name: &str) -> TokenStream2 {
+    // The validator and the value are bound at the call site. The rule rebinds the value under
+    // a name with the rule's span and uses only that name, so a type error points at the rule,
+    // and both resolve even when the rule tokens come from a `macro_rules!` fragment with
+    // another syntax context.
+    let (v, outer) = locals();
+    let value = Ident::new("__oxbloom_rule_value", rule.span());
     let some = |value: TokenStream2| quote! { ::core::option::Option::Some(#value) };
     let none = quote! { ::core::option::Option::None };
-    match rule {
+    let code = match rule {
         Rule::Length { span, min, max } => {
             let bound = |bound: &Option<(usize, Span)>| match bound {
                 Some((n, _)) => some(quote! { #n }),
@@ -676,7 +714,7 @@ fn emit_rule(rule: &Rule, value_ty: &Type, type_name: &str, field_name: &str) ->
             };
             let (min, max) = (bound(min), bound(max));
             quote_spanned! {*span=>
-                ::oxbloom_validation::__private::length(__oxbloom_v, __value, #min, #max);
+                ::oxbloom_validation::__private::length(#v, #value, #min, #max);
             }
         }
         Rule::Range { span, min, max } => {
@@ -698,7 +736,7 @@ fn emit_rule(rule: &Rule, value_ty: &Type, type_name: &str, field_name: &str) ->
                 {
                     #min_item
                     #max_item
-                    ::oxbloom_validation::__private::range(__oxbloom_v, __value, #min, #max);
+                    ::oxbloom_validation::__private::range(#v, #value, #min, #max);
                 }
             }
         }
@@ -713,28 +751,38 @@ fn emit_rule(rule: &Rule, value_ty: &Type, type_name: &str, field_name: &str) ->
                         )
                     });
                 ::oxbloom_validation::__private::pattern(
-                    __oxbloom_v,
-                    ::core::convert::AsRef::<::core::primitive::str>::as_ref(__value),
+                    #v,
+                    ::core::convert::AsRef::<::core::primitive::str>::as_ref(#value),
                     &__OXBLOOM_PATTERN,
                 );
             }
         },
         Rule::Email { span } => quote_spanned! {*span=>
             ::oxbloom_validation::__private::email(
-                __oxbloom_v,
-                ::core::convert::AsRef::<::core::primitive::str>::as_ref(__value),
+                #v,
+                ::core::convert::AsRef::<::core::primitive::str>::as_ref(#value),
             );
         },
         Rule::Custom { span, path } => quote_spanned! {*span=>
-            ::oxbloom_validation::__private::custom(__oxbloom_v, || #path(__value));
+            ::oxbloom_validation::__private::custom(#v, || #path(#value));
         },
         Rule::Nested { span } => quote_spanned! {*span=>
-            __oxbloom_v.nested(__value);
+            #v.nested(#value);
         },
         // `required` is emitted in the `None` arm.
         Rule::Required { span } => quote_spanned! {*span=>
-            ::oxbloom_validation::__private::required(__oxbloom_v);
+            ::oxbloom_validation::__private::required(#v);
         },
+    };
+    if matches!(rule, Rule::Required { .. }) {
+        return code;
+    }
+    let span = rule.span();
+    quote_spanned! {span=>
+        {
+            let #value = #outer;
+            #code
+        }
     }
 }
 
@@ -766,7 +814,10 @@ fn expand_struct(input: &DeriveInput) -> syn::Result<TokenStream2> {
         ));
     }
 
-    let case = parse_serde_container(&input.attrs, &mut errors);
+    let container_serde = parse_serde_container(&input.attrs, &mut errors);
+    let case = container_serde.case;
+    let (v, value) = locals();
+    let mut any_rules = false;
 
     let mut container_customs = Vec::new();
     for attr in input.attrs.iter().filter(|a| a.path().is_ident("validate")) {
@@ -825,8 +876,22 @@ fn expand_struct(input: &DeriveInput) -> syn::Result<TokenStream2> {
             let result = attr.parse_nested_meta(|meta| parse_rule(&meta, &rust_name, &mut rules));
             errors.check(result);
         }
-        let serde = parse_serde_field(&field.attrs, &rust_name, &mut errors);
         if validate_attrs.is_empty() {
+            // Serde attributes of a field without rules do not matter here.
+            continue;
+        }
+        any_rules = true;
+        let serde = parse_serde_field(&field.attrs, &rust_name, &mut errors);
+        if serde.rename.is_none()
+            && let Some(span) = serde.serialize_only
+        {
+            errors.push(Error::new(
+                span,
+                format!(
+                    "`rename(serialize = ..)` without `deserialize` on the field `{rust_name}` is \
+                     not supported; add `deserialize = ..` or use `rename = ..`"
+                ),
+            ));
             continue;
         }
         if let Some((key, span)) = serde.skip {
@@ -897,18 +962,18 @@ fn expand_struct(input: &DeriveInput) -> syn::Result<TokenStream2> {
                     ::core::option::Option::None => {
                         #required_code
                     }
-                    ::core::option::Option::Some(__value) => {
+                    ::core::option::Option::Some(#value) => {
                         #(#value_code)*
                     }
                 }
             },
             (true, false, _) => quote! {
-                if let ::core::option::Option::Some(__value) = &self.#field_ident {
+                if let ::core::option::Option::Some(#value) = &self.#field_ident {
                     #(#value_code)*
                 }
             },
             (false, _, _) => quote! {
-                let __value = &self.#field_ident;
+                let #value = &self.#field_ident;
                 #(#value_code)*
             },
         };
@@ -917,7 +982,7 @@ fn expand_struct(input: &DeriveInput) -> syn::Result<TokenStream2> {
         } else {
             let name = LitStr::new(&name, field_ident.span());
             quote! {
-                __oxbloom_v.field(#name, |__oxbloom_v| {
+                #v.field(#name, |#v| {
                     #body
                 });
             }
@@ -925,10 +990,29 @@ fn expand_struct(input: &DeriveInput) -> syn::Result<TokenStream2> {
         checks.push(check);
     }
 
+    if any_rules
+        && case.is_none()
+        && let Some(span) = container_serde.serialize_only
+    {
+        errors.push(Error::new(
+            span,
+            "`rename_all(serialize = ..)` without `deserialize` is not supported by \
+             `#[derive(Validate)]`; add `deserialize = ..` or use `rename_all = ..`",
+        ));
+    }
+
     let container_checks = container_customs.iter().map(|rule| match rule {
-        Rule::Custom { span, path } => quote_spanned! {*span=>
-            ::oxbloom_validation::__private::custom(__oxbloom_v, || #path(self));
-        },
+        Rule::Custom { span, path } => {
+            // As in `emit_rule`: the receiver is rebound under a name with the rule's span.
+            let receiver = <Token![self]>::default();
+            let local = Ident::new("__oxbloom_rule_value", *span);
+            quote_spanned! {*span=>
+                {
+                    let #local = #receiver;
+                    ::oxbloom_validation::__private::custom(#v, || #path(#local));
+                }
+            }
+        }
         _ => TokenStream2::new(),
     });
 

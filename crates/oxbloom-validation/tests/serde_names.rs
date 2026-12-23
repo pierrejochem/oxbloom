@@ -256,3 +256,88 @@ fn skipped_fields_without_rules_are_left_alone() {
     assert_eq!((body.cache, body.seen), (0, false));
     assert_eq!(paths(&body), ["name"]);
 }
+
+macro_rules! odd_names {
+    ($name:ident, $rule:literal) => {
+        #[derive(Default, Serialize, Validate)]
+        #[serde(rename_all = $rule)]
+        struct $name {
+            #[validate(length(min = 1))]
+            _private_x: String,
+            #[validate(length(min = 1))]
+            x_1: String,
+            #[validate(length(min = 1))]
+            a_b_c: String,
+        }
+    };
+}
+
+odd_names!(OddLower, "lowercase");
+odd_names!(OddUpper, "UPPERCASE");
+odd_names!(OddPascal, "PascalCase");
+odd_names!(OddCamel, "camelCase");
+odd_names!(OddSnake, "snake_case");
+odd_names!(OddScreamingSnake, "SCREAMING_SNAKE_CASE");
+odd_names!(OddKebab, "kebab-case");
+odd_names!(OddScreamingKebab, "SCREAMING-KEBAB-CASE");
+
+/// Checks that the failing fields of `value` report the keys serde writes.
+fn same_as_serde<T: Default + Serialize + Validate>() {
+    let value = T::default();
+    let mut reported = paths(&value);
+    reported.sort();
+    assert_eq!(reported, keys(&value));
+}
+
+#[test]
+fn odd_field_names_match_serde_for_every_convention() {
+    same_as_serde::<OddLower>();
+    same_as_serde::<OddUpper>();
+    same_as_serde::<OddPascal>();
+    same_as_serde::<OddCamel>();
+    same_as_serde::<OddSnake>();
+    same_as_serde::<OddScreamingSnake>();
+    same_as_serde::<OddKebab>();
+    same_as_serde::<OddScreamingKebab>();
+}
+
+#[derive(Serialize, Deserialize, Validate)]
+#[serde(rename_all(serialize = "UPPERCASE"))]
+struct OutputOnly {
+    #[serde(rename(serialize = "s"))]
+    shown: String,
+    count: u32,
+}
+
+#[derive(Serialize, Deserialize, Validate)]
+struct Split {
+    #[serde(rename(serialize = "s"))]
+    #[serde(rename(deserialize = "d"))]
+    #[validate(length(min = 1))]
+    field: String,
+}
+
+#[derive(Deserialize, Validate)]
+#[serde(rename_all(serialize = "UPPERCASE"))]
+#[serde(rename_all(deserialize = "camelCase"))]
+struct SplitAll {
+    #[validate(length(min = 1))]
+    user_id: String,
+}
+
+#[test]
+fn serialize_only_names_without_rules_and_split_forms_are_accepted() {
+    let output = OutputOnly {
+        shown: String::new(),
+        count: 0,
+    };
+    assert_eq!(output.validate(), Ok(()));
+    assert_eq!(keys(&output), ["COUNT", "s"]);
+
+    let split: Split = serde_json::from_str(r#"{"d": ""}"#).expect("reads the key d");
+    assert_eq!(paths(&split), ["d"]);
+    assert_eq!(keys(&split), ["s"]);
+
+    let all: SplitAll = serde_json::from_str(r#"{"userId": ""}"#).expect("camelCase");
+    assert_eq!(paths(&all), ["userId"]);
+}
