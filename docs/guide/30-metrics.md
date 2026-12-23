@@ -43,7 +43,9 @@ enabled = true
 | `management.endpoint.metrics.enabled` | `true` | `false` removes `/metrics` and `/metrics/{name}`. |
 | `management.endpoint.prometheus.enabled` | `true` | `false` removes `/prometheus`. |
 
-An unknown key under `management.metrics`, `management.metrics.timer` or `management.metrics.http-server` is a configuration error that names the section and the field and lists the valid fields, as under `ssl` and in the other `management` sections. A bad value (a zero limit, unsorted buckets, a bucket above 3600) fails the build with the full key. The property metadata lists every key. The conditions report says why `MetricsAutoConfiguration` ran or not, and why the filter did not.
+An unknown key under `management.metrics`, `management.metrics.timer` or `management.metrics.http-server` is a configuration error that names the section and the field and lists the valid fields, as under `ssl` and in the other `management` sections. A bad value (a zero limit, unsorted buckets, a bucket above 3600) fails the build with the full key. The property metadata lists every key. The conditions report says why `MetricsAutoConfiguration` ran or not, and why the filter did not. These keys are validated only when the metrics auto-configuration builds `MetricsSettings`, so a typo under `management.metrics` is silent when metrics are switched off or the auto-configuration is excluded.
+
+When `management.endpoints.enabled` or `management.metrics.enabled` is `false`, no `MeterRegistry` bean exists, so a component that injects `Arc<MeterRegistry>` fails when the application starts. This is deliberate: the failure is loud.
 
 `oxbloom-actuator` reads the `[management.metrics]` table only with its own feature `metrics`, which `oxbloom-boot/metrics` turns on. Without that feature `ActuatorSettings` refuses the table as an unknown key. If you build the controller yourself, call `ActuatorController::with_metrics(registry)` to add the three endpoints.
 
@@ -91,7 +93,7 @@ $ curl -H "Authorization: Bearer $TOKEN" \
 {"name":"http.server.requests","description":"Duration of HTTP server requests.","baseUnit":"seconds","measurements":[{"statistic":"COUNT","value":7.0},{"statistic":"TOTAL_TIME","value":0.0123},{"statistic":"MAX","value":0.004}],"availableTags":[{"tag":"method","values":["GET"]},{"tag":"outcome","values":["SUCCESS"]},{"tag":"status","values":["200"]},{"tag":"uri","values":["/users/{id}"]}]}
 ```
 
-(The numbers are an example.) The query parameter `tag=key:value` narrows the series that the measurements add up. It can repeat up to 10 times, and the value is split at the first colon. More than 10 `tag` parameters, a missing colon, a key that is not a valid tag key and a value over 128 bytes are 400 answers. A name that does not match the name rule below, for example one of 10000 characters, is a 404 without any lookup. A gauge value that is `NaN` or infinite is `null` in the JSON view, because JSON cannot hold it.
+(The numbers are an example.) The query parameter `tag=key:value` narrows the series that the measurements add up. It can repeat up to 10 times, and the value is split at the first colon. More than 10 `tag` parameters, a missing colon, a key that is not a valid tag key (it is limited to 64 bytes) and a value over 128 bytes are 400 answers. The `tag` parameter is percent-decoded before it is split at the colon, and `+` is read as a space; a bad escape or text that is not UTF-8 is a 400 answer. A name that does not match the name rule below, for example one of 10000 characters, is a 404 without any lookup. A gauge value that is `NaN` or infinite is `null` in the JSON view, because JSON cannot hold it.
 
 The Prometheus output has the `# HELP` and `# TYPE` lines once per family. A meter without a description uses its dotted name as the help text. A counter ends in `_total`. A timer is a histogram in seconds with the buckets of `management.metrics.timer.buckets`, and its maximum is a separate gauge `<name>_seconds_max`:
 
@@ -158,7 +160,7 @@ A registry also works without boot: `MeterRegistry::new(MetricsSettings::default
 
 ## Limits of the registry
 
-`management.metrics.max-meters` bounds the distinct meter names and `management.metrics.max-series` bounds the tag combinations per name. When a request for a new meter would go over a limit, the registry does not fail the caller. It returns a detached meter that works but is not exported, adds one to the counter `oxbloom.metrics.dropped` (the tag `reason` is `max-meters` or `max-series`) and logs one `warn` event per meter name at the target `oxbloom::observability`. The event names the meter and the limit and never a tag value. The registry therefore never holds more than `max-meters` times `max-series` series.
+`management.metrics.max-meters` bounds the distinct meter names and `management.metrics.max-series` bounds the tag combinations per name. When a request for a new meter would go over a limit, the registry does not fail the caller. It returns a detached meter that works but is not exported, adds one to the counter `oxbloom.metrics.dropped` (the tag `reason` is `max-meters` or `max-series`) and logs one `warn` event per meter name at the target `oxbloom::observability`. The event names the meter and the limit and never a tag value. The registry therefore never holds more than `max-meters` times `max-series` series, not counting the two series of its own counter `oxbloom.metrics.dropped`. The registry remembers at most 1024 names refused because of `max-meters` so that it can log each once; later refused names are counted but not logged.
 
 ## Security
 
@@ -182,5 +184,4 @@ A registry also works without boot: `MeterRegistry::new(MetricsSettings::default
 - **A request answered before the router is `UNMATCHED`.** This includes the 401 and 403 of the security chain and a CORS preflight, even on a routed path.
 - **`process.uptime` counts from the creation of its bean,** during the container build, not from the start of the process, and is exported as `process_uptime`.
 - **Two `MetricsFilter` instances on one registry time a request twice,** and only the first one's `http.server.requests.active` is exported. Boot registers one.
-- **The filter replaces a `MatchSlot` that a caller put into the request extensions** before it. This matters only for code that calls `App::handle` with its own slot.
 - **The registry has no global state.** Two registries in one process are independent, and a test creates its own.

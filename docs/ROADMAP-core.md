@@ -1131,7 +1131,7 @@ Deferred minors from the M3b reviews (parked, small):
 - The build matrix test does not touch `oxbloom_data::migrate`, and its nested builds cost about 27 seconds.
 
 ### M2a: Metrics (`oxbloom-observability`, `oxbloom-web`, `oxbloom-actuator`, `oxbloom-boot`) — done
-Done on 2026-12-23 on the branch `m2a-metrics`; design in `docs/superpowers/specs/2026-12-23-metrics-design.md`, plan in `docs/superpowers/plans/2026-12-23-metrics.md` (local files, named without a link), decisions in ADR 0098, usage in the guide chapter 30 (Metrics) and `docs/API.md` (sections 4.12 and 4.17).
+Done on 2026-12-23 on the branch `m2a-metrics`; design in `docs/superpowers/specs/2026-12-23-metrics-design.md`, plan in `docs/superpowers/plans/2026-12-23-metrics.md` (local files, named without a link), decisions in ADR 0098, usage in the guide chapter 30 (Metrics; the roadmap chapter is now 31) and `docs/API.md` (sections 4.12 and 4.17).
 
 Delivered:
 - The new crate `oxbloom-observability`: `MeterRegistry` with counters, gauges (also `gauge_fn`) and timers, `Tags`, `MeterError`, `MetricsSettings` (the `management.metrics.*` keys), the Prometheus text renderer and the JSON views. Names, tag keys, the number of tags and the length of tag values are bounded, two names that would export the same Prometheus name are a `MeterError::Conflict`, the tag key `le` is reserved on timers, and `management.metrics.max-meters` (10000) and `max-series` (1000) are refused with a detached meter, the counter `oxbloom.metrics.dropped` and one `warn` event per name at `oxbloom::observability`.
@@ -1144,7 +1144,7 @@ Not in M2a: binders for tasks, retry, data pools and sessions, percentile and SL
 
 Known limits (also in the guide): the problem answers of `oxbloom-web` echo the request path in `instance` (also for `/loggers`), `process.uptime` counts from the creation of its bean, and a second `MetricsFilter` on one registry times a request twice.
 
-Gauge numbers: to be filled by the controller.
+Gate numbers: to be filled by the controller.
 
 ### C10: Test support (`oxbloom-test`)
 

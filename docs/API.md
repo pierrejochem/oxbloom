@@ -929,9 +929,10 @@ unwinds through every filter outside it: the request log event is lost when the 
 when any filter ordered between `order::REQUEST_LOG` and `order::ERROR_HANDLING` (for example at -350) panics.
 A filter ordered before `order::REQUEST_LOG` loses the event only when it panics before it calls `next.run`.
 
-`MatchSlot` is a shared cell for the route pattern that the router matched, such as `/users/{id}`. A filter puts a
-`MatchSlot::new()` into the request extensions (`req.extensions_mut().insert(slot.clone())`) before it calls
-`next.run` and reads `slot.get()` afterwards. The router writes the pattern into the slot of the request when it
+`MatchSlot` is a shared cell for the route pattern that the router matched, such as `/users/{id}`. A filter calls
+`MatchSlot::attach(&mut req)` before it calls `next.run` and reads `slot.get()` afterwards. `attach` returns a clone
+of the slot that is already in the request extensions, or puts a new one in and returns it, so filters share one
+slot; a filter must not insert a second slot itself, because the router writes only into the last one inserted. The router writes the pattern into the slot of the request when it
 finds a route, also for a 405 on a matched path, and the first write wins. A path that matches no route leaves the
 slot empty, and a request that is answered before the router (a 401 from the security chain, a CORS preflight)
 never fills it. The slot lives on the request and not on the response, so it survives the error filter and a panic
@@ -7214,8 +7215,8 @@ assert!(matches!(registry.gauge("shop.orders.total", Tags::none()), Err(MeterErr
 double quote and the line feed, and a counter ends in `_total`. `names()` returns the sorted exported names,
 `oxbloom.metrics.dropped` included. `describe(name, filter)` returns a `MeterView` (name, description, `base_unit`,
 `measurements` and `available_tags`) over the series that match the `(key, value)` pairs of the filter, or `None`.
-Both read only the one name they need and never call the function of an unrelated `gauge_fn`; a `NaN` or infinite
-value stays in the view and is shown as `null` by the endpoint.
+`names()` reads all names and no values, and `describe()` reads only the one name it needs, so neither calls the
+function of an unrelated `gauge_fn`; a `NaN` or infinite value stays in the view and is shown as `null` by the endpoint.
 
 ```rust
 let registry = MeterRegistry::default();
@@ -7245,9 +7246,9 @@ let registry = MeterRegistry::new(settings);
 #### `MetricsFilter` (feature `web`)
 
 `MetricsFilter::new(Arc<MeterRegistry>)` is an `oxbloom_web::Filter` with `order()` `order::METRICS` (-500), the
-outermost slot. It puts a fresh `MatchSlot` into the request extensions, and after the answer it records the timer
+outermost slot. It reuses the `MatchSlot` that is in the request extensions or adds one (`MatchSlot::attach`), and after the answer it records the timer
 `http.server.requests` with the tags `method` (one of the nine standard methods, or `OTHER`), `status` (the exact
-code), `outcome` (`INFORMATIONAL`, `SUCCESS`, `REDIRECTION`, `CLIENT_ERROR`, `SERVER_ERROR`) and `uri` (the matched
+code), `outcome` (`INFORMATIONAL`, `SUCCESS`, `REDIRECTION`, `CLIENT_ERROR`, `SERVER_ERROR`, `UNKNOWN`) and `uri` (the matched
 route pattern, or `UNMATCHED`). A request answered before the router (a 401 or 403 from the security chain, a CORS
 preflight) is `UNMATCHED` even on a routed path; a request the router matched keeps its pattern, also for a 404
 from the handler, a 405 and a 500 from a panic. A future that is dropped before a response exists is recorded with
