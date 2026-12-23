@@ -18,10 +18,11 @@ Only what is implemented and tested is documented as available. Anything else is
 | `oxbloom-logging` | `tracing` subscriber from the `logging.*` keys: levels, groups, console format and color, rotating file output, JSON lines, runtime change | `Level`, `ParseLevelError`, `ConsoleFormat`, `ConsoleColor`, `FileRotation`, `FileFormat`, `JsonField`, `LoggingError`, `LoggingSystem`, `PROPERTIES` |
 | `oxbloom-test` | Test support (dev-dependency): run an application context through the real boot lifecycle, captured output, temporary config directories, controllable clocks, a test client and whole applications on port 0 | `ContextRunner`, `ContextView`, `FailureView`, `Captured`, `Log`, `TempConfigDir`, `FixedClock`, `ManualClock`, `TestClient`, `TestResponse`, `TestApp` and `RunningApp` (feature `web`), `TestClient::connect_tls` and `RunningApp::client_tls` (feature `tls`), `MockHttpClient` and `MockResponse` (feature `http-client`), `FakeProvider`, `FakeUser`, `Fault` and `TokenRequest` (feature `oauth2`) |
 | `oxbloom-ssl` | Named SSL bundles from the `ssl.*` keys (PEM and PKCS#12), reloaded when their files change, with certificate validity warnings | `SslBundles`, `SslBundle`, `SslError`, `CertValidity`, `ReloadTask`, `PROPERTIES` |
-| `oxbloom-actuator` | Operational endpoints: availability state, health indicators, build and platform info, runtime log levels, a certificate validity indicator | `Availability`, `Liveness`, `Readiness`, `Status`, `Health`, `HealthIndicator`, `HealthRunner`, `BuildInfo`, `build_info!`, `build::emit`, `Platform`, `Info`, `InfoContributor`, `ActuatorSettings`, `ActuatorController` (feature `web`), `SslHealthIndicator` (feature `ssl`) |
+| `oxbloom-actuator` | Operational endpoints: availability state, health indicators, build and platform info, runtime log levels, a certificate validity indicator | `Availability`, `Liveness`, `Readiness`, `Status`, `Health`, `HealthIndicator`, `HealthRunner`, `BuildInfo`, `build_info!`, `build::emit`, `Platform`, `Info`, `InfoContributor`, `ActuatorSettings`, `ActuatorController` (feature `web`), `SslHealthIndicator` (feature `ssl`); the metrics endpoints (feature `metrics`) |
 | `oxbloom-tasks` | Task scheduling and retry: fixed-rate, fixed-delay and cron triggers with zones, the `Scheduler`, `RetryPolicy` with backoff and jitter, and the `#[scheduling]`, `#[scheduled]` and `#[retryable]` macros | `Trigger`, `CronExpr`, `Zone`, `TriggerError`, `parse_duration`, `Task`, `Scheduling`, `Outcome`, `TaskError`, `BoxFuture`, `RunFn`, `Scheduler`, `SchedulerConfig`, `TaskStatus`, `TasksSettings`, `RetryPolicy`, `Backoff`, `Jitter`, `RetryDefaults`, `RetryError`, `defaults`, `set_defaults`, `reset_defaults`, `scheduling`, `scheduled`, `retryable` |
 | `oxbloom-http-client` | Outbound HTTP: the `HttpClient` trait, requests and responses, a `reqwest` client with safe defaults, retry for idempotent requests, interceptors, the `http.client.*` settings | `HttpClient`, `Request`, `Response`, `Body`, `HttpClientError`, `Interceptor`, `InterceptedClient`, `ClientBuilder` and `ReqwestClient` (feature `reqwest`), `RetryingClient` (feature `retry`), `HttpClientSettings` (feature `config`) |
 | `oxbloom-data` | Pooled SQL on `sqlx` for PostgreSQL, MySQL and SQLite: the `data.*` settings, lazy pools in a `DataSources` registry, explicit transactions with savepoints and per-driver options, retry after serialization failures, fixed error text | `DataSources`, `DataSettings`, `SourceSettings`, `Driver`, `SslMode`, `TlsMaterial`, `DataError`, `SourceError`, `transaction`, `TransactionOptions`, `Isolation`, `TransactionError`, `TransactionDatabase`, `RetryableError`, `transaction_with_retry` (feature `retry`), `PROPERTIES`, `sqlx` |
+| `oxbloom-observability` | Metrics: a `MeterRegistry` of counters, gauges and timers with name, tag and size limits, the Prometheus text renderer and, with the feature `web`, a per-route request timer | `MeterRegistry`, `Counter`, `Gauge`, `Timer`, `TimerGuard`, `Tags`, `MeterError`, `MetricsSettings`, `Limits`, `MeterView`, `Measurement`, `MetricsFilter` (feature `web`) |
 | `oxbloom-cli` | `oxbloom` binary: project generator | `new`, `list` |
 | `examples/todos` | A CRUD REST API on the web, security and logging stack (controller with `#[post]`, `#[get]`, `#[put]`, `#[patch]`, `#[delete]`, a thread-safe in-memory store, `Json<T>` and `Request::json`, `tracing` events at the target `todos`, a scheduled cleanup task) | `cargo run -p todos -- --server.port=0` or `make run-todos` |
 | `examples/hello` | A small application that uses the current features (configuration and beans, trait injection, lifecycle, runners, listeners, exit codes, security and `WebServer` auto-configured through a `SecurityCustomizer` and a `dyn Controller`, a custom failure analyzer, an auto-configuration with a user override) | `cargo run -p hello -- --server.port=0` |
@@ -40,7 +41,7 @@ startup events, the `LoggingSystem` bean and a built-in analyzer for invalid `lo
 SSL bundle errors. `oxbloom-web/tls` adds `App::serve_tls`. `oxbloom-ssl/di` implements
 `oxbloom_di::Lifecycle` for `SslBundles`. `oxbloom-boot/actuator` (it turns `web` on) enables `oxbloom-actuator/web` and adds
 `ActuatorAutoConfiguration`; with `logging` or `ssl` it also enables `oxbloom-actuator/logging` or
-`oxbloom-actuator/ssl`. `oxbloom-boot/tasks` adds `oxbloom-tasks`, `TasksAutoConfiguration`, `RetryAutoConfiguration` and
+`oxbloom-actuator/ssl`. `oxbloom-boot/metrics` (it turns `actuator` on) enables `oxbloom-actuator/metrics` and `oxbloom-observability/web` and adds `MetricsAutoConfiguration`, and `oxbloom-actuator/metrics` (it turns `web` on) adds `ActuatorController::with_metrics`; `oxbloom-observability/web` adds `MetricsFilter`; `oxbloom-boot/tasks` adds `oxbloom-tasks`, `TasksAutoConfiguration`, `RetryAutoConfiguration` and
 `SchedulerService`; the macros `#[scheduling]`, `#[scheduled]` and `#[retryable]` have no feature flag. `oxbloom-http-client/json` (default) adds `Body::Json`; `reqwest` (default) adds `ClientBuilder` and `ReqwestClient`; `retry` adds `RetryingClient` and `oxbloom-tasks`; `config` (it implies `reqwest` and `retry`) adds `HttpClientSettings`. `oxbloom-boot/http-client` enables `oxbloom-http-client/config` and adds `HttpClientAutoConfiguration` and a built-in analyzer for invalid `http.client` configuration; `oxbloom-test/http-client` adds `MockHttpClient` and `MockResponse`. `oxbloom-data/postgres`, `mysql` and `sqlite` turn on the `sqlx` driver and rustls with `aws-lc-rs` and the platform roots; `oxbloom-data/retry` adds `transaction_with_retry` and does not change `transaction`. `oxbloom-boot/data-postgres`, `data-mysql` and `data-sqlite` enable `oxbloom-data` with that driver and `retry` and add `DataAutoConfiguration`, `DataService`, the default pool bean and a built-in analyzer for invalid `data` configuration; with `actuator` they enable `oxbloom-actuator/data` (`DataHealthIndicator`). `oxbloom-test/data` adds `TestDatabase` over SQLite (it turns on `oxbloom-boot/data-sqlite`); `data-postgres` and `data-mysql` add the server-backed databases. `oxbloom-test/tls` adds `TestClient::connect_tls` and
 `RunningApp::client_tls`. With either
 feature, `oxbloom_boot::auto_configurations()` lists the auto-configurations of the enabled
@@ -735,6 +736,7 @@ equal values keep registration order.
 
 | Constant | Value | Who uses it |
 |---|---|---|
+| `order::METRICS` | -500 | `MetricsFilter` of `oxbloom-observability` (feature `web`); the outermost slot |
 | `order::REQUEST_LOG` | -400 | `RequestLogFilter` |
 | `order::CORS` | -350 | `CorsFilter` |
 | `order::ERROR_HANDLING` | -300 | built-in error filter (installed in every `App`) |
@@ -926,6 +928,14 @@ in a filter ordered before `order::ERROR_HANDLING` is caught by an outer catch a
 unwinds through every filter outside it: the request log event is lost when the request log itself panics or
 when any filter ordered between `order::REQUEST_LOG` and `order::ERROR_HANDLING` (for example at -350) panics.
 A filter ordered before `order::REQUEST_LOG` loses the event only when it panics before it calls `next.run`.
+
+`MatchSlot` is a shared cell for the route pattern that the router matched, such as `/users/{id}`. A filter puts a
+`MatchSlot::new()` into the request extensions (`req.extensions_mut().insert(slot.clone())`) before it calls
+`next.run` and reads `slot.get()` afterwards. The router writes the pattern into the slot of the request when it
+finds a route, also for a 405 on a matched path, and the first write wins. A path that matches no route leaves the
+slot empty, and a request that is answered before the router (a 401 from the security chain, a CORS preflight)
+never fills it. The slot lives on the request and not on the response, so it survives the error filter and a panic
+that build a fresh response. `MetricsFilter` uses it for the `uri` tag.
 
 #### `App::shutdown_timeout(d)`, `App::forwarded(cfg)`, `App::forwarded_config()`
 
@@ -1153,7 +1163,7 @@ the application's business. With `oxbloom-boot` use `RequestLogAutoConfiguration
   `proxy-authorization`, `cookie`, `set-cookie`, `x-api-key`, `x-auth-token`, `x-csrf-token` and `x-xsrf-token`, in any case and with `-` or `_`
   (not `.`), and any value flagged sensitive. A name that only contains a credential word, such as `x-my-token`,
   is not redacted; this includes a custom `security.csrf.header-name`, which must not be allowlisted.
-- It takes the slot `order::REQUEST_LOG` (-400), the outermost, so it wraps error handling, the body limit and the
+- It takes the slot `order::REQUEST_LOG` (-400), the outermost slot of the web crate (only `order::METRICS`, -500, of `oxbloom-observability` is further out), so it wraps error handling, the body limit and the
   security chain. The request log records 401, 403, 404, 405, 413 and 500 answers.
 
 ```rust
@@ -5862,7 +5872,8 @@ Operational endpoints for a web application: the liveness and readiness state, h
 platform information and runtime log levels. In an application, `ActuatorAutoConfiguration` (feature
 `actuator` of `oxbloom-boot`) wires everything; use the crate directly to build the controller yourself. The
 guide chapter is [Actuator](guide/17-actuator.md#actuator). The crate has the features `web` (the
-`ActuatorController`), `logging` (the `/loggers` endpoint, implies `web`) and `ssl` (the
+`ActuatorController`), `logging` (the `/loggers` endpoint, implies `web`), `metrics` (the `/metrics`,
+`/metrics/{name}` and `/prometheus` endpoints, implies `web`; see [section 4.17](#417-oxbloom-observability)) and `ssl` (the
 `SslHealthIndicator`); the other types are always available. Rules to remember:
 
 - The endpoints are under the base path, `/actuator` by default. `/health*` answers 200 only for `UP` and
@@ -5870,7 +5881,7 @@ guide chapter is [Actuator](guide/17-actuator.md#actuator). The crate has the fe
 - `/health` shows the components only with `management.health.show-details = "always"`.
 - Without the `security` feature of `oxbloom-boot` every actuator endpoint is open to anyone, the write
   endpoint `POST <base-path>/loggers/{target}` included; boot logs a `warn` event at `oxbloom::boot` when it
-  registers the loggers routes in that case. With security, `management.endpoints.health.public = true`
+  registers the loggers routes in that case, and one more when it registers the metrics endpoints. With security, `management.endpoints.health.public = true`
   together with `show-details = "always"` gives the indicator details to anonymous callers, because this
   slice has no `when-authorized` value.
 - Liveness never runs an indicator. Readiness runs only the indicators named in
@@ -5888,6 +5899,8 @@ guide chapter is [Actuator](guide/17-actuator.md#actuator). The crate has the fe
 | `management.endpoint.health.enabled` | `true` | `false` removes the three health routes. |
 | `management.endpoint.info.enabled` | `true` | `false` removes `/info`. |
 | `management.endpoint.loggers.enabled` | `true` | `false` removes `/loggers`. |
+| `management.endpoint.metrics.enabled` | `true` | `false` removes `/metrics` and `/metrics/{name}` (feature `metrics`). |
+| `management.endpoint.prometheus.enabled` | `true` | `false` removes `/prometheus` (feature `metrics`). |
 | `management.health.show-details` | `never` | `never` or `always`. |
 | `management.health.timeout` | `5s` | The time limit of each health indicator. |
 | `management.health.readiness.include` | empty | The indicators that also decide readiness; each must be registered. |
@@ -6046,6 +6059,18 @@ an `Arc<HealthRunner>` and an `Arc<Info>`. It implements `oxbloom_web::Controlle
 over 1 KiB, an unknown level, an empty or dotted target or `null`; 415 when the `Content-Type` is not
 `application/json` or a `+json` type). `GET {base}/loggers/{target}` answers 400 for an empty or dotted target
 too.
+
+With the feature `metrics`, `with_metrics(Arc<MeterRegistry>)` adds `GET {base}/metrics`, `GET {base}/metrics/{name}` and
+`GET {base}/prometheus` (when `management.endpoint.metrics.enabled` and `management.endpoint.prometheus.enabled` are
+true). The first answers `{"names":[...]}`, sorted, and includes `oxbloom.metrics.dropped`. The second answers the
+Spring-shaped JSON (`name`, `description`, `baseUnit`, `measurements`, `availableTags`); `tag=key:value` narrows it,
+repeatable up to 10 times, and a value of `NaN` or infinity is `null`. A name that breaks the name rule or is unknown,
+and a tag filter that matches no series, is a 404; a malformed or an eleventh `tag` is a 400. The `detail` of these
+problem answers is fixed text, but the `instance` field of every problem answer of `oxbloom-web` (the `/loggers`
+answers too) echoes the request path. The third answers the text format 0.0.4 with the content type
+`text/plain; version=0.0.4; charset=utf-8`. `ActuatorSettings` accepts a `[management.metrics]` table only with the
+feature `metrics` (it belongs to `MetricsSettings`); without the feature it is an unknown key. Boot logs a `warn` event
+at `oxbloom::boot` when it registers the metrics endpoints without the feature `security`.
 
 ```rust
 use oxbloom_web::{App, Controller, HttpMethod, Request};
@@ -7111,6 +7136,153 @@ assert!(chain.starts_with(b"-----BEGIN CERTIFICATE-----"));
 assert!(key.starts_with(b"-----BEGIN PRIVATE KEY-----"));
 ```
 
+### 4.17 `oxbloom-observability`
+
+Metrics for Oxbloom applications: the `MeterRegistry` with counters, gauges and timers, the `MetricsSettings` of the
+`management.metrics.*` keys, the Prometheus text renderer and, with the feature `web`, the `MetricsFilter` that
+times every HTTP request per route. In an application, `MetricsAutoConfiguration` (feature `metrics` of
+`oxbloom-boot`) registers the settings, the registry, the gauge `process.uptime` and the filter, and the actuator
+serves the numbers (see [section 4.12](#412-oxbloom-actuator)). The guide chapter is [Metrics](guide/30-metrics.md#metrics)
+and the decisions are in [ADR 0098](adr/0098-metrics.md). The default build of the crate depends on
+`oxbloom-config` and `tracing` only; the feature `web` adds `oxbloom-web` and `MetricsFilter`. Rules to remember:
+
+- A meter name matches `[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)*` and has at most 100 characters. A tag key matches
+  `[a-z][a-z0-9_]*`, a meter has at most 10 tags, and a tag value over 128 bytes is cut at a character boundary.
+  Any other input is a `MeterError` whose message is fixed and never repeats the offending text.
+- A name registered again with another kind or another set of tag keys is `MeterError::Conflict`. So are two names
+  that would export the same Prometheus name: a counter `a` exports `a_total`, a timer `a` exports `a_seconds`,
+  `a_seconds_bucket`, `a_seconds_sum`, `a_seconds_count` and `a_seconds_max`, and a gauge `a.total` exports
+  `a_total`. The tag key `le` is reserved on timers (`MeterError::InvalidTag`).
+- `max-meters` (10000) and `max-series` (1000) bound the registry. A request over a limit returns a detached
+  meter that works but is not exported, adds one to the counter `oxbloom.metrics.dropped` (tag `reason`) and logs one
+  `warn` event per meter name at `oxbloom::observability`, with the name and the limit and never a tag value.
+- A timer is a histogram in seconds with the buckets of `management.metrics.timer.buckets`; a value equal to a bound
+  goes into that bound's bucket. A meter without a description uses its dotted name as `# HELP` text.
+- The registry has no global state and takes a lock only to create a meter. Never put user identifiers or other
+  unbounded values in a tag: each distinct value is a new series.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `management.metrics.enabled` | `true` | Only `true` (or a missing key) switches the auto-configuration on. |
+| `management.metrics.max-meters` | `10000` | The most distinct meter names; at least 1. |
+| `management.metrics.max-series` | `1000` | The most tag combinations per meter name; at least 1. |
+| `management.metrics.timer.buckets` | `0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10` | Bucket bounds in seconds: 1 to 30 entries, strictly ascending, each above 0 and at most 3600. |
+| `management.metrics.http-server.enabled` | `true` | `false` drops the request timer filter and keeps the registry. |
+
+An unknown key is a `ConfigError` that names the section and the field, as in the other sections; a bad value names
+the full key. `MetricsSettings::PROPERTIES` lists the five keys.
+
+Imports for the examples below:
+
+```rust
+use std::sync::Arc;
+use std::time::Duration;
+use oxbloom_config::Config;
+use oxbloom_observability::{Limits, MeterError, MeterRegistry, MetricsFilter, MetricsSettings, Tags};
+use oxbloom_web::{App, HttpMethod, Request, Route};
+```
+
+#### `MeterRegistry`, `Counter`, `Gauge` and `Timer`
+
+`MeterRegistry::new(settings)`, `MeterRegistry::with_limits(Limits)` and `MeterRegistry::default()` create a registry.
+`counter(name, tags)`, `gauge(name, tags)` and `timer(name, tags)` return the meter with that name and those tags,
+creating it on first use; asking again returns the same meter, with shared counts. `gauge_fn(name, tags, f)` registers
+a gauge that reads `f` (`Fn() -> f64 + Send + Sync + 'static`) when the registry is rendered, outside every lock.
+`Counter` has `increment`, `add` and `count`; `Gauge` has `set` and `value`; `Timer` has `record(Duration)`,
+`start()` (a `TimerGuard` that records on drop, so a cancelled task is measured), `count`, `total`, `max` and
+`buckets`. `describe_meter(name, description, base_unit)` sets the text of the views; the first one wins. `dropped()`,
+`meter_count()` and `series_count(name)` report the sizes.
+
+```rust
+let registry = MeterRegistry::default();
+let orders = registry.counter("shop.orders", Tags::of([("status", "paid")]))?;
+orders.increment();
+let timer = registry.timer("shop.checkout", Tags::none())?;
+timer.record(Duration::from_millis(42));
+assert_eq!(orders.count(), 1);
+assert_eq!(timer.count(), 1);
+// The same name and tags give the same meter.
+assert_eq!(registry.counter("shop.orders", Tags::of([("status", "paid")]))?.count(), 1);
+// A name that exports the same text as another is refused.
+assert!(matches!(registry.gauge("shop.orders.total", Tags::none()), Err(MeterError::Conflict)));
+```
+
+#### `render_prometheus`, `names` and `describe`
+
+`render_prometheus()` returns the text format 0.0.4 for the exported meters, to be served with the content type
+`text/plain; version=0.0.4; charset=utf-8`. Families and series are sorted, label values escape the backslash, the
+double quote and the line feed, and a counter ends in `_total`. `names()` returns the sorted exported names,
+`oxbloom.metrics.dropped` included. `describe(name, filter)` returns a `MeterView` (name, description, `base_unit`,
+`measurements` and `available_tags`) over the series that match the `(key, value)` pairs of the filter, or `None`.
+Both read only the one name they need and never call the function of an unrelated `gauge_fn`; a `NaN` or infinite
+value stays in the view and is shown as `null` by the endpoint.
+
+```rust
+let registry = MeterRegistry::default();
+registry.describe_meter("shop.orders", "Orders placed.", None)?;
+registry.counter("shop.orders", Tags::of([("status", "paid")]))?.add(2);
+let text = registry.render_prometheus();
+assert!(text.contains("# HELP shop_orders_total Orders placed.\n"));
+assert!(text.contains("shop_orders_total{status=\"paid\"} 2\n"));
+let view = registry.describe("shop.orders", &[("status".to_owned(), "paid".to_owned())]).expect("exists");
+assert_eq!(view.measurements[0].value, 2.0);
+```
+
+#### `MetricsSettings`
+
+`MetricsSettings::from_config(&Config)` reads the keys above (`enabled`, `max_meters`, `max_series`, `buckets` and
+`http_server_enabled` are public fields), and `limits()` gives the `Limits` for the registry.
+
+```rust
+let config = Config::from_str("[management.metrics]\nmax-series = 50")?;
+let settings = MetricsSettings::from_config(&config)?;
+assert_eq!(settings.max_series, 50);
+assert_eq!(settings.max_meters, 10000);
+assert!(settings.http_server_enabled);
+let registry = MeterRegistry::new(settings);
+```
+
+#### `MetricsFilter` (feature `web`)
+
+`MetricsFilter::new(Arc<MeterRegistry>)` is an `oxbloom_web::Filter` with `order()` `order::METRICS` (-500), the
+outermost slot. It puts a fresh `MatchSlot` into the request extensions, and after the answer it records the timer
+`http.server.requests` with the tags `method` (one of the nine standard methods, or `OTHER`), `status` (the exact
+code), `outcome` (`INFORMATIONAL`, `SUCCESS`, `REDIRECTION`, `CLIENT_ERROR`, `SERVER_ERROR`) and `uri` (the matched
+route pattern, or `UNMATCHED`). A request answered before the router (a 401 or 403 from the security chain, a CORS
+preflight) is `UNMATCHED` even on a routed path; a request the router matched keeps its pattern, also for a 404
+from the handler, a 405 and a 500 from a panic. A future that is dropped before a response exists is recorded with
+`status` `0` and `outcome` `UNKNOWN`. The raw path, the query string, header values and the client address are never
+a tag value. The gauge `http.server.requests.active` counts the requests in progress, and a dropped future
+decrements it. A second filter on one registry times requests twice and does not export its own active gauge.
+
+```rust
+# async fn demo() -> Result<(), Box<dyn std::error::Error>> {
+let registry = Arc::new(MeterRegistry::default());
+let app = App::new()
+    .route(Route::new(HttpMethod::Get, "/users/{id}", |_| async { "user" }))?
+    .filter(MetricsFilter::new(Arc::clone(&registry)));
+app.handle(Request::new(HttpMethod::Get, "/users/42")).await;
+app.handle(Request::new(HttpMethod::Get, "/nope")).await;
+assert!(registry.render_prometheus().contains(
+    r#"http_server_requests_seconds_count{method="GET",outcome="SUCCESS",status="200",uri="/users/{id}"} 1"#
+));
+assert!(registry.render_prometheus().contains(r#"uri="UNMATCHED""#));
+# Ok(()) }
+```
+
+#### Boot wiring
+
+`MetricsAutoConfiguration` runs when `management.endpoints.enabled` and `management.metrics.enabled` are missing or
+`true`. It registers `MetricsSettings` (a bad key or value fails the build with a `DiError::Creation` whose source
+is the `ConfigError`), a `MeterRegistry` unless the application registered one, the gauge `process.uptime` and,
+unless `management.metrics.http-server.enabled` is `false`, a `MetricsFilter` as `dyn Filter`. It runs before
+`ActuatorAutoConfiguration` and `WebServerAutoConfiguration`, which collect the registry and the filter. The gauge
+counts the seconds from the creation of its bean while the container is built, not from the start of the process,
+and its Prometheus name is `process_uptime`. Inject the registry as `Arc<MeterRegistry>` to register your own
+meters. The three endpoints need authentication with the feature `security`, and
+`management.endpoints.health.public = true` does not open them; without `security` boot logs a `warn` event at
+`oxbloom::boot`.
+
 ## 5. Recipe: a complete small service
 
 A configured greeting, a controller with an injected bean, and a web server started through
@@ -7203,8 +7375,7 @@ Compile-fail tests use `trybuild` (`tests/ui/*.rs` with `.stderr` snapshots). Re
 
 ## Not implemented
 
-RP-initiated logout and OAuth2 provider presets, the OAuth2 device code grant, token exchange, token revocation and a persistent token store, login rate limiting, Redis and SQL session stores, database user stores, jobs and queue, metrics and
-other observability beyond the actuator, React integration, `oxbloom-ai`, `oxbloom add`, MVC web style. In
+RP-initiated logout and OAuth2 provider presets, the OAuth2 device code grant, token exchange, token revocation and a persistent token store, login rate limiting, Redis and SQL session stores, database user stores, jobs and queue, tracing and OpenTelemetry export (M2b), React integration, `oxbloom-ai`, `oxbloom add`, MVC web style. In
 boot: analysis of failures after startup, a report format other than text. In DI: transient and request scopes,
 injection of single configuration properties, qualifiers by name, async lifecycle hooks and
 automatic shutdown on drop. For conditions and auto-configuration: condition options on
@@ -7214,8 +7385,9 @@ and naming condition-skipped registrations in the missing-bean failure report. F
 TLS and `client-auth`, an HTTP to HTTPS redirect, ALPN `h2` (HTTP/2), hot reload of the JWKS client (it is built
 once at startup), OCSP stapling, revocation checks, JKS keystores, encrypted PEM private keys, a file-system
 watcher (reload polls), and a limit on concurrent TLS handshakes.
-For the actuator: a separate management port, roles per endpoint, `/metrics`, `/env`, `/beans` and
+For the actuator: a separate management port, roles per endpoint, `/env`, `/beans` and
 `/threaddump` endpoints, a `diskSpace` indicator, and resetting a log level through `configuredLevel: null`.
+For metrics: binders for tasks, retry, data pools and sessions, percentile and SLO settings, meter filters, other exporters (StatsD, OTLP), and a cache of `Timer` handles on the request path.
 For the HTTP client: HTTP/2, a proxy setter (proxies come from the environment), per-host clients, a request-level retry override, streaming bodies, response interceptors and metrics. For task scheduling: retry, backoff and jitter (C9b), an actuator `/scheduledtasks` endpoint, persistence and
 catch-up of missed runs, distributed locking, adding or removing tasks at run time, per-task concurrency limits,
 a backward clock clamp for cron tasks, and one duration grammar for configuration and attributes.

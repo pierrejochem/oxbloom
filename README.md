@@ -35,7 +35,7 @@ mdbook build
 
 ## Repository
 
-- `crates/`: `oxbloom-core`, `-macros`, `-web`, `-di`, `-config`, `-security`, `-boot`, `-logging`, `-ssl`, `-actuator`, `-tasks`, `-test` and `-cli`.
+- `crates/`: `oxbloom-core`, `-macros`, `-web`, `-di`, `-config`, `-security`, `-boot`, `-logging`, `-ssl`, `-actuator`, `-tasks`, `-observability`, `-test` and `-cli`.
 - `examples/`: `hello` and `todos`; run them with `make run-hello` and `make run-todos`.
 - `IDEA.md`: the overall project plan. `branding/`: brand assets and naming rules. `AGENT.md`: rules for contributors and coding agents.
 

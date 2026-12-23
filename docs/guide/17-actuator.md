@@ -1,6 +1,6 @@
 # Actuator
 
-The actuator gives a web application operational endpoints on its own web server: a health report with liveness and readiness probes, build and platform information, and the log levels at run time. The crate `oxbloom-actuator` holds the types and the handlers, and the feature `actuator` of `oxbloom-boot` wires them. In an application you add the feature, write keys, and register the indicators and contributors you need.
+The actuator gives a web application operational endpoints on its own web server: a health report with liveness and readiness probes, build and platform information, the log levels at run time and, with the feature `metrics`, the application's [metrics](30-metrics.md#metrics). The crate `oxbloom-actuator` holds the types and the handlers, and the feature `actuator` of `oxbloom-boot` wires them. In an application you add the feature, write keys, and register the indicators and contributors you need.
 
 ```toml
 # Cargo.toml
@@ -24,8 +24,11 @@ All paths are relative to the base path, which is `/actuator` by default.
 | `GET /loggers` | The configured log levels. |
 | `GET /loggers/{target}` | The configured and the effective level of one target. |
 | `POST /loggers/{target}` | Sets the level of one target. |
+| `GET /metrics` | The names of the meters. Needs the feature `metrics`. |
+| `GET /metrics/{name}` | One meter as JSON, narrowed by `tag=key:value`. Needs the feature `metrics`. |
+| `GET /prometheus` | All meters in the Prometheus text format. Needs the feature `metrics`. |
 
-The loggers endpoint needs the feature `logging` of `oxbloom-boot` and a `LoggingSystem` bean. An endpoint that is switched off, or that the application cannot serve, answers 404.
+The loggers endpoint needs the feature `logging` of `oxbloom-boot` and a `LoggingSystem` bean. The three metrics endpoints need the feature `metrics` of `oxbloom-boot`; see [Metrics](30-metrics.md#endpoints) for their output. An endpoint that is switched off, or that the application cannot serve, answers 404.
 
 A health answer without details is just the status, and the status is one of `UP`, `DOWN`, `OUT_OF_SERVICE` and `UNKNOWN`:
 
@@ -67,6 +70,12 @@ enabled = true
 [management.endpoint.loggers]
 enabled = true
 
+[management.endpoint.metrics]      # feature `metrics`
+enabled = true
+
+[management.endpoint.prometheus]   # feature `metrics`
+enabled = true
+
 [management.health]
 show-details = "never"
 timeout      = "5s"
@@ -83,11 +92,13 @@ include = ["db"]
 | `management.endpoint.health.enabled` | `true` | `false` removes `/health`, `/health/liveness` and `/health/readiness`. |
 | `management.endpoint.info.enabled` | `true` | `false` removes `/info`. |
 | `management.endpoint.loggers.enabled` | `true` | `false` removes the three `/loggers` routes. |
+| `management.endpoint.metrics.enabled` | `true` | `false` removes `/metrics` and `/metrics/{name}`. Only with the feature `metrics`. |
+| `management.endpoint.prometheus.enabled` | `true` | `false` removes `/prometheus`. Only with the feature `metrics`. |
 | `management.health.show-details` | `never` | `never` or `always`; any other value is an error. |
 | `management.health.timeout` | `5s` | The time limit of each health indicator. |
 | `management.health.readiness.include` | empty | The names of the indicators that also decide readiness. |
 
-An unknown key directly under `management`, `management.endpoints`, `management.endpoint` or `management.health` is an error that names the key and lists the valid keys, as under `ssl`. The keys are also listed by `ActuatorAutoConfiguration::properties()`.
+The keys under `management.metrics` belong to the metrics settings and are described in [Metrics](30-metrics.md#configuration); `ActuatorSettings` accepts that table only with the feature `metrics`. An unknown key directly under `management`, `management.endpoints`, `management.endpoint` or `management.health` is an error that names the key and lists the valid keys, as under `ssl`. The keys are also listed by `ActuatorAutoConfiguration::properties()`.
 
 Two behaviours of `management.endpoints.enabled` are worth knowing. The key is compared with the text `true`: any other value, for example `yes` or `false`, silently skips the whole group, with no error and no endpoint, no availability listener and no indicator. The skip shows up in the conditions report, so check it when the endpoints are missing. A key that is absent is the same as `true`.
 
@@ -242,6 +253,8 @@ The actuator routes go through the normal filter chain. With `oxbloom-boot/secur
 
 Without the `security` feature every actuator endpoint is open to anyone who can reach the port, and that includes the write endpoint `POST <base-path>/loggers/{target}`, which changes log levels, and `/info`, which shows the build and platform facts. Boot logs a `warn` event at the target `oxbloom::boot` at startup when it registers the loggers routes without security. Turn on the `security` feature, switch the loggers endpoint off with `management.endpoint.loggers.enabled = false`, or keep the port away from untrusted networks.
 
+With the feature `metrics` and without `security`, the endpoints `/metrics`, `/metrics/{name}` and `/prometheus` are open as well, and boot logs one more `warn` event at `oxbloom::boot` when it registers them. With security, `management.endpoints.health.public = true` does not open them. Switch them off with `management.endpoint.metrics.enabled = false` and `management.endpoint.prometheus.enabled = false`. See [Metrics](30-metrics.md#security).
+
 `management.endpoints.health.public = true` together with `management.health.show-details = "always"` gives the details of every health indicator to anonymous callers. This slice has no `when-authorized` value, so details are either shown to everyone who may call `/health` or to no one.
 
 `management.endpoints.health.public = true` opens only `GET <base-path>/health/**` (`/health`, `/health/liveness` and `/health/readiness`) and keeps `/info` and `/loggers` protected. It does that with a `SecurityCustomizer` that the actuator registers, and that customizer adds its own `authorize` section: permit the health path, authenticate every other request. A chain accepts only one `authorize` section, so an application with a customizer of its own that also calls `authorize` fails the startup with `DuplicateAuthorizeSection`. In that case leave `health.public` off and open the health path in your own customizer, as `examples/todos` does:
@@ -275,6 +288,6 @@ There are no roles per endpoint yet: any authenticated caller can read `/info` a
 - The levels set through `/loggers` cannot be reset by the endpoint, and `configuredLevel: null` is rejected.
 - A health indicator that blocks the thread cannot be interrupted by the timeout.
 - `management.endpoints.enabled` accepts only `true` as on; every other value turns the group off silently.
-- There are no `/metrics`, `/env`, `/beans` or `/threaddump` endpoints and no `diskSpace` indicator.
+- There are no `/env`, `/beans` or `/threaddump` endpoints and no `diskSpace` indicator. The `/metrics` and `/prometheus` endpoints exist with the feature `metrics`; see [Metrics](30-metrics.md#not-implemented) for what is missing there.
 - The git facts in `/info` can be older than the checkout after an incremental build.
 - The 503 of the readiness probe during shutdown shows only on connections that are already open, because the server stops listening right after the state flips.

@@ -21,6 +21,7 @@ Module slices:
 | Slice | Content |
 |---|---|
 | M1 (done) | The outbound HTTP client, delivered as security Slice 9 part A (see above) |
+| M2a (done on 2026-12-23) | Metrics in the new crate `oxbloom-observability`: a `MeterRegistry` with counters, gauges and timers, limits on meters and series, a per-route request timer (`MetricsFilter`, `MatchSlot` in `oxbloom-web`), the endpoints `/metrics`, `/metrics/{name}` and `/prometheus`, the feature `metrics` of `oxbloom-boot` and the `management.metrics.*` keys; see [Metrics](30-metrics.md#metrics). Tracing and OpenTelemetry export (M2b) are open |
 | M3a (done) | The data core `oxbloom-data` on `sqlx`: pools for PostgreSQL, MySQL and SQLite from the `data.*` keys, `DataSources`, `transaction` with savepoints and per-driver options, `transaction_with_retry`, a health indicator, TLS from SSL bundles, `TestDatabase` and `make test-db`; see [Data](29-data.md#data) |
 | M3b (done on 2026-11-25) | Schema migrations in `oxbloom-data` on `sqlx::migrate`: a directory or embedded files, run at `DataService` start, `migrate::run` and `revert`, the `data.migrations.*` keys, the `migrations` health detail, `MigrationFiles` and `TestDatabase::with_migrations`; see [Data](29-data.md#migrations) and ADR 0097 |
 
