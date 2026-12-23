@@ -64,7 +64,7 @@ pub use settings::MetricsSettings;
 pub use trace::TracePropagation;
 #[cfg(feature = "tracing")]
 pub use trace::{
-    FinishedSpan, SpanId, SpanSink, TraceContext, TraceId, TraceParseError, TracingFilter,
-    TracingSettings,
+    FinishedSpan, OtlpSettings, SpanId, SpanSink, TraceContext, TraceId, TraceParseError,
+    TracingFilter, TracingSettings,
 };
 pub use view::{Measurement, MeterView};

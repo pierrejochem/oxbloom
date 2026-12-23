@@ -6,6 +6,7 @@ mod filter;
 mod id;
 #[cfg(feature = "otlp")]
 mod otlp;
+mod otlp_settings;
 #[cfg(feature = "http-client")]
 mod propagation;
 mod settings;
@@ -14,6 +15,7 @@ mod sink;
 pub use context::{TraceContext, TraceParseError};
 pub use filter::TracingFilter;
 pub use id::{SpanId, TraceId};
+pub use otlp_settings::OtlpSettings;
 #[cfg(feature = "http-client")]
 pub use propagation::TracePropagation;
 pub use settings::TracingSettings;

@@ -72,3 +72,7 @@ required-features = ["http-client"]
 [[test]]
 name = "trace_propagation_logs"
 required-features = ["http-client"]
+
+[[test]]
+name = "otlp_settings"
+required-features = ["otlp"]

@@ -13,10 +13,7 @@ fn error_of(toml: &str) -> String {
 
 #[test]
 fn defaults_are_enabled_and_trusting() {
-    let expected = TracingSettings {
-        enabled: true,
-        trust_incoming: true,
-    };
+    let expected = TracingSettings::default();
     assert_eq!(TracingSettings::default(), expected);
     assert_eq!(read("").unwrap(), expected);
     assert_eq!(read("[management.tracing]").unwrap(), expected);
@@ -25,13 +22,10 @@ fn defaults_are_enabled_and_trusting() {
 #[test]
 fn both_keys_are_read() {
     let settings = read("[management.tracing]\nenabled = false\ntrust-incoming = false").unwrap();
-    assert_eq!(
-        settings,
-        TracingSettings {
-            enabled: false,
-            trust_incoming: false,
-        }
-    );
+    let mut expected = TracingSettings::default();
+    expected.enabled = false;
+    expected.trust_incoming = false;
+    assert_eq!(settings, expected);
     let settings = read("[management.tracing]\ntrust-incoming = false").unwrap();
     assert!(settings.enabled && !settings.trust_incoming);
 }
@@ -87,4 +81,13 @@ fn properties_list_both_keys_with_a_default_and_a_description() {
     for (_, _, _, description) in TracingSettings::PROPERTIES {
         assert!(description.ends_with('.'), "{description}");
     }
+}
+
+#[cfg(not(feature = "otlp"))]
+#[test]
+fn otlp_section_without_the_feature_names_the_feature() {
+    let text = error_of("[management.tracing.otlp]\nenabled = false");
+    assert!(text.contains("management.tracing.otlp"), "{text}");
+    assert!(text.contains("otlp"), "{text}");
+    assert!(text.contains("cargo feature"), "{text}");
 }

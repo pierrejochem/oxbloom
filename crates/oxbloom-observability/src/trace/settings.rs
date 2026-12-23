@@ -2,6 +2,9 @@
 
 use oxbloom_config::{Config, ConfigError};
 use serde::Deserialize;
+use serde::de::IgnoredAny;
+
+use crate::OtlpSettings;
 
 /// The `management.tracing.*` settings of the tracing filter.
 ///
@@ -24,6 +27,7 @@ use serde::Deserialize;
 /// # Ok::<(), oxbloom_config::ConfigError>(())
 /// ```
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct TracingSettings {
     /// `management.tracing.enabled`. Default `true`. This type only records the key and
     /// nothing reads this field. Boot's tracing auto-configuration decides with the string
@@ -33,6 +37,8 @@ pub struct TracingSettings {
     /// `management.tracing.trust-incoming`. Default `true`. When `false`, the incoming
     /// `traceparent` and `tracestate` headers are ignored and every request starts a new trace.
     pub trust_incoming: bool,
+    /// The `management.tracing.otlp.*` keys of the span export. Off by default.
+    pub otlp: OtlpSettings,
 }
 
 impl Default for TracingSettings {
@@ -50,6 +56,7 @@ impl Default for TracingSettings {
         Self {
             enabled: true,
             trust_incoming: true,
+            otlp: OtlpSettings::default(),
         }
     }
 }
@@ -59,6 +66,8 @@ impl Default for TracingSettings {
 struct RawTracing {
     enabled: Option<bool>,
     trust_incoming: Option<bool>,
+    // Read by `OtlpSettings`; accepted here so that the section is not an unknown key.
+    otlp: Option<IgnoredAny>,
 }
 
 impl TracingSettings {
@@ -117,6 +126,7 @@ impl TracingSettings {
         Ok(Self {
             enabled: raw.enabled.unwrap_or(true),
             trust_incoming: raw.trust_incoming.unwrap_or(true),
+            otlp: OtlpSettings::from_config(config)?,
         })
     }
 }
