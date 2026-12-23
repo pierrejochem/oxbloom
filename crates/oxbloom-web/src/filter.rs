@@ -448,7 +448,8 @@ mod tests {
     #[test]
     fn constants_are_in_the_documented_order() {
         use crate::order::*;
-        const { assert!(METRICS < REQUEST_LOG) };
+        const { assert!(METRICS < TRACING) };
+        const { assert!(TRACING < REQUEST_LOG) };
         const { assert!(REQUEST_LOG < ERROR_HANDLING) };
         const { assert!(ERROR_HANDLING < BODY_LIMIT) };
         const { assert!(BODY_LIMIT < SECURITY) };
@@ -456,13 +457,14 @@ mod tests {
         assert_eq!(
             [
                 METRICS,
+                TRACING,
                 REQUEST_LOG,
                 ERROR_HANDLING,
                 BODY_LIMIT,
                 SECURITY,
                 DEFAULT
             ],
-            [-500, -400, -300, -200, -100, 0]
+            [-500, -450, -400, -300, -200, -100, 0]
         );
     }
 

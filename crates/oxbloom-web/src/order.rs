@@ -22,6 +22,19 @@
 /// ```
 pub const METRICS: i32 = -500;
 
+/// Slot of the tracing filter: inside the metrics filter, outside the request log, so the
+/// request log line is written inside the span of the request.
+///
+/// # Examples
+///
+/// ```
+/// use oxbloom_web::order;
+///
+/// assert_eq!(order::TRACING, -450);
+/// assert!(order::METRICS < order::TRACING && order::TRACING < order::REQUEST_LOG);
+/// ```
+pub const TRACING: i32 = -450;
+
 /// Slot of the request log filter, outermost so it sees every answer.
 ///
 /// # Examples

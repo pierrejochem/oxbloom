@@ -20,7 +20,10 @@ use crate::settings::{JsonField, JsonOptions};
 /// Writes each event as one JSON object on one line.
 ///
 /// The keys are the configured names of the enabled fields. Event fields other than `message`
-/// are added as extra keys with their JSON types; the built-in keys win a name clash. Pair it
+/// are added as extra keys with their JSON types; the built-in keys win a name clash. Inside a
+/// span that carries the fields `trace_id` and `span_id` (the nearest one in the span scope of
+/// the event), the line also holds the top-level keys `trace_id` and `span_id`; the span values
+/// replace event fields of the same name, whatever `logging.json.fields.*` says. Pair it
 /// with [`JsonFields`] so span fields keep their types too. The timestamp is read from the
 /// clock, which is the system time unless a test supplies another clock.
 #[derive(Clone)]
@@ -95,9 +98,47 @@ where
             None => format!("{:?}", thread.id()),
         };
         put(JsonField::Thread, Value::String(thread));
+        if let Some((trace_id, span_id)) = trace_ids::<S, N>(ctx) {
+            map.insert(TRACE_ID.into(), Value::String(trace_id));
+            map.insert(SPAN_ID.into(), Value::String(span_id));
+        }
         let line = serde_json::to_string(&Value::Object(map)).map_err(|_| fmt::Error)?;
         writeln!(writer, "{line}")
     }
+}
+
+/// Fixed key and span field name of the trace id.
+const TRACE_ID: &str = "trace_id";
+/// Fixed key and span field name of the span id.
+const SPAN_ID: &str = "span_id";
+
+/// The trace id and span id of the nearest span in the scope of the event whose metadata
+/// declares both fields and whose recorded fields hold both as strings. A span that declares
+/// the fields but did not record both is skipped, so a later outer span can still supply them.
+fn trace_ids<S, N>(ctx: &FmtContext<'_, S, N>) -> Option<(String, String)>
+where
+    S: Subscriber + for<'a> LookupSpan<'a>,
+    N: for<'a> FormatFields<'a> + 'static,
+{
+    for span in ctx.event_scope()? {
+        let fields = span.metadata().fields();
+        if fields.field(TRACE_ID).is_none() || fields.field(SPAN_ID).is_none() {
+            continue;
+        }
+        let extensions = span.extensions();
+        let Some(formatted) = extensions.get::<FormattedFields<N>>() else {
+            continue;
+        };
+        let Ok(mut object) = serde_json::from_str::<Map<String, Value>>(&formatted.fields) else {
+            continue;
+        };
+        if let (Some(Value::String(trace_id)), Some(Value::String(span_id))) =
+            (object.remove(TRACE_ID), object.remove(SPAN_ID))
+        {
+            return Some((trace_id, span_id));
+        }
+    }
+    None
 }
 
 /// Records span fields as a JSON object, so [`JsonFormat`] can keep their types.
