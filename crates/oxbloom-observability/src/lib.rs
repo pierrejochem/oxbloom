@@ -1,0 +1,35 @@
+//! Metrics for Oxbloom applications: counters, gauges and timers in a [`MeterRegistry`].
+//!
+//! Meters are created and found by a name and [`Tags`]. A name matches
+//! `[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)*` and has at most 100 characters; a tag key matches
+//! `[a-z][a-z0-9_]*`; a meter has at most 10 tags; a tag value longer than 128 bytes is cut at a
+//! character boundary. Anything else is a [`MeterError`] whose message never repeats the
+//! offending text. The [`Limits`] bound the number of meter names and of tag combinations per
+//! name; a request over a limit gets a working meter that is not exported.
+//!
+//! Do not put user identifiers or other unbounded values in a tag: each distinct value is a new
+//! series.
+//!
+//! ```
+//! use std::time::Duration;
+//! use oxbloom_observability::{MeterRegistry, Tags};
+//!
+//! let registry = MeterRegistry::default();
+//! let requests = registry.counter("shop.orders", Tags::of([("status", "paid")]))?;
+//! requests.increment();
+//! let timer = registry.timer("shop.checkout", Tags::none())?;
+//! timer.record(Duration::from_millis(42));
+//! assert_eq!(requests.count(), 1);
+//! assert_eq!(timer.count(), 1);
+//! # Ok::<(), oxbloom_observability::MeterError>(())
+//! ```
+
+mod error;
+mod meter;
+mod name;
+mod registry;
+
+pub use error::MeterError;
+pub use meter::{Counter, Gauge, Timer, TimerGuard};
+pub use name::Tags;
+pub use registry::{Limits, MeterRegistry};

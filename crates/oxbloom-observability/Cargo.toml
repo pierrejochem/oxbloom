@@ -1,0 +1,13 @@
+[package]
+name = "oxbloom-observability"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+oxbloom-config = { version = "0.1.0", path = "../oxbloom-config" }
+tracing = "0.1.44"
+
+[dev-dependencies]
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["std", "registry"] }
