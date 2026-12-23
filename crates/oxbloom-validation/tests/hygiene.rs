@@ -1,6 +1,8 @@
 //! No rule echoes the input: a failing value made of a unique marker never reaches the text
 //! of an error, whichever rule rejects it.
 
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
 use oxbloom_validation::{CustomError, Validate, ValidationErrors};
 
 /// The marker string, a number and the length of the long string that the failing inputs use.
@@ -28,7 +30,7 @@ fn assert_value_free<T: Validate>(what: &str, value: &T) {
         .expect_err(&format!("{what} must fail for this test to mean anything"));
     assert!(!errors.is_empty(), "{what}");
     for text in texts(&errors) {
-        for secret in [MARK, "987654321", "777"] {
+        for secret in [MARK, "MARK7", "mark7f3aq", "MARK7F3AQ", "987654321", "777"] {
             assert!(!text.contains(secret), "{what} echoes {secret}: {text}");
         }
     }
@@ -52,6 +54,62 @@ struct ByLength {
 struct ByRange {
     #[validate(range(max = 10))]
     count: u32,
+}
+
+#[derive(Validate)]
+struct ByRangeMin {
+    #[validate(range(min = 10))]
+    count: u32,
+}
+
+#[derive(Validate)]
+struct BySigned {
+    #[validate(range(min = -10, max = 10))]
+    delta: i64,
+}
+
+#[derive(Validate)]
+struct ByFloat {
+    #[validate(range(min = 0.0, max = 1.0))]
+    ratio: f64,
+}
+
+#[derive(Validate)]
+struct Optional {
+    #[validate(length(max = 5))]
+    name: Option<String>,
+    #[validate(email)]
+    mail: Option<String>,
+    #[validate(pattern = "[0-9]+")]
+    code: Option<String>,
+}
+
+#[derive(Validate)]
+struct Inner {
+    #[validate(length(max = 3))]
+    text: String,
+}
+
+impl Inner {
+    fn marked() -> Inner {
+        Inner {
+            text: MARK.to_owned(),
+        }
+    }
+}
+
+#[derive(Validate)]
+struct Maps {
+    #[validate(nested)]
+    ordered: BTreeMap<String, Inner>,
+    #[validate(nested)]
+    hashed: HashMap<String, Inner>,
+    #[validate(length(max = 0))]
+    keys: BTreeSet<String>,
+    #[validate(length(max = 3))]
+    set: BTreeSet<String>,
+    #[validate(length(max = 3))]
+    hash_set: HashSet<String>,
 }
 
 #[derive(Validate)]
@@ -125,6 +183,58 @@ fn no_rule_echoes_the_value() {
     );
     assert_value_free("length (777 characters)", &ByLength { name: long });
     assert_value_free("range", &ByRange { count: NUMBER });
+    assert_value_free("range below min", &ByRangeMin { count: 5 });
+    assert_value_free(
+        "range signed",
+        &BySigned {
+            delta: -987_654_321,
+        },
+    );
+    assert_value_free(
+        "range float",
+        &ByFloat {
+            ratio: 987_654_321.5,
+        },
+    );
+    assert_value_free("range NaN", &ByFloat { ratio: f64::NAN });
+    assert_value_free(
+        "Option length",
+        &Optional {
+            name: Some(marker.clone()),
+            mail: None,
+            code: None,
+        },
+    );
+    assert_value_free(
+        "Option email",
+        &Optional {
+            name: None,
+            mail: Some(format!("{MARK}@@")),
+            code: None,
+        },
+    );
+    assert_value_free(
+        "Option pattern",
+        &Optional {
+            name: None,
+            mail: None,
+            code: Some(format!("{MARK}{NUMBER}")),
+        },
+    );
+    assert_value_free(
+        "map keys, map values and sets",
+        &Maps {
+            ordered: (0..3)
+                .map(|n| (format!("{MARK}{n}"), Inner::marked()))
+                .collect(),
+            hashed: (0..3)
+                .map(|n| (format!("{MARK}{n}"), Inner::marked()))
+                .collect(),
+            keys: [format!("{MARK}a")].into_iter().collect(),
+            set: (0..4).map(|n| format!("{MARK}{n}")).collect(),
+            hash_set: (0..4).map(|n| format!("{MARK}{n}")).collect(),
+        },
+    );
     assert_value_free(
         "pattern",
         &ByPattern {
