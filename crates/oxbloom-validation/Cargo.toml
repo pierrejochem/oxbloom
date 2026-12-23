@@ -1,0 +1,18 @@
+[package]
+name = "oxbloom-validation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# The proc-macro crate that holds the derive of `Validate`.
+oxbloom-macros = { version = "0.1.0", path = "../oxbloom-macros" }
+# The `pattern` rule. The engines of `regex` run in linear time and never backtrack.
+regex = { version = "1.13.1", default-features = false, features = ["std", "perf", "unicode"] }
+# One `error` event when a pattern fails to build.
+tracing = "0.1.44"
+
+[dev-dependencies]
+# Shows that the oversized test pattern parses, so only the size limit refuses it.
+regex-syntax = "0.8.11"
