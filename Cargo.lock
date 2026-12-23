@@ -3466,6 +3466,7 @@ dependencies = [
  "oxbloom-security",
  "oxbloom-tasks",
  "oxbloom-test",
+ "oxbloom-validation",
  "oxbloom-web",
  "serde",
  "serde_json",
