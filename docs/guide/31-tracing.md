@@ -178,7 +178,7 @@ endpoint = "https://collector.example.test:4318"
 authorization = "Bearer change-me"
 ```
 
-The feature `otlp` of `oxbloom-observability` is `http-client`, `serde_json` and `http` (both are already dependencies of `oxbloom-http-client`) and the `sync` and `time` features of `tokio`. The feature `otlp` of `oxbloom-boot` is `tracing`, `http-client` and `oxbloom-observability/otlp`. A build without the feature is unchanged, and any `management.tracing.otlp` section in such a build, also one with `enabled = false`, fails the start with a `ConfigError::Invalid` on `management.tracing.otlp` that names the feature. A build with the feature and no `[management.tracing.otlp]` section behaves as without it.
+The feature `otlp` of `oxbloom-observability` is `http-client`, `serde_json` and `http` (both are already dependencies of `oxbloom-http-client`) and the `sync` and `time` features of `tokio`. The feature `otlp` of `oxbloom-boot` is `tracing`, `http-client` and `oxbloom-observability/otlp`. A build without the feature is unchanged, and any `management.tracing.otlp` section in such a build, also one with `enabled = false`, fails the start with a `ConfigError::Invalid` on `management.tracing.otlp` that names the feature. A build with the feature and no `[management.tracing.otlp]` section exports nothing and reads one more key: `application.name`, for the default `service-name`, is read whenever `otlp` is compiled in, so a value that is not a string fails `TracingSettings::from_config`.
 
 ### Keys
 
@@ -193,17 +193,19 @@ The feature `otlp` of `oxbloom-observability` is `http-client`, `serde_json` and
 | `management.tracing.otlp.flush-interval` | `5s` | The longest a span waits for its batch to fill, from `100ms` to `60s`. |
 | `management.tracing.otlp.service-name` | `application.name`, or `oxbloom` | The `service.name` of the spans, 1 to 128 bytes. The default is `application.name` cut at 128 bytes, and `oxbloom` when that is not set or empty. |
 
-`max-queue-size = 100` alone is valid: the default `batch-size` is then 100. Types, unknown keys and limits are checked also when `enabled` is `false`. Every error is a `ConfigError::Invalid` that names the key and never shows a value. A problem with the headers names `management.tracing.otlp.headers` and never a header name, because a mistyped table could put a credential in the name position. The keys are listed by `OtlpSettings::PROPERTIES` and, with the feature `otlp`, by `TracingAutoConfiguration::properties()`.
+`max-queue-size = 100` alone is valid: the default `batch-size` is then 100. Types, unknown keys and limits are checked also when `enabled` is `false`. Every error is a `ConfigError::Invalid` that names the key and never shows a value. A problem with the headers that Oxbloom's settings find names `management.tracing.otlp.headers` and never a header name, because a mistyped table could put a credential in the name position. The config layer has its own error for two header names that differ only in case, and that error can name the duplicate key path. The keys are listed by `OtlpSettings::PROPERTIES` and, with the feature `otlp`, by `TracingAutoConfiguration::properties()`.
 
 ### Setting a token from the environment
 
-A token belongs in the environment, not in a file in the repository. The keys work like TOML keys and stay redacted in every output:
+A token belongs in the environment, not in a file in the repository. The keys work like TOML keys and stay redacted in every output. The default prefix of the environment variables is `APP` (the builder's `env_prefix` changes it), `__` separates the segments of a key, and a single `_` stays inside a name:
 
 ```sh
-OXBLOOM_MANAGEMENT_TRACING_OTLP_ENABLED=true
-OXBLOOM_MANAGEMENT_TRACING_OTLP_ENDPOINT=https://collector.example.test:4318
-OXBLOOM_MANAGEMENT_TRACING_OTLP_HEADERS_AUTHORIZATION="Bearer change-me"
+APP_MANAGEMENT__TRACING__OTLP__ENABLED=true
+APP_MANAGEMENT__TRACING__OTLP__ENDPOINT=https://collector.example.test:4318
+APP_MANAGEMENT__TRACING__OTLP__HEADERS__AUTHORIZATION="Bearer change-me"
 ```
+
+Because a single `_` stays in the name, `APP_MANAGEMENT__TRACING__OTLP__HEADERS__X_API_KEY` gives the header `x_api_key`, not `x-api-key`. A variable with the wrong prefix or with single underscores between the segments is ignored without an error, and the export then stays off.
 
 ### What is exported
 
@@ -273,7 +275,7 @@ fn filter(exporter: Arc<OtlpExporter>) -> TracingFilter {
 
 - **Your own `SpanSink`** can be given to `TracingFilter::with_sink` instead. `finish` runs on the request path and must never block or panic.
 - **Redirects.** A redirect to another origin that the client follows keeps custom headers, so the token would go to a host you did not configure. The `ReqwestClient` follows no redirect by default, and then a 3xx answer is dropped and counted `export_failed`. Boot refuses to start with the export enabled while `http.client.follow-redirects` is above 0; the error names both keys. An application that registers its own `dyn HttpClient` bean is responsible for its redirect policy, and the check cannot see it.
-- **Your own `dyn HttpClient` bean** is used as it is. If it wraps `TracePropagation`, the export call still carries no `traceparent`, also when `finish` runs inside a request. If it retries, its attempts multiply with the exporter's, and the timeout of each attempt keeps its bound.
+- **Your own `dyn HttpClient` bean** is used as it is. If it wraps `TracePropagation`, the export call still carries no `traceparent`, also when `finish` runs inside a request. If it retries, its attempts multiply with the exporter's, and the timeout of each attempt keeps its bound. If it has an interceptor that adds credentials, such as an `Authorization` header for your own APIs, that header goes to the collector on every export.
 
 ### Memory
 
@@ -318,3 +320,5 @@ The queue holds at most `max-queue-size` spans, each of about 1 KiB at most: the
 - **A large batch may exceed the body limit of a collector.** A full batch of 4096 spans can be refused with a 413; the batch is then dropped once and not retried. Lower `batch-size` for such a collector.
 - **An application's own `TracingFilter` bean gets no sink,** and an exporter that boot built for it is idle.
 - **The flush at the stop can end early.** Boot's shared `shutdown_timeout` can end it before `timeout`, silently.
+- **Client spans are not exported.** `TracePropagation` sends a child `client_span_id` downstream, but only the server span is exported, so the exported server span of the next service has a `parentSpanId` that no exported span carries. A backend shows a missing parent between the services; the trace id still groups the spans.
+- **The endpoint is never logged by Oxbloom's own events.** If you turn on the debug targets of `reqwest` or `hyper`, those libraries can log the host and port of the collector.

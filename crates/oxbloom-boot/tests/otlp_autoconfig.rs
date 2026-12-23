@@ -367,12 +367,13 @@ fn property_metadata_lists_the_otlp_keys() {
     assert_eq!(listed, 10);
 }
 
-/// A client whose calls never answer.
-struct Hanging;
+/// A client whose calls never answer; it counts the calls.
+struct Hanging(Arc<std::sync::atomic::AtomicUsize>);
 
 #[async_trait::async_trait]
 impl HttpClient for Hanging {
     async fn execute(&self, _: OutRequest) -> Result<Response, HttpClientError> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         std::future::pending().await
     }
 }
@@ -394,6 +395,8 @@ impl RunListener for FinishSpans {
 async fn boot_stop_deadline_bounds_the_flush() {
     let toml = "[management.tracing.otlp]\nenabled = true\nendpoint = \"https://collector.test\"\n\
                 timeout = \"10s\"\n";
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let hanging = Hanging(calls.clone());
     let builder = OxbloomApplication::builder()
         .with_config(Config::from_str(toml).unwrap())
         .banner(Banner::off())
@@ -402,14 +405,21 @@ async fn boot_stop_deadline_bounds_the_flush() {
         .listener(FinishSpans(3))
         .auto_configuration::<TracingAutoConfiguration>()
         .configure(|b| {
-            b.instance(Hanging)
+            b.instance(hanging)
                 .provides(|c: Arc<Hanging>| -> Arc<dyn HttpClient> { c })
         });
     builder.shutdown_handle().trigger();
     let started = std::time::Instant::now();
     let run = tokio::time::timeout(Duration::from_secs(5), builder.run()).await;
     assert!(run.is_ok(), "the run did not end within 5 seconds");
-    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    // The exporter really sent a batch into the hanging client, so its 10 s flush is what the
+    // 300 ms deadline of boot cut.
+    assert!(calls.load(std::sync::atomic::Ordering::SeqCst) >= 1);
 }
 
 /// One request a local collector read: the request line, the headers in lowercase and the

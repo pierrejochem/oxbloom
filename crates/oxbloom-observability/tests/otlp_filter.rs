@@ -5,11 +5,11 @@
 mod otlp;
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use http::HeaderValue;
 use oxbloom_http_client::{HttpClient, HttpClientError};
-use oxbloom_observability::{OtlpExporter, SpanSink, TraceContext, TracingFilter};
+use oxbloom_observability::{MeterRegistry, OtlpExporter, SpanSink, TraceContext, TracingFilter};
 use oxbloom_web::{App, HttpMethod, Request, Route};
 
 use otlp::{ScriptedClient, Step, settings};
@@ -118,22 +118,56 @@ async fn down_endpoint_does_not_change_responses() {
 #[tokio::test(flavor = "current_thread")]
 async fn hanging_endpoint_does_not_delay_requests() {
     let client = ScriptedClient::new(vec![Step::Hang]);
-    let exporter = exporter(&client, 1);
+    let registry = MeterRegistry::default();
+    let dynamic: Arc<dyn HttpClient> = client.clone();
+    let exporter = Arc::new(OtlpExporter::new(&settings(1, 1), dynamic, Some(&registry)).unwrap());
     exporter.start();
     let app = build(filter(&exporter, true));
-    for _ in 0..50 {
-        let started = Instant::now();
+    let started = std::time::Instant::now();
+    for round in 0..50 {
         let mut req = Request::new(HttpMethod::Get, "/users/1");
         req.headers
             .append("traceparent", HeaderValue::from_static(SAMPLED));
-        let res = app.handle(req).await;
+        let res = tokio::time::timeout(Duration::from_secs(1), app.handle(req))
+            .await
+            .expect("a request waited for the hanging collector");
         assert_eq!(res.status().as_u16(), 200);
-        assert!(
-            started.elapsed() < Duration::from_millis(200),
-            "{:?}",
-            started.elapsed()
-        );
+        if round == 0 {
+            // Let the worker take the first span and get stuck in the hanging attempt.
+            tokio::task::yield_now().await;
+        }
     }
+    // `timeout` cannot interrupt a poll that blocks, so the whole loop is bounded as well.
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(otlp::dropped(&registry, "queue_full") > 0);
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn hostile_text_of_an_answered_get_never_reaches_the_body() {
+    let client = ScriptedClient::new(vec![Step::Status(200)]);
+    let exporter = exporter(&client, 512);
+    exporter.start();
+    let app = build(filter(&exporter, true));
+    let mut req = Request::new(
+        HttpMethod::Get,
+        format!("/users/secret-{}", "a".repeat(5000)),
+    );
+    req.query = Some("token=secret-q".into());
+    req.headers
+        .append("x-note", HeaderValue::from_static("secret-h"));
+    req.headers
+        .append("traceparent", HeaderValue::from_static(SAMPLED));
+    let res = app.handle(req).await;
+    assert_eq!(res.status().as_u16(), 200);
+    exporter.shutdown().await;
+    let body = String::from_utf8(client.requests()[0].body.clone()).unwrap();
+    assert!(!body.contains("secret"), "{body}");
+    assert!(body.contains("/users/{id}"), "{body}");
+    assert!(body.contains("200"), "{body}");
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]

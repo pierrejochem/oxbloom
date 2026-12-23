@@ -7406,7 +7406,7 @@ collect.finish(span);
 when that is smaller), `max_queue_size` (2048), `flush_interval` (5 s) and `service_name`; `PROPERTIES` lists the eight
 keys. Types, unknown keys and limits are checked also when `enabled` is `false`; the endpoint is required only when it
 is `true`. Every error is a `ConfigError::Invalid` that names the key and never shows a value, and the errors of the
-headers name the table, never a header. Without the feature `otlp`, any `management.tracing.otlp` section is a
+headers that these settings find name the table, never a header (the config layer can name the key path of a duplicate). Without the feature `otlp`, any `management.tracing.otlp` section is a
 `ConfigError::Invalid` that names the feature. `Debug` shows the number of headers and whether an endpoint is set.
 The limits are in the [guide](guide/31-tracing.md#keys).
 

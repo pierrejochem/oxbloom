@@ -88,6 +88,8 @@ fn properties_list_both_keys_with_a_default_and_a_description() {
 fn otlp_section_without_the_feature_names_the_feature() {
     let text = error_of("[management.tracing.otlp]\nenabled = false");
     assert!(text.contains("management.tracing.otlp"), "{text}");
-    assert!(text.contains("otlp"), "{text}");
-    assert!(text.contains("cargo feature"), "{text}");
+    assert!(
+        text.contains("needs the cargo feature `otlp` of oxbloom-observability"),
+        "{text}"
+    );
 }
