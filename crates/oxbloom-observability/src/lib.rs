@@ -10,6 +10,9 @@
 //! With the cargo feature `web`, `MetricsFilter` times the requests of an `oxbloom-web`
 //! application per route.
 //!
+//! With the cargo feature `tracing`, [`TraceContext`] carries a W3C trace context: a strict
+//! `traceparent` parser, new random ids and a task-local context for application code.
+//!
 //! Do not put user identifiers or other unbounded values in a tag: each distinct value is a new
 //! series.
 //!
@@ -35,6 +38,8 @@ mod name;
 mod prometheus;
 mod registry;
 mod settings;
+#[cfg(feature = "tracing")]
+mod trace;
 mod view;
 
 pub use error::MeterError;
@@ -44,4 +49,6 @@ pub use meter::{Counter, Gauge, Timer, TimerGuard};
 pub use name::Tags;
 pub use registry::{Limits, MeterRegistry};
 pub use settings::MetricsSettings;
+#[cfg(feature = "tracing")]
+pub use trace::{SpanId, TraceContext, TraceId, TraceParseError};
 pub use view::{Measurement, MeterView};

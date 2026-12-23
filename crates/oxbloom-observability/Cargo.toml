@@ -8,12 +8,15 @@ rust-version.workspace = true
 [features]
 # The request timer filter for `oxbloom-web` applications.
 web = ["dep:oxbloom-web", "dep:async-trait"]
+# W3C trace context types and the task-local context; implies `web`.
+tracing = ["web", "dep:tokio"]
 
 [dependencies]
 async-trait = { version = "0.1.92", optional = true }
 oxbloom-config = { version = "0.1.0", path = "../oxbloom-config" }
 oxbloom-web = { version = "0.1.0", path = "../oxbloom-web", optional = true }
 serde = { version = "1.0.229", features = ["derive"] }
+tokio = { version = "1.54.1", features = ["rt"], optional = true }
 tracing = "0.1.44"
 
 [dev-dependencies]
@@ -25,3 +28,7 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 [[test]]
 name = "filter"
 required-features = ["web"]
+
+[[test]]
+name = "trace_context"
+required-features = ["tracing"]
