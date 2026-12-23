@@ -7144,7 +7144,7 @@ times every HTTP request per route. In an application, `MetricsAutoConfiguration
 `oxbloom-boot`) registers the settings, the registry, the gauge `process.uptime` and the filter, and the actuator
 serves the numbers (see [section 4.12](#412-oxbloom-actuator)). The guide chapter is [Metrics](guide/30-metrics.md#metrics)
 and the decisions are in [ADR 0098](adr/0098-metrics.md). The default build of the crate depends on
-`oxbloom-config` and `tracing` only; the feature `web` adds `oxbloom-web` and `MetricsFilter`. Rules to remember:
+`oxbloom-config`, `serde` and `tracing` only; the feature `web` adds `oxbloom-web` and `MetricsFilter`. Rules to remember:
 
 - A meter name matches `[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)*` and has at most 100 characters. A tag key matches
   `[a-z][a-z0-9_]*`, a meter has at most 10 tags, and a tag value over 128 bytes is cut at a character boundary.
