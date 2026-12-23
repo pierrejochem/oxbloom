@@ -10,6 +10,18 @@
 //! assert!(order::SECURITY < order::DEFAULT);
 //! ```
 
+/// Slot of the metrics filter, outside the request log so it times every request.
+///
+/// # Examples
+///
+/// ```
+/// use oxbloom_web::order;
+///
+/// assert_eq!(order::METRICS, -500);
+/// assert!(order::METRICS < order::REQUEST_LOG);
+/// ```
+pub const METRICS: i32 = -500;
+
 /// Slot of the request log filter, outermost so it sees every answer.
 ///
 /// # Examples

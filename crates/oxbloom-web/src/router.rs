@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::fmt;
+use std::sync::{Arc, OnceLock};
 
 use bytes::Bytes;
 use http::{HeaderValue, StatusCode, header};
@@ -12,6 +13,64 @@ use crate::{Handler, HttpError, IntoResponse, Request, Response, Route};
 /// length of the dropped body, which the compression filter needs to treat `HEAD` like `GET`.
 #[derive(Clone)]
 pub(crate) struct HeadBodyStripped(pub(crate) usize);
+
+/// A shared cell in the request extensions that receives the route pattern the router matched.
+///
+/// A filter that wants the pattern (for metrics, say) inserts a slot into the request before
+/// calling the rest of the chain and reads it afterwards, also after a panic or an error
+/// answer. The router writes only into a slot that is present, and the first write wins. An
+/// unmatched path leaves the slot empty. Clones share one cell.
+///
+/// # Examples
+///
+/// ```
+/// use oxbloom_web::{App, HttpMethod, MatchSlot, Request, Route};
+///
+/// # #[tokio::main(flavor = "current_thread")]
+/// # async fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let app = App::new()
+///     .route(Route::new(HttpMethod::Get, "/users/{id}", |_| async { "user" }))?;
+/// let slot = MatchSlot::new();
+/// let mut req = Request::new(HttpMethod::Get, "/users/42");
+/// req.extensions_mut().insert(slot.clone());
+/// app.handle(req).await;
+/// assert_eq!(slot.get().as_deref(), Some("/users/{id}"));
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Clone, Debug, Default)]
+pub struct MatchSlot(Arc<OnceLock<String>>);
+
+impl MatchSlot {
+    /// Creates an empty slot.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// assert_eq!(oxbloom_web::MatchSlot::new().get(), None);
+    /// ```
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The pattern the router matched, or `None` when it matched nothing (yet).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let slot = oxbloom_web::MatchSlot::new();
+    /// let shared = slot.clone();
+    /// assert_eq!(shared.get(), None);
+    /// ```
+    pub fn get(&self) -> Option<String> {
+        self.0.get().cloned()
+    }
+
+    /// Stores the pattern unless one is already there.
+    fn set(&self, pattern: &str) {
+        let _ = self.0.set(pattern.to_owned());
+    }
+}
 
 /// Router behavior switches. Secure by default.
 ///
@@ -215,6 +274,9 @@ impl Router {
             return HttpError::new(StatusCode::NOT_FOUND).into_response();
         };
         let methods = &self.entries[*m.value];
+        if let Some(slot) = req.extensions().get::<MatchSlot>() {
+            slot.set(&self.patterns[*m.value]);
+        }
         req.params = m
             .params
             .iter()
@@ -286,6 +348,26 @@ mod tests {
 
     fn allow(res: &Response) -> &str {
         res.headers()[header::ALLOW].to_str().unwrap()
+    }
+
+    #[tokio::test]
+    async fn match_slot_takes_the_first_write_and_clones_share_the_cell() {
+        let slot = MatchSlot::new();
+        let other = slot.clone();
+        assert_eq!(slot.get(), None);
+        other.set("/a/{x}");
+        slot.set("/b");
+        assert_eq!(slot.get().as_deref(), Some("/a/{x}"));
+    }
+
+    #[tokio::test]
+    async fn match_slot_is_filled_even_for_a_disabled_method() {
+        let r = router(RouterConfig::default());
+        let slot = MatchSlot::new();
+        let mut req = Request::new(HttpMethod::Trace, "/hello");
+        req.extensions_mut().insert(slot.clone());
+        assert_eq!(r.handle(req).await.status(), 405);
+        assert_eq!(slot.get().as_deref(), Some("/hello"));
     }
 
     #[tokio::test]

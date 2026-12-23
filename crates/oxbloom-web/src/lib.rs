@@ -73,7 +73,7 @@ pub use request::Request;
 pub use request_log::RequestLogFilter;
 pub use response::{IntoResponse, Response};
 pub use route::{BoxFuture, Handler, Route};
-pub use router::{RouteError, Router, RouterConfig};
+pub use router::{MatchSlot, RouteError, Router, RouterConfig};
 pub use static_files::{
     DiskResources, EmbeddedResources, Resource, ResourceError, ResourceSource, StaticResources,
 };
