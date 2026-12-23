@@ -139,7 +139,81 @@ fn full_compact_and_pretty_console_lines_show_both_ids() {
             let _g = request_span(T, S).entered();
             tracing::info!(target: "app", "inside");
         });
-        println!("--- {format} ---\n{text}");
         assert!(text.contains(T) && text.contains(S), "{format}: {text}");
     }
+}
+
+#[test]
+fn an_inner_span_with_only_one_id_recorded_falls_through_to_the_outer_ids() {
+    let lines = json_lines(JSON, || {
+        let _outer = request_span(T, S).entered();
+        let inner = tracing::error_span!(
+            target: "oxbloom::trace", "http.request",
+            trace_id = "inner", span_id = tracing::field::Empty
+        );
+        let _inner = inner.entered();
+        tracing::info!(target: "app", "inside");
+    });
+    assert_eq!(lines[0]["trace_id"], T);
+    assert_eq!(lines[0]["span_id"], S);
+}
+
+#[test]
+fn ids_recorded_later_on_an_empty_span_field_are_written() {
+    let lines = json_lines(JSON, || {
+        let span = tracing::error_span!(
+            target: "oxbloom::trace", "http.request",
+            trace_id = tracing::field::Empty, span_id = tracing::field::Empty
+        );
+        let _g = span.clone().entered();
+        tracing::info!(target: "app", "before");
+        span.record("trace_id", T);
+        span.record("span_id", S);
+        tracing::info!(target: "app", "after");
+    });
+    assert!(lines[0].get("trace_id").is_none() && lines[0].get("span_id").is_none());
+    assert_eq!(lines[1]["trace_id"], T);
+    assert_eq!(lines[1]["span_id"], S);
+}
+
+#[test]
+fn a_non_string_span_value_is_skipped() {
+    let lines = json_lines(JSON, || {
+        let _outer = request_span(T, S).entered();
+        let _inner = tracing::error_span!(
+            target: "oxbloom::trace", "http.request", trace_id = 5, span_id = 6
+        )
+        .entered();
+        tracing::info!(target: "app", "inside");
+    });
+    assert_eq!(lines[0]["trace_id"], T);
+    assert_eq!(lines[0]["span_id"], S);
+}
+
+#[test]
+fn a_hostile_span_value_still_gives_valid_json_that_round_trips() {
+    let hostile = "a\"b\n{";
+    let text = run(JSON, || {
+        let _g = request_span(hostile, "x\ty").entered();
+        tracing::info!(target: "app", "inside");
+    });
+    assert_eq!(text.lines().count(), 1, "{text}");
+    let line: serde_json::Value = serde_json::from_str(text.trim_end()).unwrap();
+    assert_eq!(line["trace_id"], hostile);
+    assert_eq!(line["span_id"], "x\ty");
+}
+
+#[test]
+fn a_field_renamed_to_trace_id_and_a_forged_event_field_lose_against_the_span() {
+    let toml = format!("{JSON}[logging.json.names]\nlevel = \"trace_id\"\ntarget = \"span_id\"\n");
+    let lines = json_lines(&toml, || {
+        let _g = request_span(T, S).entered();
+        tracing::info!(target: "app", trace_id = "forged", "inside");
+    });
+    assert_eq!(lines[0]["trace_id"], T);
+    assert_eq!(lines[0]["span_id"], S);
+    // Outside a span the renamed fields keep their own values.
+    let lines = json_lines(&toml, || tracing::info!(target: "app", "outside"));
+    assert_eq!(lines[0]["trace_id"], "info");
+    assert_eq!(lines[0]["span_id"], "app");
 }

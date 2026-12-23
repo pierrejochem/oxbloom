@@ -101,6 +101,7 @@ message = "msg"
 ```
 
 - The keys are the configured names of the enabled fields. The order of the keys in a line is alphabetical and not guaranteed, so parse the line instead of relying on a position. Event fields other than `message` are extra keys, for example `id` above. A built-in key wins over an event field with the same name.
+- Inside a span that carries the fields `trace_id` and `span_id`, the line also has the top-level keys `trace_id` and `span_id` with the values of the nearest such span. They win on purpose over an event field of the same name and over a built-in field renamed to one of these names, so a forged field cannot replace the real ids.
 - `span` is the innermost span as a flat object: its fields plus `name`. A span field called `name` is replaced by the span name.
 - `timestamp` is RFC 3339 in UTC with millisecond precision; `level` is lowercase.
 - Message text is escaped, so each event is one line.

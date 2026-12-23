@@ -23,7 +23,9 @@ use crate::settings::{JsonField, JsonOptions};
 /// are added as extra keys with their JSON types; the built-in keys win a name clash. Inside a
 /// span that carries the fields `trace_id` and `span_id` (the nearest one in the span scope of
 /// the event), the line also holds the top-level keys `trace_id` and `span_id`; the span values
-/// replace event fields of the same name, whatever `logging.json.fields.*` says. Pair it
+/// replace any other field of that name on purpose, so a forged event field cannot beat the
+/// real ids: an event field and a built-in field renamed through `logging.json.names.*` to
+/// `trace_id` or `span_id` both lose inside such a span. Pair it
 /// with [`JsonFields`] so span fields keep their types too. The timestamp is read from the
 /// clock, which is the system time unless a test supplies another clock.
 #[derive(Clone)]
