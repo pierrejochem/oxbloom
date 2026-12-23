@@ -167,8 +167,7 @@ fn outcome(code: u16) -> &'static str {
 #[async_trait::async_trait]
 impl Filter for MetricsFilter {
     async fn filter(&self, mut req: Request, next: Next<'_>) -> Response {
-        let slot = MatchSlot::new();
-        req.extensions_mut().insert(slot.clone());
+        let slot = MatchSlot::attach(&mut req);
         self.active.fetch_add(1, Ordering::Relaxed);
         let mut in_flight = InFlight {
             filter: self,

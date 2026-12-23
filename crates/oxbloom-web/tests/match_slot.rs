@@ -98,3 +98,34 @@ fn order_metrics_is_below_request_log() {
     assert_eq!(order::METRICS, -500);
     const { assert!(order::METRICS < order::REQUEST_LOG) };
 }
+
+#[tokio::test]
+async fn attach_returns_the_slot_that_is_present() {
+    let slot = MatchSlot::new();
+    let mut req = Request::new(HttpMethod::Get, "/users/42");
+    req.extensions_mut().insert(slot.clone());
+    let attached = MatchSlot::attach(&mut req);
+    let res = App::new()
+        .route(Route::new(HttpMethod::Get, "/users/{id}", |_| async {
+            "user"
+        }))
+        .unwrap()
+        .handle(req)
+        .await;
+    assert_eq!(res.status(), 200);
+    // The attached slot and the original one are the same cell.
+    assert_eq!(attached.get().as_deref(), Some("/users/{id}"));
+    assert_eq!(slot.get().as_deref(), Some("/users/{id}"));
+}
+
+#[test]
+fn attach_creates_a_slot_when_none_is_present() {
+    let mut req = Request::new(HttpMethod::Get, "/");
+    assert!(req.extensions().get::<MatchSlot>().is_none());
+    let slot = MatchSlot::attach(&mut req);
+    assert_eq!(slot.get(), None);
+    assert!(req.extensions().get::<MatchSlot>().is_some());
+    // A second call adds nothing new: the router would write into the first slot.
+    let again = MatchSlot::attach(&mut req);
+    assert_eq!(again.get(), None);
+}

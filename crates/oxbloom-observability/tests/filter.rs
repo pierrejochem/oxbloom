@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use http::{HeaderValue, StatusCode};
 use oxbloom_observability::{Limits, MeterRegistry, MetricsFilter, Tags};
-use oxbloom_web::{App, Filter, HttpError, HttpMethod, Next, Request, Response, Route, order};
+use oxbloom_web::{
+    App, Filter, HttpError, HttpMethod, MatchSlot, Next, Request, Response, Route, order,
+};
 
 const REQUESTS: &str = "http.server.requests";
 const ACTIVE: &str = "http.server.requests.active";
@@ -434,4 +436,40 @@ async fn panic_outside_the_error_handling_is_unknown_and_restores_the_gauge() {
     ];
     assert_eq!(count(&registry, &tags), 1.0);
     assert_eq!(active(&registry), 0.0);
+}
+
+/// A filter that attaches a slot, keeps it for the test and runs the rest of the chain.
+struct SlotProbe(Arc<std::sync::Mutex<Option<MatchSlot>>>);
+
+#[async_trait::async_trait]
+impl Filter for SlotProbe {
+    async fn filter(&self, mut req: Request, next: Next<'_>) -> Response {
+        *self.0.lock().unwrap() = Some(MatchSlot::attach(&mut req));
+        next.run(req).await
+    }
+}
+
+/// Runs one request through a probe at `probe_order` and checks both the probe's slot and the
+/// timer's `uri` tag.
+async fn probe_and_metrics_share_the_pattern(probe_order: i32) {
+    let registry = Arc::new(MeterRegistry::default());
+    let kept = Arc::new(std::sync::Mutex::new(None));
+    let app = app(&registry).filter_ordered(probe_order, SlotProbe(Arc::clone(&kept)));
+    let res = app.handle(Request::new(HttpMethod::Get, "/users/42")).await;
+    assert_eq!(res.status(), 200);
+    let slot = kept.lock().unwrap().clone().expect("the probe ran");
+    assert_eq!(slot.get().as_deref(), Some("/users/{id}"));
+    let tags = [("uri", "/users/{id}"), ("status", "200")];
+    assert_eq!(count(&registry, &tags), 1.0);
+    assert_eq!(tag_values(&registry, "uri"), ["/users/{id}"]);
+}
+
+#[tokio::test]
+async fn a_slot_attached_inside_the_metrics_filter_is_shared() {
+    probe_and_metrics_share_the_pattern(0).await;
+}
+
+#[tokio::test]
+async fn a_slot_attached_outside_the_metrics_filter_is_shared() {
+    probe_and_metrics_share_the_pattern(order::METRICS - 10).await;
 }

@@ -16,9 +16,12 @@ pub(crate) struct HeadBodyStripped(pub(crate) usize);
 
 /// A shared cell in the request extensions that receives the route pattern the router matched.
 ///
-/// A filter that wants the pattern (for metrics, say) inserts a slot into the request before
-/// calling the rest of the chain and reads it afterwards, also after a panic or an error
-/// answer. The router writes only into a slot that is present, and the first write wins. An
+/// A filter that wants the pattern (for metrics, say) calls [`MatchSlot::attach`] on the request
+/// before it calls the rest of the chain and reads the slot afterwards, also after a panic or an
+/// error answer. `attach` reuses a slot that another filter already put into the request, so
+/// several filters share one slot. A filter must never insert a second slot itself: the request
+/// extensions hold one value per type and the router writes only into the slot that is there
+/// last. The router writes only into a slot that is present, and the first write wins. An
 /// unmatched path leaves the slot empty. Clones share one cell.
 ///
 /// # Examples
@@ -30,9 +33,8 @@ pub(crate) struct HeadBodyStripped(pub(crate) usize);
 /// # async fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// let app = App::new()
 ///     .route(Route::new(HttpMethod::Get, "/users/{id}", |_| async { "user" }))?;
-/// let slot = MatchSlot::new();
 /// let mut req = Request::new(HttpMethod::Get, "/users/42");
-/// req.extensions_mut().insert(slot.clone());
+/// let slot = MatchSlot::attach(&mut req);
 /// app.handle(req).await;
 /// assert_eq!(slot.get().as_deref(), Some("/users/{id}"));
 /// # Ok(())
@@ -51,6 +53,39 @@ impl MatchSlot {
     /// ```
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Returns the slot that is already in the request, or puts a new one in and returns it.
+    ///
+    /// Every filter that wants the matched pattern should use this, so that filters share one
+    /// slot instead of replacing each other's.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use oxbloom_web::{App, HttpMethod, MatchSlot, Request, Route};
+    ///
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let app = App::new()
+    ///     .route(Route::new(HttpMethod::Get, "/users/{id}", |_| async { "user" }))?;
+    /// let mut req = Request::new(HttpMethod::Get, "/users/42");
+    /// let first = MatchSlot::attach(&mut req);
+    /// let second = MatchSlot::attach(&mut req);
+    /// app.handle(req).await;
+    /// // Both are clones of the one slot in the request.
+    /// assert_eq!(first.get().as_deref(), Some("/users/{id}"));
+    /// assert_eq!(second.get().as_deref(), Some("/users/{id}"));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn attach(req: &mut Request) -> Self {
+        if let Some(slot) = req.extensions().get::<Self>() {
+            return slot.clone();
+        }
+        let slot = Self::new();
+        req.extensions_mut().insert(slot.clone());
+        slot
     }
 
     /// The pattern the router matched, or `None` when it matched nothing (yet).
