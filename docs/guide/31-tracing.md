@@ -245,7 +245,7 @@ Every dropped span is counted in the counter `oxbloom.tracing.spans.dropped` of 
 | `export_failed` | The batch was dropped after a failed attempt, a refused answer or a panic, or the worker was gone before a stop. The counter adds the spans of the batch. |
 | `shutdown` | The span was unsent at the stop deadline, or was finished after the queue closed. |
 
-The three counters are created, at 0, when the exporter is built. If the registry refuses the second or the third, the first stays registered at 0 and the exporter runs without counting, after one warning. Without a registry, drops are only counted into the warning.
+The three counters are created, at 0, when the exporter is built. If the registry refuses the second or the third, the first stays registered at 0 and the exporter runs without counting, after one warning. Without a registry nothing is counted. The warning covers the `queue_full` drops and the `export_failed` drops that the worker makes (a failed or refused batch, a panic); an `export_failed` span that `finish` meets after the worker is gone, and every `shutdown` drop, are only counted and never logged.
 
 A warning at the level `warn` and the target `oxbloom::trace::otlp` names the cause (`status 503`, the text of the client error, `queue full` or `panic`) and the number of spans dropped since the last warning. It is written from the worker, at most once per 60 seconds, and never holds the endpoint, a header or a span. When the endpoint is plain `http` to a host other than `localhost` or a loopback address, `start` logs one warning at the same target that names `management.tracing.otlp.endpoint`, because the spans and the header values then cross the network unencrypted.
 

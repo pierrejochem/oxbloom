@@ -1,6 +1,6 @@
 # Metrics
 
-Oxbloom counts and times what an application does, and shows the numbers to a monitoring system. The crate `oxbloom-observability` holds a small registry of counters, gauges and timers, a filter that times every HTTP request per route, and the Prometheus renderer. With the feature `metrics` of `oxbloom-boot`, the application gets a `MeterRegistry` bean, the request timer and the actuator endpoints `/metrics`, `/metrics/{name}` and `/prometheus` with no code. This is module M2, part a. Tracing and OpenTelemetry export are part b (M2b) and are not implemented.
+Oxbloom counts and times what an application does, and shows the numbers to a monitoring system. The crate `oxbloom-observability` holds a small registry of counters, gauges and timers, a filter that times every HTTP request per route, and the Prometheus renderer. With the feature `metrics` of `oxbloom-boot`, the application gets a `MeterRegistry` bean, the request timer and the actuator endpoints `/metrics`, `/metrics/{name}` and `/prometheus` with no code. This is module M2, part a. Tracing and the OpenTelemetry (OTLP) export of spans are part b (M2b) and exist; see [Tracing](31-tracing.md#tracing).
 
 ```toml
 # Cargo.toml
@@ -176,7 +176,7 @@ A registry also works without boot: `MeterRegistry::new(MetricsSettings::default
 - Percentile and SLO settings. A timer has fixed buckets, and the percentiles come from the histogram in Prometheus.
 - A separate management port, and roles per endpoint.
 - Meter filters, and a deny list by name.
-- Tracing and OpenTelemetry export (M2b), and other exporters such as StatsD or OTLP metrics.
+- Other exporters such as StatsD or OTLP metrics. Tracing and the OTLP export of spans exist; see [Tracing](31-tracing.md#tracing).
 - A cache of `Timer` handles on the request path. Every request takes the registry lock once to find its timer, which is correct and bounded but could show up in a benchmark of a very busy application.
 
 ## Limits
