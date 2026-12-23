@@ -5,10 +5,23 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+# The request timer filter for `oxbloom-web` applications.
+web = ["dep:oxbloom-web", "dep:async-trait"]
+
 [dependencies]
+async-trait = { version = "0.1.92", optional = true }
 oxbloom-config = { version = "0.1.0", path = "../oxbloom-config" }
+oxbloom-web = { version = "0.1.0", path = "../oxbloom-web", optional = true }
 serde = { version = "1.0.229", features = ["derive"] }
 tracing = "0.1.44"
 
 [dev-dependencies]
+async-trait = "0.1.92"
+http = "1.5.0"
+tokio = { version = "1.54.1", features = ["rt", "macros", "time", "test-util"] }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["std", "registry"] }
+
+[[test]]
+name = "filter"
+required-features = ["web"]

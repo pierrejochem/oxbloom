@@ -7,6 +7,9 @@
 //! offending text. The [`Limits`] bound the number of meter names and of tag combinations per
 //! name; a request over a limit gets a working meter that is not exported.
 //!
+//! With the cargo feature `web`, `MetricsFilter` times the requests of an `oxbloom-web`
+//! application per route.
+//!
 //! Do not put user identifiers or other unbounded values in a tag: each distinct value is a new
 //! series.
 //!
@@ -25,6 +28,8 @@
 //! ```
 
 mod error;
+#[cfg(feature = "web")]
+mod filter;
 mod meter;
 mod name;
 mod prometheus;
@@ -33,6 +38,8 @@ mod settings;
 mod view;
 
 pub use error::MeterError;
+#[cfg(feature = "web")]
+pub use filter::MetricsFilter;
 pub use meter::{Counter, Gauge, Timer, TimerGuard};
 pub use name::Tags;
 pub use registry::{Limits, MeterRegistry};

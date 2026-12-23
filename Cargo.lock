@@ -1940,8 +1940,12 @@ dependencies = [
 name = "oxbloom-observability"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
+ "http",
  "oxbloom-config",
+ "oxbloom-web",
  "serde",
+ "tokio",
  "tracing",
  "tracing-subscriber",
 ]
