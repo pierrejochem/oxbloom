@@ -236,6 +236,10 @@ async fn redis_conformance_health_is_up() {
     let body: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(body["components"]["redis"]["status"], "UP", "{body}");
     assert!(!text.contains("redis://"), "{text}");
+    let url = std::env::var("OXBLOOM_TEST_REDIS_URL").unwrap();
+    let url = url.parse::<http::Uri>().unwrap();
+    let address = format!("{}:{}", url.host().unwrap(), url.port_u16().unwrap_or(6379));
+    assert!(!text.contains(&address), "{text}");
     app.stop().await;
     server.close().await;
 }

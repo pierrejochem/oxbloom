@@ -22,6 +22,9 @@ const SCAN_COUNT: usize = 1000;
 /// Call `close` at the end of a test. There is no cleanup on drop, so a test that panics before
 /// `close` leaves its keys on the server; sessions expire there by themselves.
 ///
+/// `close` connects without TLS material of its own: for a `rediss://` URL, the certificate of
+/// the server must be trusted by the platform roots.
+///
 /// # Examples
 ///
 /// ```no_run

@@ -132,5 +132,17 @@ fn redis_conformance_tls_with_the_wrong_ca_fails() {
                 Err(RedisError::Unreachable)
             );
         }
+
+        // With the right CA in the platform store, the store alone is enough. The configured
+        // trust replaces it, so the wrong CA still fails.
+        let platform_store = std::env::var_os("SSL_CERT_FILE").unwrap();
+        std::fs::write(platform_store, &ca.pem).unwrap();
+        // `redis` reads the store once per process.
+        redis::invalidate_cert_bundle();
+        assert_eq!(client(&url, None).ping(LIMIT).await, Ok(()));
+        assert_eq!(
+            client(&url, Some(&Ca::new())).ping(LIMIT).await,
+            Err(RedisError::Unreachable)
+        );
     });
 }
