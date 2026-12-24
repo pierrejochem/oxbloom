@@ -39,6 +39,8 @@ async fn create(req: Request) -> Result<(StatusCode, Json<Todo>), HttpError> {
 
 The three answers are, in order, a 415 (member `accepted`), a 400 (error class `syntax`, `data` or `eof`, then line and column) and a 406 (member `supported`). All are `application/problem+json`, as described in [Errors](03-dependency-injection.md#errors).
 
+With the cargo feature `validation` (off by default), `Request::json_valid::<T>()` reads the body like `json()` and then runs the `Validate` rules of `T`. The 415 and the 400 are the same, and a body that parses but breaks a rule is a 422 problem with the member `errors`, a list of `{field, code, message}` objects that never contain a value from the body. See [Validation](32-validation.md#validated-json-bodies).
+
 The 406 comes from a built-in filter at `order::NEGOTIATION` (-250), inside `ERROR_HANDLING` and outside `BODY_LIMIT`. It runs after the handler and acts only on a response built by `Json<T>` (it carries a `JsonBody` marker in its extensions); error answers and other bodies are never touched. The marker survives the router's body strip, so a `HEAD` request that does not accept JSON gets 406 as well. A `Json` answer is checked against `Accept` when it comes from a handler or from a filter ordered after `order::NEGOTIATION`; a `Json` answer from a filter ordered before it is never negotiated, and the built-in security chain answers with `HttpError`, which is never negotiated. The rules for `Accept`:
 
 - A range is `*/*`, `type/*` or `type/subtype`, with a `q` value as its only parameter that matters. Anything else (`application/*+json`, `*/json`, `/`) is an invalid range and is skipped.

@@ -1,0 +1,5 @@
+error: unknown rule `lenght` on the field `name`; the rules are `length`, `range`, `pattern`, `email`, `required`, `custom` and `nested`
+ --> tests/ui/validate/unknown_rule.rs:5:16
+  |
+5 |     #[validate(lenght(min = 1))]
+  |                ^^^^^^

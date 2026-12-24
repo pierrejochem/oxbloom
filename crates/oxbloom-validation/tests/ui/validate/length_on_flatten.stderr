@@ -1,0 +1,5 @@
+error: `length` cannot go on the flattened field `meta`; a `#[serde(flatten)]` field allows only `nested` and `custom`
+  --> tests/ui/validate/length_on_flatten.rs:13:24
+   |
+13 |     #[validate(nested, length(min = 1))]
+   |                        ^^^^^^

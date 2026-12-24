@@ -328,6 +328,7 @@ async fn patch_with_wrong_content_type_is_415() {
 #[tokio::test]
 async fn empty_title_is_422() {
     let app = start().await;
+    let expected = json!([{"field": "title", "code": "blank", "message": "must not be blank"}]);
     for title in ["", "   "] {
         let body = json!({ "title": title }).to_string();
         let res = send(app.addr, "POST", "/api/todos", Some(&body)).await;
@@ -336,11 +337,16 @@ async fn empty_title_is_422() {
             res.headers
                 .contains("content-type: application/problem+json")
         );
-        assert_eq!(res.json()["detail"], "the title must not be empty");
+        let problem = res.json();
+        assert_eq!(problem["detail"], "request body failed validation");
+        assert_eq!(problem["errors"], expected);
     }
     create(&app, "a").await;
     let res = send(app.addr, "PATCH", "/api/todos/1", Some(r#"{"title":" "}"#)).await;
     assert_eq!(res.status, 422);
+    let problem = res.json();
+    assert_eq!(problem["detail"], "request body failed validation");
+    assert_eq!(problem["errors"], expected);
     let res = send(
         app.addr,
         "PUT",
@@ -349,6 +355,25 @@ async fn empty_title_is_422() {
     )
     .await;
     assert_eq!(res.status, 422);
+    let problem = res.json();
+    assert_eq!(problem["detail"], "request body failed validation");
+    assert_eq!(problem["errors"], expected);
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn title_over_200_characters_is_422() {
+    let app = start().await;
+    let ok = json!({ "title": "é".repeat(200) }).to_string();
+    let res = send(app.addr, "POST", "/api/todos", Some(&ok)).await;
+    assert_eq!(res.status, 201);
+    let long = json!({ "title": "é".repeat(201) }).to_string();
+    let res = send(app.addr, "POST", "/api/todos", Some(&long)).await;
+    assert_eq!(res.status, 422);
+    assert_eq!(
+        res.json()["errors"],
+        json!([{"field": "title", "code": "length", "message": "must have at most 200 characters"}])
+    );
     app.stop().await;
 }
 

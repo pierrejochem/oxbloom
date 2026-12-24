@@ -1,0 +1,5 @@
+error: `length` on the field `name` takes whole-number bounds, e.g. `length(min = 1, max = 200)`
+ --> tests/ui/validate/length_without_bounds.rs:5:16
+  |
+5 |     #[validate(length)]
+  |                ^^^^^^

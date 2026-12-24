@@ -1,0 +1,5 @@
+error: `#[derive(Validate)]` does not support generics, lifetimes or const generics; implement `Validate` by hand for a generic type
+ --> tests/ui/validate/generic_struct.rs:4:13
+  |
+4 | struct Page<T> {
+  |             ^

@@ -94,7 +94,9 @@ impl<R: ErrorRenderer + ?Sized> ErrorRenderer for std::sync::Arc<R> {
 /// Members: `type` (default `about:blank`), `title` (the author's, else the status reason
 /// phrase), `status`, `detail` (the author's; else the internal message only when
 /// `include_internal`), `instance` (the request path) and the extension members. An extension
-/// whose key equals a built-in member is dropped.
+/// whose key equals a built-in member is dropped; keys inside an [`ErrorValue::Map`] are kept.
+/// Lists and maps nest at most 8 levels, counting a top-level extension value as level 1; a
+/// value at level 9 is written as `null`.
 ///
 /// # Examples
 ///
@@ -150,6 +152,48 @@ fn escape_json(out: &mut String, s: &str) {
     out.push('"');
 }
 
+/// The deepest level [`write_value`] writes; a top-level extension value is level 1.
+const MAX_LEVEL: usize = 8;
+
+/// Writes `value` at nesting `level` as JSON. A value deeper than [`MAX_LEVEL`] is written as
+/// `null`, so a deeply nested value cannot make the recursion or the body unbounded in depth.
+/// Every string and map key goes through [`escape_json`].
+fn write_value(out: &mut String, value: &ErrorValue, level: usize) {
+    if level > MAX_LEVEL {
+        out.push_str("null");
+        return;
+    }
+    match value {
+        ErrorValue::Str(s) => escape_json(out, s),
+        ErrorValue::Int(i) => {
+            let _ = write!(out, "{i}");
+        }
+        ErrorValue::Bool(t) => out.push_str(if *t { "true" } else { "false" }),
+        ErrorValue::List(items) => {
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                write_value(out, item, level + 1);
+            }
+            out.push(']');
+        }
+        ErrorValue::Map(members) => {
+            out.push('{');
+            for (i, (k, v)) in members.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                escape_json(out, k);
+                out.push(':');
+                write_value(out, v, level + 1);
+            }
+            out.push('}');
+        }
+    }
+}
+
 const BUILT_IN: [&str; 5] = ["type", "title", "status", "detail", "instance"];
 
 impl ErrorRenderer for ProblemRenderer {
@@ -182,13 +226,7 @@ impl ErrorRenderer for ProblemRenderer {
             b.push(',');
             escape_json(&mut b, k);
             b.push(':');
-            match v {
-                ErrorValue::Str(s) => escape_json(&mut b, s),
-                ErrorValue::Int(i) => {
-                    let _ = write!(b, "{i}");
-                }
-                ErrorValue::Bool(t) => b.push_str(if *t { "true" } else { "false" }),
-            }
+            write_value(&mut b, v, 1);
         }
         b.push('}');
         let mut res = Response::new(Bytes::from(b));
@@ -322,6 +360,120 @@ mod tests {
         assert_eq!(v["status"], 400);
         assert_eq!(v["detail"], "real");
         assert_eq!(v["extra"], 1);
+    }
+
+    #[test]
+    fn list_and_map_values_render_as_json() {
+        let mut a = ErrorAttributes::from_status(StatusCode::UNPROCESSABLE_ENTITY);
+        a.extensions = vec![
+            (
+                "errors".into(),
+                ErrorValue::List(vec![
+                    ErrorValue::Map(vec![
+                        ("field".into(), "name".into()),
+                        ("max".into(), 20_i64.into()),
+                        ("ok".into(), false.into()),
+                    ]),
+                    ErrorValue::List(Vec::new()),
+                    ErrorValue::Map(Vec::new()),
+                ]),
+            ),
+            ("after".into(), 1_i64.into()),
+        ];
+        let res = ProblemRenderer::new(false).render(&a, &info("/v"));
+        assert_eq!(
+            std::str::from_utf8(res.body()).unwrap(),
+            concat!(
+                r#"{"type":"about:blank","title":"Unprocessable Entity","status":422,"#,
+                r#""instance":"/v","errors":[{"field":"name","max":20,"ok":false},[],{}],"#,
+                r#""after":1}"#
+            )
+        );
+    }
+
+    #[test]
+    fn nested_error_values_render_escaped() {
+        let nasty = ["q\"b", "s\\t", "n\nl", "c\u{1}d", "p\u{2028}s", "é漢"];
+        let deep = |s: &str| {
+            ErrorValue::List(vec![ErrorValue::Map(vec![(
+                s.to_owned(),
+                ErrorValue::List(vec![ErrorValue::Map(vec![(s.to_owned(), s.into())])]),
+            )])])
+        };
+        let mut a = ErrorAttributes::from_status(StatusCode::BAD_REQUEST);
+        a.extensions = nasty
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (format!("k{i}{s}"), deep(s)))
+            .collect();
+        let res = ProblemRenderer::new(false).render(&a, &info("/"));
+        let text = std::str::from_utf8(res.body()).unwrap();
+        assert!(!text.chars().any(|c| (c as u32) < 0x20));
+        let v = json(&res);
+        for (i, s) in nasty.iter().enumerate() {
+            let inner = &v[format!("k{i}{s}")][0][*s][0][*s];
+            assert_eq!(inner, *s, "{s:?}");
+        }
+    }
+
+    #[test]
+    fn values_deeper_than_8_levels_render_as_null() {
+        let mut value = ErrorValue::Str("bottom".into());
+        for _ in 0..10 {
+            value = ErrorValue::List(vec![value]);
+        }
+        let mut a = ErrorAttributes::from_status(StatusCode::BAD_REQUEST);
+        a.extensions = vec![("deep".into(), value)];
+        let res = ProblemRenderer::new(false).render(&a, &info("/"));
+        let text = std::str::from_utf8(res.body()).unwrap();
+        assert!(!text.contains("bottom"));
+        let mut v = &json(&res)["deep"];
+        for level in 1..=8 {
+            let items = v.as_array().unwrap_or_else(|| panic!("level {level}"));
+            assert_eq!(items.len(), 1);
+            v = &items[0];
+        }
+        assert!(v.is_null(), "level 9 is {v}");
+        assert!(text.contains(&format!("{}null{}", "[".repeat(8), "]".repeat(8))));
+    }
+
+    #[test]
+    fn a_map_at_level_9_renders_as_null() {
+        let mut value = ErrorValue::Map(vec![("k".into(), "secret".into())]);
+        for _ in 0..8 {
+            value = ErrorValue::Map(vec![("m".into(), value)]);
+        }
+        let mut a = ErrorAttributes::from_status(StatusCode::BAD_REQUEST);
+        a.extensions = vec![("deep".into(), value)];
+        let res = ProblemRenderer::new(false).render(&a, &info("/"));
+        let text = std::str::from_utf8(res.body()).unwrap();
+        assert!(!text.contains("secret"));
+        let v = json(&res);
+        let mut cur = &v["deep"];
+        for _ in 0..8 {
+            cur = &cur["m"];
+        }
+        assert!(cur.is_null());
+    }
+
+    #[test]
+    fn built_in_keys_inside_a_map_are_kept() {
+        let mut a = ErrorAttributes::from_status(StatusCode::BAD_REQUEST);
+        a.extensions = vec![(
+            "inner".into(),
+            ErrorValue::Map(
+                ["type", "title", "status", "detail", "instance"]
+                    .iter()
+                    .map(|k| ((*k).to_owned(), ErrorValue::Str(format!("in-{k}"))))
+                    .collect(),
+            ),
+        )];
+        let v = json(&ProblemRenderer::new(false).render(&a, &info("/p")));
+        assert_eq!(v["type"], "about:blank");
+        assert_eq!(v["status"], 400);
+        for k in ["type", "title", "status", "detail", "instance"] {
+            assert_eq!(v["inner"][k], format!("in-{k}"));
+        }
     }
 
     #[tokio::test]

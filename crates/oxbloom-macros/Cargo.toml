@@ -8,6 +8,8 @@ rust-version.workspace = true
 [dependencies]
 proc-macro2 = "1.0.107"
 quote = "1.0.47"
+# The derive of `Validate` parses every `pattern` at compile time.
+regex-syntax = "0.8.11"
 syn = { version = "3.0.9", features = ["full", "visit-mut"] }
 
 [lib]
@@ -20,5 +22,6 @@ oxbloom-core = { path = "../oxbloom-core" }
 oxbloom-di = { path = "../oxbloom-di" }
 oxbloom-security = { path = "../oxbloom-security" }
 oxbloom-tasks = { path = "../oxbloom-tasks" }
+oxbloom-validation = { path = "../oxbloom-validation" }
 oxbloom-web = { path = "../oxbloom-web" }
 tokio = { version = "1.54.1", features = ["rt", "macros", "test-util"] }

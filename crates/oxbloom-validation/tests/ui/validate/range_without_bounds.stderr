@@ -1,0 +1,5 @@
+error: `range` on the field `quantity` needs `min`, `max` or both, e.g. `range(min = 1, max = 10)`
+ --> tests/ui/validate/range_without_bounds.rs:5:16
+  |
+5 |     #[validate(range())]
+  |                ^^^^^

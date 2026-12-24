@@ -9,8 +9,8 @@ Only what is implemented and tested is documented as available. Anything else is
 | Crate | Purpose | Key public items |
 |---|---|---|
 | `oxbloom-core` | Shared types | `HttpMethod`, `InvalidHttpMethod`, `Clock`, `SystemClock` |
-| `oxbloom-macros` | Procedural macros | `#[controller]`, `#[get]`, `#[post]`, `#[put]`, `#[patch]`, `#[delete]`, `#[head]`, `#[options]`, `#[component]`, `#[configuration]`, `#[bean]` (with condition options), `#[auto_configuration]` (used through `oxbloom-boot`), `#[scheduling]`, `#[scheduled]` and `#[retryable]` (used through `oxbloom-tasks`) |
-| `oxbloom-web` | Router, request/response, Hyper server, filters | `App`, `Router`, `RouterConfig`, `Route`, `Request`, `Response`, `IntoResponse`, `Controller`, `RouteError`, `Filter`, `Next`, `Ordered`, `order` (with `order::CORS`, `order::NEGOTIATION` and `order::COMPRESSION`), `RequestLogFilter`, `CorsConfig`, `CorsFilter`, `CorsError`, `CompressionConfig`, `CompressionLevel`, `CompressionFilter`, `codecs`, `StaticResources`, `ResourceSource`, `DiskResources`, `EmbeddedResources`, `Resource`, `ResourceError`, `Json` and `JsonBody` (feature `json`), `HttpError`, `ErrorValue`, `ErrorAttributes`, `RequestInfo`, `ErrorRenderer`, `ProblemRenderer`, `ClientInfo`, `Scheme`, `ForwardedConfig`, `ForwardStrategy`, `TrustedProxies`, `ProxyParseError`, `App::serve_tls` (feature `tls`) |
+| `oxbloom-macros` | Procedural macros | `#[controller]`, `#[get]`, `#[post]`, `#[put]`, `#[patch]`, `#[delete]`, `#[head]`, `#[options]`, `#[component]`, `#[configuration]`, `#[bean]` (with condition options), `#[auto_configuration]` (used through `oxbloom-boot`), `#[scheduling]`, `#[scheduled]` and `#[retryable]` (used through `oxbloom-tasks`) and `#[derive(Validate)]` (used through `oxbloom-validation`) |
+| `oxbloom-web` | Router, request/response, Hyper server, filters | `App`, `Router`, `RouterConfig`, `Route`, `Request`, `Response`, `IntoResponse`, `Controller`, `RouteError`, `Filter`, `Next`, `Ordered`, `order` (with `order::CORS`, `order::NEGOTIATION` and `order::COMPRESSION`), `RequestLogFilter`, `CorsConfig`, `CorsFilter`, `CorsError`, `CompressionConfig`, `CompressionLevel`, `CompressionFilter`, `codecs`, `StaticResources`, `ResourceSource`, `DiskResources`, `EmbeddedResources`, `Resource`, `ResourceError`, `Json` and `JsonBody` (feature `json`), `HttpError`, `ErrorValue`, `ErrorAttributes`, `RequestInfo`, `ErrorRenderer`, `ProblemRenderer`, `ClientInfo`, `Scheme`, `ForwardedConfig`, `ForwardStrategy`, `TrustedProxies`, `ProxyParseError`, `App::serve_tls` (feature `tls`), `Request::json_valid` and `impl From<ValidationErrors> for HttpError` (feature `validation`) |
 | `oxbloom-di` | Singleton dependency injection: traits, collections, lifecycle, lazy beans, bean factories, profiles, conditions and groups | `ContainerBuilder`, `Container`, `Resolver`, `Component`, `Configuration`, `Lifecycle`, `ShutdownReport`, `DestroyFailure`, `Inject`, `BeanFn`, `TryBeanFn`, `DiError`, `ErrorSource`, `Environment`, `ConditionContext`, `ConditionOutcome`, `Conditions`, `ConditionReport`, `ConditionRecord` |
 | `oxbloom-config` | Typed config: TOML + imports, profiles, env and CLI sources, placeholders, origins | `Config`, `ConfigBuilder`, `Secret`, `ConfigError`, `Origin`, `DataSize`, `ConfigWarning` |
 | `oxbloom-security` | Filter-chain security, JWT resource server, password login with HTTP Basic, sessions, form login, remember-me, method security, OAuth2 and OpenID Connect login | `HttpSecurity`, `PasswordEncoder`, `Argon2PasswordEncoder`, `DelegatingPasswordEncoder`, `UserDetails`, `UserDetailsService`, `InMemoryUserDetailsService`, `DaoAuthenticationProvider`, `SecurityFilterChain`, `JwtDecoderBuilder`, `JwksSource`, `Authentication`, `jwt_decoder_from_config`, `jwks_ssl_bundle`, `Session`, `SessionFilter`, `SessionStore`, `CookieSessionBackend`, `FormLogin`, `FormLoginConfig`, `is_safe_redirect_target`, `ReqwestJwksFetcher` with `with_tls` and `with_client` (feature `jwks`), `OAuth2Login`, `OAuth2Settings`, `ClientRegistration`, `ProviderConfig` and `ClientAuthentication` (feature `oauth2`) |
@@ -23,8 +23,9 @@ Only what is implemented and tested is documented as available. Anything else is
 | `oxbloom-http-client` | Outbound HTTP: the `HttpClient` trait, requests and responses, a `reqwest` client with safe defaults, retry for idempotent requests, interceptors, the `http.client.*` settings | `HttpClient`, `Request`, `Response`, `Body`, `HttpClientError`, `Interceptor`, `InterceptedClient`, `ClientBuilder` and `ReqwestClient` (feature `reqwest`), `RetryingClient` (feature `retry`), `HttpClientSettings` (feature `config`) |
 | `oxbloom-data` | Pooled SQL on `sqlx` for PostgreSQL, MySQL and SQLite: the `data.*` settings, lazy pools in a `DataSources` registry, explicit transactions with savepoints and per-driver options, retry after serialization failures, fixed error text | `DataSources`, `DataSettings`, `SourceSettings`, `Driver`, `SslMode`, `TlsMaterial`, `DataError`, `SourceError`, `transaction`, `TransactionOptions`, `Isolation`, `TransactionError`, `TransactionDatabase`, `RetryableError`, `transaction_with_retry` (feature `retry`), `PROPERTIES`, `sqlx` |
 | `oxbloom-observability` | Metrics: a `MeterRegistry` of counters, gauges and timers with name, tag and size limits, the Prometheus text renderer and, with the feature `web`, a per-route request timer. Tracing: a W3C trace context, a request span and, with the feature `http-client`, trace propagation to outgoing calls | `MeterRegistry`, `Counter`, `Gauge`, `Timer`, `TimerGuard`, `Tags`, `MeterError`, `MetricsSettings`, `Limits`, `MeterView`, `Measurement`, `MetricsFilter` (feature `web`), `TraceId`, `SpanId`, `TraceContext`, `TraceParseError`, `TracingFilter`, `TracingSettings`, `SpanSink`, `FinishedSpan`, `OtlpSettings` (feature `tracing`), `TracePropagation` (feature `http-client`), `OtlpExporter` (feature `otlp`) |
+| `oxbloom-validation` | Validation: the `Validate` trait and `#[derive(Validate)]` with the rules `length`, `range`, `pattern`, `email`, `required`, `custom` and `nested`, a bounded collector and errors that never hold the input value | `Validate`, `Validator`, `Limits`, `FieldError`, `ValidationErrors`, `CustomError`, `HasLength`, `PATTERN_MAX_INPUT`, `REGEX_SIZE_LIMIT` |
 | `oxbloom-cli` | `oxbloom` binary: project generator | `new`, `list` |
-| `examples/todos` | A CRUD REST API on the web, security and logging stack (controller with `#[post]`, `#[get]`, `#[put]`, `#[patch]`, `#[delete]`, a thread-safe in-memory store, `Json<T>` and `Request::json`, `tracing` events at the target `todos`, a scheduled cleanup task) | `cargo run -p todos -- --server.port=0` or `make run-todos` |
+| `examples/todos` | A CRUD REST API on the web, security and logging stack (controller with `#[post]`, `#[get]`, `#[put]`, `#[patch]`, `#[delete]`, a thread-safe in-memory store, `Json<T>` for its answers, `Request::json_valid` (feature `validation` of `oxbloom-web`) for its bodies, `tracing` events at the target `todos`, a scheduled cleanup task) | `cargo run -p todos -- --server.port=0` or `make run-todos` |
 | `examples/hello` | A small application that uses the current features (configuration and beans, trait injection, lifecycle, runners, listeners, exit codes, security and `WebServer` auto-configured through a `SecurityCustomizer` and a `dyn Controller`, a custom failure analyzer, an auto-configuration with a user override) | `cargo run -p hello -- --server.port=0` |
 
 Feature flags: `oxbloom-web/json` (default) adds `Json`, `JsonBody`, `Request::json` and the built-in `Accept` check; `oxbloom-web/gzip`, `brotli` and `zstd` enable one codec each of the compression filter and `oxbloom-web/compression` (default) enables all three (CORS and static resources need no feature); `oxbloom-web/di` adds `App::controller` and `AppError`. `oxbloom-config/di`
@@ -42,7 +43,7 @@ SSL bundle errors. `oxbloom-web/tls` adds `App::serve_tls`. `oxbloom-ssl/di` imp
 `oxbloom_di::Lifecycle` for `SslBundles`. `oxbloom-boot/actuator` (it turns `web` on) enables `oxbloom-actuator/web` and adds
 `ActuatorAutoConfiguration`; with `logging` or `ssl` it also enables `oxbloom-actuator/logging` or
 `oxbloom-actuator/ssl`. `oxbloom-boot/metrics` (it turns `actuator` on) enables `oxbloom-actuator/metrics` and `oxbloom-observability/web` and adds `MetricsAutoConfiguration`, and `oxbloom-actuator/metrics` (it turns `web` on) adds `ActuatorController::with_metrics`; `oxbloom-observability/web` adds `MetricsFilter`; `oxbloom-observability/tracing` (it turns `web` on and adds `tokio` with only `rt`) adds `TraceContext`, `TracingFilter` and `TracingSettings`, and `oxbloom-observability/http-client` (it turns `tracing` on) adds `TracePropagation`; `oxbloom-observability/otlp` (it turns `http-client` on and adds `serde_json`, `http` and the `sync` and `time` features of `tokio`) adds `OtlpExporter` and makes `OtlpSettings` read the `management.tracing.otlp` keys; `oxbloom-boot/otlp` (it turns on `tracing`, `http-client` and `oxbloom-observability/otlp`) adds `OtlpExporterService` and the exporter wiring of `TracingAutoConfiguration`; `oxbloom-boot/tracing` (it turns `web` on) enables `oxbloom-observability/tracing` and `oxbloom-actuator?/tracing` and adds `TracingAutoConfiguration`, and `oxbloom-actuator/tracing` accepts the `management.tracing` keys; `oxbloom-boot/tasks` adds `oxbloom-tasks`, `TasksAutoConfiguration`, `RetryAutoConfiguration` and
-`SchedulerService`; the macros `#[scheduling]`, `#[scheduled]` and `#[retryable]` have no feature flag. `oxbloom-http-client/json` (default) adds `Body::Json`; `reqwest` (default) adds `ClientBuilder` and `ReqwestClient`; `retry` adds `RetryingClient` and `oxbloom-tasks`; `config` (it implies `reqwest` and `retry`) adds `HttpClientSettings`. `oxbloom-boot/http-client` enables `oxbloom-http-client/config` and adds `HttpClientAutoConfiguration` and a built-in analyzer for invalid `http.client` configuration; `oxbloom-test/http-client` adds `MockHttpClient` and `MockResponse`. `oxbloom-data/postgres`, `mysql` and `sqlite` turn on the `sqlx` driver and rustls with `aws-lc-rs` and the platform roots; `oxbloom-data/retry` adds `transaction_with_retry` and does not change `transaction`. `oxbloom-boot/data-postgres`, `data-mysql` and `data-sqlite` enable `oxbloom-data` with that driver and `retry` and add `DataAutoConfiguration`, `DataService`, the default pool bean and a built-in analyzer for invalid `data` configuration; with `actuator` they enable `oxbloom-actuator/data` (`DataHealthIndicator`). `oxbloom-test/data` adds `TestDatabase` over SQLite (it turns on `oxbloom-boot/data-sqlite`); `data-postgres` and `data-mysql` add the server-backed databases. `oxbloom-test/tls` adds `TestClient::connect_tls` and
+`SchedulerService`; the macros `#[scheduling]`, `#[scheduled]` and `#[retryable]` have no feature flag. `oxbloom-http-client/json` (default) adds `Body::Json`; `reqwest` (default) adds `ClientBuilder` and `ReqwestClient`; `retry` adds `RetryingClient` and `oxbloom-tasks`; `config` (it implies `reqwest` and `retry`) adds `HttpClientSettings`. `oxbloom-boot/http-client` enables `oxbloom-http-client/config` and adds `HttpClientAutoConfiguration` and a built-in analyzer for invalid `http.client` configuration; `oxbloom-test/http-client` adds `MockHttpClient` and `MockResponse`. `oxbloom-data/postgres`, `mysql` and `sqlite` turn on the `sqlx` driver and rustls with `aws-lc-rs` and the platform roots; `oxbloom-data/retry` adds `transaction_with_retry` and does not change `transaction`. `oxbloom-boot/data-postgres`, `data-mysql` and `data-sqlite` enable `oxbloom-data` with that driver and `retry` and add `DataAutoConfiguration`, `DataService`, the default pool bean and a built-in analyzer for invalid `data` configuration; with `actuator` they enable `oxbloom-actuator/data` (`DataHealthIndicator`). `oxbloom-test/data` adds `TestDatabase` over SQLite (it turns on `oxbloom-boot/data-sqlite`); `data-postgres` and `data-mysql` add the server-backed databases. `oxbloom-web/validation` (off by default; it turns on `json`) adds `Request::json_valid` and `impl From<ValidationErrors> for HttpError`; `oxbloom-validation` has no features. `oxbloom-test/tls` adds `TestClient::connect_tls` and
 `RunningApp::client_tls`. With either
 feature, `oxbloom_boot::auto_configurations()` lists the auto-configurations of the enabled
 features. `oxbloom-boot` always enables `oxbloom-config/di`.
@@ -477,6 +478,41 @@ assert_eq!(CacheAutoConfig::after(), [ConfigRef::of::<DataSourceAutoConfig>()]);
 assert!(DataSourceAutoConfig::before().is_empty());
 ```
 
+#### `#[derive(Validate)]` (used through `oxbloom_validation`)
+
+Derives `oxbloom_validation::Validate` for a struct with named fields from its `#[validate(..)]` rules: `length(min, max)`,
+`range(min, max)`, `pattern = ".."`, `email`, `required` (only on `Option<T>`), `custom = "path::to::fn"` (may repeat; on the
+struct it checks `&Self` after every field) and `nested`. Patterns are parsed at compile time with `regex-syntax`. The
+path of a field is the name serde reads: `rename`, `rename_all` and `flatten` are honoured, `skip` and
+`skip_deserializing` fields cannot carry rules, and `rename_all_fields`, `transparent`, `from` and `try_from` on the struct
+are compile errors. The derive registers `serde` as a helper attribute next to `validate`. Enums, tuple and unit
+structs, unions and generic structs are compile errors. The generated code names `::oxbloom_validation`, so the
+dependency must not be renamed. The full list of rules, messages and compile errors is in
+[section 4.18](#418-oxbloom-validation) and the [guide](guide/32-validation.md#validation).
+
+```rust
+use oxbloom_validation::{CustomError, Validate};
+
+fn not_blank(value: &str) -> Result<(), CustomError> {
+    if value.trim().is_empty() {
+        return Err(CustomError::with_code("blank", "must not be blank"));
+    }
+    Ok(())
+}
+
+#[derive(Validate)]
+struct NewTodo {
+    #[validate(custom = "not_blank", length(max = 200))]
+    title: String,
+    #[validate(range(min = 1, max = 5))]
+    priority: Option<u8>,
+}
+
+let errors = NewTodo { title: " ".to_owned(), priority: Some(9) }.validate().unwrap_err();
+assert_eq!(errors.errors()[0].code(), "blank");
+assert_eq!(errors.errors()[1].message(), "must be between 1 and 5");
+```
+
 ### 4.3 `oxbloom-web`
 
 Imports for this section:
@@ -854,6 +890,48 @@ assert_eq!(order::NEGOTIATION, -250);
 assert!(order::ERROR_HANDLING < order::NEGOTIATION && order::NEGOTIATION < order::BODY_LIMIT);
 ```
 
+#### `Request::json_valid` and `From<ValidationErrors> for HttpError` (feature `validation`, off by default)
+
+`Request::json_valid::<T: DeserializeOwned + Validate>() -> Result<T, HttpError>` parses the body like `Request::json`
+(the same 415 and 400, and no rule runs for a body that did not parse) and then calls `Validate::validate` with the
+default limits. A broken rule is a 422 problem: `type` `about:blank`, `title` `Unprocessable Entity`, the `detail`
+`request body failed validation` and the member `errors`, a list of `{"field": .., "code": .., "message": ..}` objects in
+validation order (`field` is `""` for an error of the whole body). `"truncated": true` is added only when the list was
+cut at 100 errors. `impl From<ValidationErrors> for HttpError` builds the same problem, so `value.validate()?` works in
+a handler. The feature `validation` is `["json", "dep:oxbloom-validation"]`; `oxbloom-web` does not re-export
+`oxbloom_validation`, so the application depends on it directly. See [section 4.18](#418-oxbloom-validation).
+
+```rust
+use http::{HeaderValue, header};
+use oxbloom_validation::Validate;
+use oxbloom_web::{ErrorAttributes, ErrorValue, HttpError, HttpMethod, IntoResponse, Request};
+use serde::Deserialize;
+
+#[derive(Deserialize, Validate)]
+struct NewItem {
+    #[validate(length(min = 1, max = 20))]
+    name: String,
+}
+
+let mut req = Request::new(HttpMethod::Post, "/items");
+req.headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+req.body = r#"{"name":"tea"}"#.into();
+assert_eq!(req.json_valid::<NewItem>().unwrap().name, "tea");
+
+req.body = r#"{"name":""}"#.into();
+let res = req.json_valid::<NewItem>().err().unwrap().into_response();
+assert_eq!(res.status(), 422);
+let attrs = res.extensions().get::<ErrorAttributes>().unwrap();
+assert_eq!(attrs.detail.as_deref(), Some("request body failed validation"));
+assert!(matches!(attrs.extensions[0].1, ErrorValue::List(_)));
+
+req.body = r#"{"name":"#.into();
+assert_eq!(req.json_valid::<NewItem>().err().unwrap().into_response().status(), 400);
+```
+
+`errors` and `truncated` are not reserved extension keys: a handler that adds `.with("errors", ..)` to this error
+writes a duplicate key.
+
 #### `HttpError`, `ErrorValue`, `ErrorAttributes`, `IntoResponse for Result<T, E>`
 
 `HttpError::new(status)` builds an error; `.title(..)`, `.detail(..)`, `.type_uri(..)` and `.with(key, value)`
@@ -861,8 +939,7 @@ assert!(order::ERROR_HANDLING < order::NEGOTIATION && order::NEGOTIATION < order
 a response with that status, an empty body and an `ErrorAttributes` value in the response extensions. The
 built-in error filter renders it. `ErrorAttributes` has the public fields `status`, `title`, `detail`,
 `type_uri`, `extensions: Vec<(String, ErrorValue)>` and `internal: Option<String>` (set by the framework only,
-for example the panic message), and `ErrorAttributes::from_status(status)`. `ErrorValue` is `Str`, `Int` or
-`Bool`; it is `#[non_exhaustive]`, so a `match` outside `oxbloom-web` needs a wildcard arm.
+for example the panic message), and `ErrorAttributes::from_status(status)`. `ErrorValue` is `Str`, `Int`, `Bool`, `List(Vec<ErrorValue>)` or `Map(Vec<(String, ErrorValue)>)`; it is `#[non_exhaustive]`, so a `match` outside `oxbloom-web` needs a wildcard arm, and a custom `ErrorRenderer` must handle `List` and `Map` or skip them. `ProblemRenderer` escapes every string and map key, writes at most 8 levels (a top-level extension value is level 1; a value at level 9 is `null`) and drops the five built-in member names only as top-level keys.
 
 `IntoResponse` is implemented for `Result<T, E>` where `T: IntoResponse` and `E: IntoResponse`. An application
 error type maps to a response by implementing `IntoResponse`, usually through an `HttpError`.
@@ -888,7 +965,7 @@ assert_eq!(ErrorValue::from(true), ErrorValue::Bool(true));
 Rules: an author `detail` is always shown. A response that already has a body is never rewritten, not even
 when it carries `ErrorAttributes`. A `HEAD` answer carries the status and headers but no body. Every bodiless 4xx
 or 5xx response is rendered too (with attributes derived from the status). Extension values are strings,
-integers and booleans; two `with` calls with the same key can produce two members; an extension whose key is
+integers, booleans, lists and maps; two `with` calls with the same key can produce two members; an extension whose key is
 `type`, `title`, `status`, `detail` or `instance` is dropped by `ProblemRenderer`. A status without a reason
 phrase (499, 599) renders an empty `title`. `ErrorAttributes` on a 2xx or 3xx response is rendered as
 problem+json. The rendered response drops the extensions of the original response.
@@ -7492,6 +7569,152 @@ An application's own `TracingFilter` bean gets no sink (call `with_sink` with th
 feature, a `management.tracing.otlp` section fails the build with an error that names the feature. The guide is
 [Exporting spans (OTLP)](guide/31-tracing.md#exporting-spans-otlp) and the decisions are in
 [ADR 0100](adr/0100-otlp-export.md).
+
+### 4.18 `oxbloom-validation`
+
+Validation for request bodies and other values (module M4). The crate depends on `oxbloom-macros` (the derive), `regex`
+(linear time, no `ring`) and `tracing` only; it has no `serde` and no web crate. In `oxbloom-web`, the feature `validation`
+adds `Request::json_valid` (see [section 4.3](#43-oxbloom-web)). The guide chapter is
+[Validation](guide/32-validation.md#validation) and the decisions are in [ADR 0101](adr/0101-validation.md). Rules to remember:
+
+- No `FieldError`, message, `Display`, `Debug`, log line or problem body holds an input value, the length of an input, a map key or a regex capture.
+- Codes: `length`, `range`, `pattern`, `email`, `required`, `custom` and `depth`. Messages: `required` "must not be missing", `pattern` "has an invalid format", `email` "must be a valid email address", `depth` "is nested too deeply", `length` "must have at least {min} and at most {max} {unit}" (also "at least", "at most" and "exactly" forms) and `range` "must be between {min} and {max}" (also "at least" and "at most").
+- `Limits::default()` is `max_errors` 100, `max_depth` 32 and `max_path_bytes` 256. `PATTERN_MAX_INPUT` is 4096 bytes and `REGEX_SIZE_LIMIT` is 1 MiB.
+- Paths are `a.b[2].c`; an error of the root has the path `""`; a map value is `[n]` by sorted position, never by key.
+
+#### `Validate`, `Validate::validate`, `Validate::validate_with`
+
+`validate_into(&self, v: &mut Validator<'_>)` records the errors of a value; `validate()` runs it with `Limits::default()`
+and `validate_with(limits)` with other limits. The result is `Err` when at least one error is held or was dropped. The trait
+is implemented for `Option<T>`, `Box<T>`, `Arc<T>`, `[T]`, `Vec<T>`, `VecDeque<T>`, `BTreeMap<K, V>` and `HashMap<K, V, S>`
+(`K: Ord`) when the item type implements it; these add no nesting level. `pub use oxbloom_macros::Validate` re-exports the
+derive under the same name.
+
+```rust
+use oxbloom_validation::{CustomError, Limits, Validate, Validator};
+
+struct Tags(Vec<String>);
+
+impl Validate for Tags {
+    fn validate_into(&self, v: &mut Validator<'_>) {
+        for (i, tag) in self.0.iter().enumerate() {
+            if tag.is_empty() {
+                v.index(i, |v| v.error(CustomError::new("must not be empty")));
+            }
+        }
+    }
+}
+
+let tags = Tags(vec![String::new(); 5]);
+assert_eq!(tags.validate().unwrap_err().errors()[1].path(), "[1]");
+let errors = tags.validate_with(Limits::default().max_errors(2)).unwrap_err();
+assert_eq!(errors.len(), 2);
+assert!(errors.is_truncated());
+```
+
+#### `Validator`: `field`, `index`, `error`, `nested`, `is_full`
+
+`field(name: &'static str, f)` and `index(n, f)` run `f` with a segment added to the path; `error(CustomError)` records an
+error at the current path; `nested(&value)` validates one level deeper and, at `max_depth`, records one `depth` error and
+does not visit the value (an empty container at the limit reports it too); `is_full()` is `true` once `max_errors` errors are
+held. A rule still runs while the list is full until the first further failure, which sets `truncated`.
+
+```rust
+use oxbloom_validation::{CustomError, Limits, Validate, Validator};
+
+struct Address { city: String }
+struct Customer { address: Address }
+
+impl Validate for Address {
+    fn validate_into(&self, v: &mut Validator<'_>) {
+        if self.city.is_empty() {
+            v.field("city", |v| v.error(CustomError::new("must not be empty")));
+        }
+    }
+}
+
+impl Validate for Customer {
+    fn validate_into(&self, v: &mut Validator<'_>) {
+        v.field("address", |v| v.nested(&self.address));
+    }
+}
+
+let customer = Customer { address: Address { city: String::new() } };
+assert_eq!(customer.validate().unwrap_err().errors()[0].path(), "address.city");
+let errors = customer.validate_with(Limits::default().max_depth(0)).unwrap_err();
+assert_eq!(errors.errors()[0].code(), "depth");
+```
+
+#### `Limits`
+
+`#[non_exhaustive]` with the public fields `max_errors`, `max_depth` and `max_path_bytes`, `Default`, and the setters
+`max_errors(n)`, `max_depth(n)` and `max_path_bytes(n)`, each returning `Limits`. `max_errors(0)` keeps no error and any failure
+only sets `truncated`; `max_depth(0)` reports `depth` at the first `nested`; `max_path_bytes` is raised to at least 3. A path
+over the limit is cut at a segment boundary and ends in `...`.
+
+```rust
+use oxbloom_validation::Limits;
+
+let limits = Limits::default();
+assert_eq!((limits.max_errors, limits.max_depth, limits.max_path_bytes), (100, 32, 256));
+assert_eq!(Limits::default().max_path_bytes(0).max_path_bytes, 3);
+```
+
+#### `FieldError`, `ValidationErrors`
+
+`FieldError` has `path() -> &str`, `code() -> &'static str` and `message() -> &str`. `ValidationErrors` is
+`#[non_exhaustive]` with `errors() -> &[FieldError]`, `is_truncated()`, `len()` and `is_empty()`; it implements
+`std::error::Error` and its `Display` is "validation failed: 1 error" or "validation failed: N errors".
+
+```rust
+use oxbloom_validation::{CustomError, Validate, Validator};
+
+struct Body;
+
+impl Validate for Body {
+    fn validate_into(&self, v: &mut Validator<'_>) {
+        v.error(CustomError::with_code("closed", "the shop is closed"));
+    }
+}
+
+let errors = Body.validate().unwrap_err();
+assert_eq!(errors.to_string(), "validation failed: 1 error");
+assert_eq!(errors.errors()[0].path(), "");
+assert_eq!(errors.errors()[0].code(), "closed");
+```
+
+#### `CustomError`
+
+`CustomError::new(message: &'static str)` has the code `custom`; `CustomError::with_code(code: &'static str, message: &'static str)`
+takes a code that matches `[a-z][a-z0-9_]{0,31}`, otherwise `custom` is used. Both are `const fn` and take only
+`&'static str`, so a value cannot be formatted into a message; `code()` and `message()` read them back.
+
+```rust
+use oxbloom_validation::CustomError;
+
+assert_eq!(CustomError::new("must be a weekday").code(), "custom");
+assert_eq!(CustomError::with_code("blank", "must not be blank").code(), "blank");
+assert_eq!(CustomError::with_code("Not-Valid", "must not be blank").code(), "custom");
+```
+
+#### `HasLength`, `PATTERN_MAX_INPUT`, `REGEX_SIZE_LIMIT`
+
+`HasLength` is the trait behind the `length` rule, with the constants `UNIT_ONE` and `UNIT_MANY` for the message. It is
+implemented for `str`, `String`, `[T]`, `Vec<T>`, `VecDeque<T>`, `BTreeSet<T>`, `HashSet<T, S>`, `BTreeMap<K, V>`,
+`HashMap<K, V, S>` and for references, `Box`, `Arc` and `Cow` of those; the unit is "character" or "characters" for strings
+and "element" or "elements" for collections. `PATTERN_MAX_INPUT` (4096) is the longest input the `pattern` rule matches;
+`REGEX_SIZE_LIMIT` (`1 << 20`) is the size limit of a compiled pattern and of its lazy DFA. A pattern that fails to build
+fails its field closed and logs one `error` event at the target `oxbloom::validation` with the fields `type_name`, `field`
+and `reason`, never the regex or an input.
+
+```rust
+use oxbloom_validation::{HasLength, PATTERN_MAX_INPUT, REGEX_SIZE_LIMIT};
+
+assert_eq!(<String as HasLength>::UNIT_MANY, "characters");
+assert_eq!(<Vec<u8> as HasLength>::UNIT_ONE, "element");
+assert_eq!(PATTERN_MAX_INPUT, 4096);
+assert_eq!(REGEX_SIZE_LIMIT, 1 << 20);
+```
 
 ## 5. Recipe: a complete small service
 

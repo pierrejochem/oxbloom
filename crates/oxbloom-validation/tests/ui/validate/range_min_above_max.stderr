@@ -1,0 +1,5 @@
+error: `range` on the field `quantity` has `min` greater than `max`
+ --> tests/ui/validate/range_min_above_max.rs:5:28
+  |
+5 |     #[validate(range(min = 10, max = -1))]
+  |                            ^^

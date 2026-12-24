@@ -71,6 +71,20 @@ jobs:
           fi
       - name: oxbloom-observability with all features
         run: cargo test -p oxbloom-observability --all-features
+      - name: oxbloom-validation with default features
+        run: cargo test -p oxbloom-validation
+      - name: oxbloom-web with the validation feature
+        run: cargo test -p oxbloom-web --features validation
+      - name: oxbloom-web with the validation feature and no default features
+        run: cargo test -p oxbloom-web --no-default-features --features validation
+      - name: The validation trees hold no ring crate
+        run: |
+          crates=$( { cargo tree -e features -p oxbloom-validation --prefix none; cargo tree -e features -p oxbloom-web -F validation --prefix none; } | awk '{print $1}' | sort -u | grep -Ex ring || true)
+          if [ -n "$crates" ]; then
+            echo "unexpected crates in the validation feature trees:"
+            echo "$crates"
+            exit 1
+          fi
       - name: oxbloom-actuator with all features
         run: cargo test -p oxbloom-actuator --all-features
       - name: oxbloom-actuator builds with each feature

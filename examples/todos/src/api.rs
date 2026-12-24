@@ -9,14 +9,18 @@
 //! | `PATCH /api/todos/{id}` | 200, any of `title`, `done` |
 //! | `DELETE /api/todos/{id}` | 204, empty body |
 //!
-//! Bodies are read with `Request::json` and answers are built with `Json<T>`.
-//! A request body needs `Content-Type: application/json`, otherwise the answer
+//! Bodies are read and checked with `Request::json_valid` and answers are built with
+//! `Json<T>`. A request body needs `Content-Type: application/json`, otherwise the answer
 //! is 415.
 //!
 //! Errors are `HttpError` values, rendered as `application/problem+json`: 400
 //! for an unparsable body, a bad `done` filter or a non-numeric id, 404 for an
 //! unknown id (also for `PUT` and `PATCH`, which never create), 415 for a wrong
-//! `Content-Type` and 422 for an empty or blank title. For example
+//! `Content-Type` and 422 for a body that breaks a rule: a blank title or one over 200
+//! characters. The 422 problem has the `detail` "request body failed validation" and an `errors`
+//! list with one `field`, `code` and `message` per failing field, for example
+//! `{"field":"title","code":"blank","message":"must not be blank"}`; it never repeats a value from
+//! the body. A 404 looks like
 //! `{"type":"about:blank","title":"Not Found","status":404,"detail":"no todo with this id","instance":"/api/todos/99"}`.
 
 use std::sync::Arc;
@@ -25,28 +29,41 @@ use http::{HeaderValue, StatusCode, header};
 use oxbloom_boot::SecurityCustomizer;
 use oxbloom_di::component;
 use oxbloom_security::{HttpSecurity, RequestSecurityExt, RequestSessionExt, SessionRegistry};
+use oxbloom_validation::{CustomError, Validate};
 use oxbloom_web::{HttpError, IntoResponse, Json, Request, Response, controller};
 use serde::{Deserialize, Serialize};
 
 use crate::admin::TodoAdmin;
 use crate::todo::TodoStore;
 
+/// The rule for a title: it must hold at least one character that is not whitespace.
+fn not_blank(title: &str) -> Result<(), CustomError> {
+    if title.trim().is_empty() {
+        Err(CustomError::with_code("blank", "must not be blank"))
+    } else {
+        Ok(())
+    }
+}
+
 /// The body of `POST`.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Validate)]
 struct NewTodo {
+    #[validate(custom = "not_blank", length(max = 200))]
     title: String,
 }
 
 /// The body of `PUT`.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Validate)]
 struct FullTodo {
+    #[validate(custom = "not_blank", length(max = 200))]
     title: String,
     done: bool,
 }
 
 /// The body of `PATCH`.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Validate)]
 struct TodoChanges {
+    #[validate(custom = "not_blank", length(max = 200))]
     title: Option<String>,
     done: Option<bool>,
 }
@@ -74,13 +91,6 @@ struct Visits {
 fn not_found() -> Response {
     HttpError::new(StatusCode::NOT_FOUND)
         .detail("no todo with this id")
-        .into_response()
-}
-
-/// A 422 as an `HttpError`; the error filter renders it as problem+json.
-fn blank_title() -> Response {
-    HttpError::new(StatusCode::UNPROCESSABLE_ENTITY)
-        .detail("the title must not be empty")
         .into_response()
 }
 
@@ -402,13 +412,10 @@ impl TodoController {
     /// route path means the controller's base path.
     #[post("")]
     async fn create(&self, req: Request) -> Response {
-        let body: NewTodo = match req.json() {
+        let body: NewTodo = match req.json_valid() {
             Ok(b) => b,
             Err(err) => return err.into_response(),
         };
-        if body.title.trim().is_empty() {
-            return blank_title();
-        }
         let todo = self.store.create(body.title);
         tracing::info!(target: "todos", id = todo.id, "created todo");
         let mut res = (StatusCode::CREATED, Json(&todo)).into_response();
@@ -460,13 +467,10 @@ impl TodoController {
             Ok(id) => id,
             Err(err) => return err.into_response(),
         };
-        let body: FullTodo = match req.json() {
+        let body: FullTodo = match req.json_valid() {
             Ok(b) => b,
             Err(err) => return err.into_response(),
         };
-        if body.title.trim().is_empty() {
-            return blank_title();
-        }
         match self.store.replace(id, body.title, body.done) {
             Some(todo) => {
                 tracing::info!(target: "todos", id, "updated todo");
@@ -483,13 +487,10 @@ impl TodoController {
             Ok(id) => id,
             Err(err) => return err.into_response(),
         };
-        let body: TodoChanges = match req.json() {
+        let body: TodoChanges = match req.json_valid() {
             Ok(b) => b,
             Err(err) => return err.into_response(),
         };
-        if body.title.as_deref().is_some_and(|t| t.trim().is_empty()) {
-            return blank_title();
-        }
         match self.store.patch(id, body.title, body.done) {
             Some(todo) => {
                 tracing::info!(target: "todos", id, "updated todo");

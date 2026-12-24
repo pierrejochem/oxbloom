@@ -63,7 +63,7 @@ async fn get_todo(req: Request) -> Result<String, HttpError> {
 }
 ```
 
-`IntoResponse` is implemented for `Result<T, E>` when both sides implement it. An application error enum maps to a response by implementing `IntoResponse` itself, usually by turning its variants into an `HttpError`. The builder methods are `title`, `detail`, `type_uri` and `with(key, value)`; `with` adds an extension member whose value is a string, an integer or a boolean.
+`IntoResponse` is implemented for `Result<T, E>` when both sides implement it. An application error enum maps to a response by implementing `IntoResponse` itself, usually by turning its variants into an `HttpError`. The builder methods are `title`, `detail`, `type_uri` and `with(key, value)`; `with` adds an extension member whose value is a string, an integer, a boolean, a list (`ErrorValue::List`) or a map (`ErrorValue::Map`). The renderer writes lists and maps with its own escaping, at most 8 levels deep (a top-level extension value is level 1, and a value at level 9 is written as `null`); the five built-in member names are dropped only as top-level keys, and keys inside a map are kept.
 
 The answer is `application/problem+json` (RFC 9457):
 
@@ -77,7 +77,7 @@ The answer is `application/problem+json` (RFC 9457):
 - A response that already has a body is never rewritten, not even when it carries error attributes. A handler can still return its own error body.
 - A `HEAD` request that ends in an error gets the status and the headers, with no body.
 
-To change the shape, implement `ErrorRenderer` (`fn render(&self, attrs: &ErrorAttributes, info: &RequestInfo) -> Response`) and register it as a `dyn ErrorRenderer` bean (the default `ProblemRenderer` has `on_missing_bean`, so yours wins), or call `App::error_renderer` without boot. An `Arc` of a renderer, also an `Arc<dyn ErrorRenderer>`, is a renderer too, so a shared one can be passed to `App::error_renderer` as it is. `RequestInfo` holds the method and the path.
+To change the shape, implement `ErrorRenderer` (`fn render(&self, attrs: &ErrorAttributes, info: &RequestInfo) -> Response`) and register it as a `dyn ErrorRenderer` bean (the default `ProblemRenderer` has `on_missing_bean`, so yours wins), or call `App::error_renderer` without boot. An `Arc` of a renderer, also an `Arc<dyn ErrorRenderer>`, is a renderer too, so a shared one can be passed to `App::error_renderer` as it is. `RequestInfo` holds the method and the path. `ErrorValue` is `#[non_exhaustive]`, so a renderer that matches it needs a wildcard arm, and it must handle `ErrorValue::List` and `ErrorValue::Map` (or skip them), because the 422 answer of [validation](32-validation.md#validated-json-bodies) carries its `errors` member as a list of maps.
 
 ```rust
 use std::sync::Arc;

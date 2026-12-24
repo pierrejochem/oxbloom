@@ -1,0 +1,5 @@
+error[E0308]: mismatched types
+ --> tests/ui/validate/custom_error_cannot_carry_a_value.rs:5:37
+  |
+5 |         return Err(CustomError::new(format!("bad {value}")));
+  |                                     ^^^^^^^^^^^^^^^^^^^^^^ expected `&str`, found `String`

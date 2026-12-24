@@ -1,0 +1,5 @@
+error: `range` on the field `quantity` takes integer or float literals of the field's type as bounds, e.g. `range(min = 1, max = 10)` or `range(min = 0.0)`
+ --> tests/ui/validate/range_wrong_type.rs:5:28
+  |
+5 |     #[validate(range(max = "ten"))]
+  |                            ^^^^^

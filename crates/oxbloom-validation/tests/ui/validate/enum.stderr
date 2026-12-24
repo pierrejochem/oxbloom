@@ -1,0 +1,5 @@
+error: `#[derive(Validate)]` supports structs with named fields only; implement `Validate` by hand for this type
+ --> tests/ui/validate/enum.rs:4:1
+  |
+4 | enum Shape {
+  | ^^^^

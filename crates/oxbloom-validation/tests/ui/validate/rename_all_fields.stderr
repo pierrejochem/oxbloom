@@ -1,0 +1,5 @@
+error: `rename_all_fields` is not supported by `#[derive(Validate)]`, which derives structs only; use `rename_all` on the struct
+ --> tests/ui/validate/rename_all_fields.rs:5:9
+  |
+5 | #[serde(rename_all_fields = "camelCase")]
+  |         ^^^^^^^^^^^^^^^^^

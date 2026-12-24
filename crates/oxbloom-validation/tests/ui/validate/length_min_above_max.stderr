@@ -1,0 +1,5 @@
+error: `length` on the field `name` has `min` greater than `max`
+ --> tests/ui/validate/length_min_above_max.rs:5:29
+  |
+5 |     #[validate(length(min = 5, max = 2))]
+  |                             ^
