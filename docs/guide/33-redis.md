@@ -87,7 +87,7 @@ Limits:
 
 - There is no per-user session limit and no `SessionRegistry` with this store. `security.session.max-sessions-per-user` fails the startup.
 - `security.session.max-sessions` does not apply. The memory is limited by the `maxmemory` settings of the server. An eviction policy can end sessions early, so use `noeviction`, or give the sessions enough memory, when that matters. With `noeviction`, the default of Redis, a full server refuses writes, so requests that write a session get a 503.
-- A logged-out session can come back when the server loses the `DEL`: after a restart from an older snapshot, or a failover to a replica that had not received it. The session then works until its TTL ends.
+- A logged-out session can come back when the server loses the `DEL`: after a restart from an older snapshot, or a failover to a replica that had not received it. The session then works again until it expires, and use keeps it alive up to the absolute timeout.
 - The session values are plain JSON in Redis, the CSRF token included, and the key holds the session id. Whoever can read the keys can take over the sessions. Use an ACL user, `rediss://` and a private network.
 
 The ACL user of the store needs these commands, on the keys that start with `redis.session.key-prefix`:
