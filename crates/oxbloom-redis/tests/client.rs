@@ -104,6 +104,25 @@ async fn unusable_material_is_a_tls_error() {
 }
 
 #[tokio::test]
+async fn trust_without_a_certificate_is_a_tls_error() {
+    let (chain, key) = {
+        let generated = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
+        (generated.cert.pem(), generated.signing_key.serialize_pem())
+    };
+    assert!(chain.starts_with("-----BEGIN CERTIFICATE-----"));
+    for pem in ["", "not PEM at all", key.as_str()] {
+        let material = TlsMaterial {
+            trust_pem: Some(pem.as_bytes().to_vec()),
+            identity: None,
+        };
+        assert_eq!(
+            refused("rediss://secret-host", Some(material)),
+            RedisError::Tls
+        );
+    }
+}
+
+#[tokio::test]
 async fn rediss_builds_with_and_without_material() {
     let url = settings("rediss://localhost");
     assert!(RedisClient::build(&url, None).is_ok());

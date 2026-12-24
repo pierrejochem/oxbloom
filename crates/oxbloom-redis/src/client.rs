@@ -3,10 +3,11 @@
 use std::fmt;
 use std::time::Duration;
 
-use redis::aio::{ConnectionManager, ConnectionManagerConfig};
+use redis::aio::ConnectionManagerConfig;
 use redis::{Client, ClientTlsConfig, ConnectionAddr, TlsCertificates};
+use rustls::pki_types::{CertificateDer, pem::PemObject};
 
-use crate::{RedisError, RedisSettings};
+use crate::{RedisConnection, RedisError, RedisSettings};
 
 /// The reconnect attempts after a failed one. Small, so that an outage does not keep a command
 /// waiting for a long series of delays.
@@ -98,14 +99,13 @@ impl fmt::Debug for TlsMaterial {
 /// ```
 #[derive(Clone)]
 pub struct RedisClient {
-    manager: ConnectionManager,
-    command_timeout: Duration,
+    connection: RedisConnection,
 }
 
 impl fmt::Debug for RedisClient {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("RedisClient")
-            .field("command_timeout", &self.command_timeout)
+            .field("command_timeout", &self.command_timeout())
             .finish_non_exhaustive()
     }
 }
@@ -163,6 +163,12 @@ impl RedisClient {
                     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
                 }
                 if let Some(material) = tls {
+                    // `redis` would accept it and then trust no server at all.
+                    let no_certificate =
+                        |pem: &Vec<u8>| CertificateDer::pem_slice_iter(pem).next().is_none();
+                    if material.trust_pem.as_ref().is_some_and(no_certificate) {
+                        return Err(RedisError::Tls);
+                    }
                     let certificates = TlsCertificates {
                         client_tls: material.identity.map(|(client_cert, client_key)| {
                             ClientTlsConfig {
@@ -186,19 +192,15 @@ impl RedisClient {
             .set_number_of_retries(RECONNECT_RETRIES)
             .set_connection_timeout(Some(settings.connect_timeout))
             .set_response_timeout(Some(settings.command_timeout));
-        let manager = ConnectionManager::new_lazy_with_config(client, config)
+        let connection = RedisConnection::new(client, config, settings.command_timeout)
             .map_err(|_| RedisError::Unreachable)?;
-        Ok(RedisClient {
-            manager,
-            command_timeout: settings.command_timeout,
-        })
+        Ok(RedisClient { connection })
     }
 
     /// The connection, for the application's own commands. It is a cheap clone that shares the
     /// one underlying connection.
     ///
-    /// A command on it is bounded only by the time limits and the one reconnect retry of the
-    /// connection, which together can be longer than `command-timeout`.
+    /// Each command on it is limited to `command-timeout`.
     ///
     /// # Examples
     ///
@@ -215,8 +217,8 @@ impl RedisClient {
     /// # Ok(())
     /// # }
     /// ```
-    pub fn connection(&self) -> ConnectionManager {
-        self.manager.clone()
+    pub fn connection(&self) -> RedisConnection {
+        self.connection.clone()
     }
 
     /// The configured `command-timeout`.
@@ -237,7 +239,7 @@ impl RedisClient {
     /// # }
     /// ```
     pub fn command_timeout(&self) -> Duration {
-        self.command_timeout
+        self.connection.command_timeout()
     }
 
     /// Sends `PING` and waits at most `limit` for the answer, connecting included.
@@ -263,9 +265,7 @@ impl RedisClient {
     /// # }
     /// ```
     pub async fn ping(&self, limit: Duration) -> Result<(), RedisError> {
-        let mut connection = self.connection();
-        let ping = redis::cmd("PING");
-        match tokio::time::timeout(limit, ping.query_async::<()>(&mut connection)).await {
+        match tokio::time::timeout(limit, self.connection.ping()).await {
             Ok(Ok(())) => Ok(()),
             Ok(Err(e)) if e.is_timeout() => Err(RedisError::TimedOut),
             Ok(Err(_)) => Err(RedisError::Unreachable),
