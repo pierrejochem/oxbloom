@@ -29,6 +29,8 @@ mod data_indicator;
 mod loggers;
 #[cfg(feature = "metrics")]
 mod metrics;
+#[cfg(feature = "redis")]
+mod redis_indicator;
 #[cfg(feature = "ssl")]
 mod ssl_indicator;
 
@@ -42,5 +44,7 @@ pub use controller::ActuatorController;
 
 #[cfg(feature = "data")]
 pub use data_indicator::DataHealthIndicator;
+#[cfg(feature = "redis")]
+pub use redis_indicator::RedisHealthIndicator;
 #[cfg(feature = "ssl")]
 pub use ssl_indicator::SslHealthIndicator;

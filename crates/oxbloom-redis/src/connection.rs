@@ -12,6 +12,8 @@ use std::time::Duration;
 use redis::aio::{ConnectionLike, ConnectionManager, ConnectionManagerConfig};
 use redis::{Client, Cmd, Pipeline, RedisFuture, RedisResult, Value};
 
+use crate::RedisError;
+
 struct Shared {
     client: Client,
     config: ConnectionManagerConfig,
@@ -72,7 +74,24 @@ impl RedisConnection {
         })
     }
 
-    pub(crate) fn command_timeout(&self) -> Duration {
+    /// The `command-timeout` that limits each command.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// use std::time::Duration;
+    /// use oxbloom_config::Config;
+    /// use oxbloom_redis::{RedisClient, RedisSettings};
+    ///
+    /// let config = Config::from_str("[redis]\nurl = \"redis://localhost\"")?;
+    /// let client = RedisClient::build(&RedisSettings::from_config(&config)?, None)?;
+    /// assert_eq!(client.connection().command_timeout(), Duration::from_secs(2));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn command_timeout(&self) -> Duration {
         self.shared.command_timeout
     }
 
@@ -111,8 +130,41 @@ impl RedisConnection {
         }
     }
 
-    /// `PING` without the limit of `command-timeout`, for a caller with its own limit.
-    pub(crate) async fn ping(&self) -> RedisResult<()> {
+    /// Sends `PING` and waits at most `limit` for the answer, connecting included. The limit
+    /// replaces `command-timeout`, so a check can leave more time to connect.
+    ///
+    /// # Errors
+    ///
+    /// [`RedisError::TimedOut`] when there is no answer in time, and
+    /// [`RedisError::Unreachable`] for every other failure.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// use oxbloom_config::Config;
+    /// use oxbloom_redis::{RedisClient, RedisError, RedisSettings};
+    ///
+    /// // Nothing listens on port 1.
+    /// let config = Config::from_str("[redis]\nurl = \"redis://127.0.0.1:1\"")?;
+    /// let settings = RedisSettings::from_config(&config)?;
+    /// let connection = RedisClient::build(&settings, None)?.connection();
+    /// let result = connection.ping(settings.connect_timeout).await;
+    /// assert_eq!(result, Err(RedisError::Unreachable));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn ping(&self, limit: Duration) -> Result<(), RedisError> {
+        match tokio::time::timeout(limit, self.send_ping()).await {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(e)) if e.is_timeout() => Err(RedisError::TimedOut),
+            Ok(Err(_)) => Err(RedisError::Unreachable),
+            Err(_) => Err(RedisError::TimedOut),
+        }
+    }
+
+    async fn send_ping(&self) -> RedisResult<()> {
         let (number, mut manager) = self.current();
         let result = redis::cmd("PING").query_async::<()>(&mut manager).await;
         if let Err(e) = &result {

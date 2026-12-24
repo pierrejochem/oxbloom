@@ -265,11 +265,6 @@ impl RedisClient {
     /// # }
     /// ```
     pub async fn ping(&self, limit: Duration) -> Result<(), RedisError> {
-        match tokio::time::timeout(limit, self.connection.ping()).await {
-            Ok(Ok(())) => Ok(()),
-            Ok(Err(e)) if e.is_timeout() => Err(RedisError::TimedOut),
-            Ok(Err(_)) => Err(RedisError::Unreachable),
-            Err(_) => Err(RedisError::TimedOut),
-        }
+        self.connection.ping(limit).await
     }
 }

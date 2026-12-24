@@ -30,8 +30,9 @@ use crate::metadata::PropertyMetadata;
 /// The backend follows `security.session.store`:
 ///
 /// - `memory` (the default): a server-side store. The application's `dyn SessionStore` bean,
-///   when there is one, is used (this is how other stores plug in); otherwise an
-///   `InMemorySessionStore` with the configured limits.
+///   when there is one, is used (this is how other stores plug in; with the feature
+///   `session-redis` and a `redis` section, `RedisAutoConfiguration` registers one); otherwise
+///   an `InMemorySessionStore` with the configured limits.
 /// - `cookie`: the stateless `CookieSessionBackend`, keyed by `security.session.secret` and
 ///   `security.session.old-secrets`. A `dyn SessionStore` bean is ignored.
 ///

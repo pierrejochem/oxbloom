@@ -55,6 +55,8 @@ const READINESS_INCLUDE: &str = "management.health.readiness.include";
 ///   way to register a bean per source name, so one `DataIndicators` bean builds them when it
 ///   is created and the runner reads them next to the `dyn HealthIndicator` beans (their names
 ///   count for `management.health.readiness.include`);
+/// - with the feature `redis` and a `RedisConnection` bean, a `RedisHealthIndicator` as
+///   `dyn HealthIndicator`, limited to `redis.command-timeout`;
 /// - with the feature `security` and `management.endpoints.health.public = true`, a
 ///   [`SecurityCustomizer`](crate::SecurityCustomizer) that permits `GET <base-path>/health/**`
 ///   and requires authentication for every other request. It owns the authorization rules, so
@@ -151,6 +153,13 @@ impl Configuration for ActuatorAutoConfiguration {
         let builder = builder
             .bean(data_indicators)
             .on_bean::<oxbloom_data::DataSources>();
+        #[cfg(feature = "redis")]
+        let builder = builder
+            .bean(redis_indicator)
+            .provides(
+                |i: Arc<oxbloom_actuator::RedisHealthIndicator>| -> Arc<dyn HealthIndicator> { i },
+            )
+            .on_bean::<oxbloom_redis::RedisConnection>();
         #[cfg(feature = "security")]
         let builder = builder
             .bean(|settings: Arc<ActuatorSettings>| PublicHealth {
@@ -171,8 +180,8 @@ impl AutoConfiguration for ActuatorAutoConfiguration {
             .on_bean::<dyn Controller>()
     }
 
-    /// The `SslBundles` and `DataSources` beans decide whether the `ssl` and `db` indicators
-    /// are registered.
+    /// The `SslBundles`, `DataSources` and `RedisConnection` beans decide whether the `ssl`, `db`
+    /// and `redis` indicators are registered.
     fn after() -> Vec<ConfigRef> {
         [
             #[cfg(feature = "ssl")]
@@ -183,6 +192,8 @@ impl AutoConfiguration for ActuatorAutoConfiguration {
                 feature = "data-sqlite"
             ))]
             ConfigRef::of::<super::DataAutoConfiguration>(),
+            #[cfg(feature = "redis")]
+            ConfigRef::of::<super::RedisAutoConfiguration>(),
         ]
         .into()
     }
@@ -357,6 +368,17 @@ fn data_indicators(
         })
         .collect();
     DataIndicators(indicators)
+}
+
+/// The `redis` indicator over the connection bean. An application that registers its own
+/// connection without a `redis` section has no settings: the limit is then the connection's own.
+#[cfg(feature = "redis")]
+fn redis_indicator(
+    connection: Arc<oxbloom_redis::RedisConnection>,
+    settings: Option<Arc<oxbloom_redis::RedisSettings>>,
+) -> oxbloom_actuator::RedisHealthIndicator {
+    let timeout = settings.map_or_else(|| connection.command_timeout(), |s| s.command_timeout);
+    oxbloom_actuator::RedisHealthIndicator::new(connection, timeout)
 }
 
 /// The `ssl` indicator over the bundles, on the `dyn Clock` bean or the system time.

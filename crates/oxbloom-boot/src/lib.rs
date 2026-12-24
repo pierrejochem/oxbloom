@@ -133,6 +133,12 @@
 //! checks the sources at start (`data.connect-on-startup`) and closes the pools at shutdown,
 //! with failure reports for an invalid `data` key and for an unreachable source.
 //!
+//! Cargo feature `redis` adds `RedisAutoConfiguration`, which registers the
+//! `oxbloom_redis::RedisConnection` bean of the `redis.*` keys and checks the server at start
+//! (`redis.connect-on-startup`), with failure reports for an invalid `redis` key and for an
+//! unreachable server. Cargo feature `session-redis` (implies `redis` and `security`) also
+//! registers the Redis session store as the `dyn SessionStore` bean.
+//!
 //! Cargo feature `logging` installs the `oxbloom_logging` subscriber, configured by the
 //! `logging.*` keys, and registers its `LoggingSystem` as a bean so levels can be changed at
 //! runtime. Turn it off with `OxbloomApplicationBuilder::logging(false)` or
@@ -186,7 +192,8 @@ mod autoconfig;
     feature = "http-client",
     feature = "data-postgres",
     feature = "data-mysql",
-    feature = "data-sqlite"
+    feature = "data-sqlite",
+    feature = "redis"
 ))]
 mod autoconfigure;
 mod banner;
@@ -218,6 +225,8 @@ pub use autoconfigure::MetricsAutoConfiguration;
 pub use autoconfigure::OAuth2ClientAutoConfiguration;
 #[cfg(feature = "otlp")]
 pub use autoconfigure::OtlpExporterService;
+#[cfg(feature = "redis")]
+pub use autoconfigure::RedisAutoConfiguration;
 #[cfg(feature = "ssl")]
 pub use autoconfigure::SslAutoConfiguration;
 #[cfg(feature = "tracing")]
@@ -229,7 +238,8 @@ pub use autoconfigure::TracingAutoConfiguration;
     feature = "http-client",
     feature = "data-postgres",
     feature = "data-mysql",
-    feature = "data-sqlite"
+    feature = "data-sqlite",
+    feature = "redis"
 ))]
 pub use autoconfigure::auto_configurations;
 #[cfg(any(

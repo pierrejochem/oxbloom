@@ -145,8 +145,8 @@ impl FailureAnalyzer for SessionManagementAnalyzer {
             SessionManagementError::LimitWithoutIndex => (
                 "`security.session.max-sessions-per-user` is set, but the session store cannot \
                  list the sessions of a user.",
-                "Use the in-memory store (`security.session.store = \"memory\"`) or a store \
-                 that implements `PrincipalSessions`, or remove \
+                "Use the in-memory store (`security.session.store = \"memory\"` without another \
+                 `SessionStore` bean, such as the Redis one) or a store that implements `PrincipalSessions`, or remove \
                  `security.session.max-sessions-per-user`.",
             ),
             SessionManagementError::RevalidateWithoutUserService => (
@@ -158,8 +158,8 @@ impl FailureAnalyzer for SessionManagementAnalyzer {
             SessionManagementError::RegistryWithoutIndex => (
                 "The `SessionRegistry` bean was requested, but the session store cannot list the \
                  sessions of a user.",
-                "Use the in-memory store (`security.session.store = \"memory\"`) or a store \
-                 that implements `PrincipalSessions`, or do not inject `SessionRegistry`.",
+                "Use the in-memory store (`security.session.store = \"memory\"` without another \
+                 `SessionStore` bean, such as the Redis one) or a store that implements `PrincipalSessions`, or do not inject `SessionRegistry`.",
             ),
         };
         Some(FailureAnalysis::new(description, action))
@@ -257,7 +257,7 @@ impl FailureAnalyzer for OAuth2Analyzer {
         if key != "security.oauth2" && !key.starts_with("security.oauth2.") {
             return None;
         }
-        let unknown = unknown_field(message);
+        let unknown = super::unknown_field(message);
         let action = if key == crate::autoconfigure::OAUTH2_BASE_URL {
             "Set `security.oauth2.base-url` to the external URL of the application: an absolute \
              `https` URL (`http` only for a loopback host) with no path, query or fragment, such \
@@ -292,19 +292,6 @@ impl FailureAnalyzer for OAuth2Analyzer {
         };
         Some(FailureAnalysis::new(description, action))
     }
-}
-
-/// The key name of an `unknown field `name`, ...` message, when it is a plain key name.
-#[cfg(feature = "oauth2")]
-fn unknown_field(message: &str) -> Option<&str> {
-    let rest = message.strip_prefix("unknown field `")?;
-    let name = &rest[..rest.find('`')?];
-    let plain = !name.is_empty()
-        && name.len() <= 64
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-    plain.then_some(name)
 }
 
 /// Recognises a `ConfigError::Invalid` for a key in the `security.jwt` section anywhere in the
@@ -586,7 +573,7 @@ mod tests {
         assert_eq!(
             a.action(),
             Some(
-                "Use the in-memory store (`security.session.store = \"memory\"`) or a store that implements `PrincipalSessions`, or remove `security.session.max-sessions-per-user`."
+                "Use the in-memory store (`security.session.store = \"memory\"` without another `SessionStore` bean, such as the Redis one) or a store that implements `PrincipalSessions`, or remove `security.session.max-sessions-per-user`."
             )
         );
         let a = analyze_session(SessionManagementError::RevalidateWithoutUserService);

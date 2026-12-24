@@ -28,6 +28,8 @@ mod oauth2_client;
 mod otlp;
 #[cfg(feature = "security")]
 mod password;
+#[cfg(feature = "redis")]
+mod redis;
 #[cfg(feature = "web")]
 mod request_log;
 #[cfg(feature = "security")]
@@ -91,6 +93,10 @@ pub use oauth2_client::OAuth2ClientAutoConfiguration;
 pub use otlp::OtlpExporterService;
 #[cfg(feature = "security")]
 pub use password::PasswordEncoderAutoConfiguration;
+#[cfg(feature = "redis")]
+pub use redis::RedisAutoConfiguration;
+#[cfg(feature = "redis")]
+pub(crate) use redis::{RedisBuildError, RedisUnreachable};
 #[cfg(feature = "web")]
 pub use request_log::RequestLogAutoConfiguration;
 #[cfg(feature = "security")]
@@ -119,8 +125,8 @@ use crate::autoconfig::AutoConfigurations;
 /// several features are on); with `tasks`, `TasksAutoConfiguration` and then
 /// `RetryAutoConfiguration`; with `http-client`, `HttpClientAutoConfiguration`; with `oauth2`,
 /// `OAuth2ClientAutoConfiguration`; with any of `data-postgres`, `data-mysql` and
-/// `data-sqlite`, `DataAutoConfiguration` last. Remove one with
-/// [`exclude`](crate::OxbloomApplicationBuilder::exclude).
+/// `data-sqlite`, `DataAutoConfiguration`; with `redis`, `RedisAutoConfiguration` last. Remove
+/// one with [`exclude`](crate::OxbloomApplicationBuilder::exclude).
 ///
 /// # Examples
 ///
@@ -129,7 +135,8 @@ use crate::autoconfig::AutoConfigurations;
 /// use oxbloom_config::Config;
 ///
 /// // `security` adds four auto-configurations, `ssl` one, `metrics` one, `tracing` one, `actuator` one, `web`
-/// // two, `tasks` two, `http-client` one, `oauth2` one and the `data-*` features one together.
+/// // two, `tasks` two, `http-client` one, `oauth2` one, the `data-*` features one together and `redis`
+/// // one.
 /// let expected = 4 * usize::from(cfg!(feature = "security"))
 ///     + usize::from(cfg!(feature = "ssl"))
 ///     + usize::from(cfg!(feature = "metrics"))
@@ -143,7 +150,8 @@ use crate::autoconfig::AutoConfigurations;
 ///         feature = "data-postgres",
 ///         feature = "data-mysql",
 ///         feature = "data-sqlite"
-///     )));
+///     )))
+///     + usize::from(cfg!(feature = "redis"));
 /// assert_eq!(auto_configurations().len(), expected);
 ///
 /// # tokio::runtime::Builder::new_current_thread().build()?.block_on(async {
@@ -261,6 +269,12 @@ use crate::autoconfig::AutoConfigurations;
 ///     assert_eq!(keys(all(), "data."), oxbloom_data::PROPERTIES.len());
 ///     assert_eq!(keys(all().exclude::<DataAutoConfiguration>(), "data."), 0);
 /// }
+/// #[cfg(feature = "redis")]
+/// {
+///     use oxbloom_boot::RedisAutoConfiguration;
+///     assert_eq!(keys(all(), "redis."), oxbloom_redis::PROPERTIES.len());
+///     assert_eq!(keys(all().exclude::<RedisAutoConfiguration>(), "redis."), 0);
+/// }
 /// # let _ = (keys, all);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// # })?;
@@ -300,5 +314,7 @@ pub fn auto_configurations() -> AutoConfigurations {
         feature = "data-sqlite"
     ))]
     let list = list.add::<DataAutoConfiguration>();
+    #[cfg(feature = "redis")]
+    let list = list.add::<RedisAutoConfiguration>();
     list
 }
