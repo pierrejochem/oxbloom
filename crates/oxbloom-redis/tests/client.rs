@@ -1,5 +1,7 @@
 //! Building the client and `ping` against local listeners; no Redis server is needed.
 
+mod support;
+
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::mpsc;
@@ -129,26 +131,12 @@ async fn rediss_builds_with_and_without_material() {
     assert!(RedisClient::build(&url, Some(TlsMaterial::default())).is_ok());
 }
 
-/// `redis` fails every TLS connection when one certificate of the platform store cannot be
-/// read, so the test runs itself again with a platform store of its own: `SSL_CERT_FILE`.
 #[test]
 fn rediss_starts_a_tls_handshake() {
-    let roots = std::env::temp_dir().join(format!("oxbloom-redis-{}.pem", std::process::id()));
-    let generated = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
-    std::fs::write(&roots, generated.cert.pem()).unwrap();
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "tls_handshake_child", "--ignored"])
-        .env("SSL_CERT_FILE", &roots)
-        .env_remove("SSL_CERT_DIR")
-        .status()
-        .unwrap();
-    std::fs::remove_file(&roots).unwrap();
-    assert!(status.success());
+    support::with_own_platform_store("rediss_starts_a_tls_handshake", tls_handshake());
 }
 
-#[tokio::test]
-#[ignore = "run by `rediss_starts_a_tls_handshake`"]
-async fn tls_handshake_child() {
+async fn tls_handshake() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let (sent, received) = mpsc::channel();

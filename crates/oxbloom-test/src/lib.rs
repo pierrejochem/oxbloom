@@ -21,7 +21,10 @@
 //! `[data]` snippet for `ContextRunner`; `data-postgres` and `data-mysql` add
 //! `TestDatabase::postgres` and `TestDatabase::mysql`, which create a throwaway database on the
 //! server named by `OXBLOOM_TEST_POSTGRES_URL` or `OXBLOOM_TEST_MYSQL_URL` (see `make test-db`).
-//! `web`, `security`, `logging`, `tls`, `http-client`, `oauth2` and `data` are off by default.
+//! The feature `redis` turns on boot's `session-redis` and adds `TestRedis`, a unique key prefix
+//! with a `[redis]` snippet on the server named by `OXBLOOM_TEST_REDIS_URL`.
+//! `web`, `security`, `logging`, `tls`, `http-client`, `oauth2`, `data` and `redis` are off by
+//! default.
 //!
 //! # Examples
 //!
@@ -47,6 +50,10 @@ mod lifecycle;
 mod log;
 #[cfg(feature = "http-client")]
 mod mock_http;
+#[cfg(any(feature = "data", feature = "redis"))]
+mod names;
+#[cfg(feature = "redis")]
+mod redis;
 mod runner;
 #[cfg(feature = "security")]
 mod security_context;
@@ -65,6 +72,8 @@ pub use fake_provider::{FakeProvider, FakeUser, Fault, TokenRequest};
 pub use log::Log;
 #[cfg(feature = "http-client")]
 pub use mock_http::{MockHttpClient, MockResponse};
+#[cfg(feature = "redis")]
+pub use redis::TestRedis;
 pub use runner::{ContextRunner, ContextView, FailureView};
 #[cfg(feature = "security")]
 pub use security_context::with_authentication;

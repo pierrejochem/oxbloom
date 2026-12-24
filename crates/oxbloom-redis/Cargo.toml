@@ -37,6 +37,8 @@ tokio = { version = "1.54.1", features = ["rt", "time"] }
 tracing = { version = "0.1.44", optional = true }
 
 [dev-dependencies]
-# The certificate of the doc example of `TlsMaterial::from_bundle`.
+# The certificates of the TLS tests and of the doc example of `TlsMaterial::from_bundle`.
 rcgen = { version = "0.14.10", default-features = false, features = ["aws_lc_rs", "pem"] }
-tokio = { version = "1.54.1", features = ["macros", "rt"] }
+tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt"] }
+# The TLS proxy of `tests/tls_conformance.rs`.
+tokio-rustls = { version = "0.26.6", default-features = false }

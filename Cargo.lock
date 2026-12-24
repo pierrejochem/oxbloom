@@ -2014,6 +2014,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tokio-rustls",
  "tracing",
 ]
 
@@ -2106,6 +2107,7 @@ dependencies = [
  "oxbloom-data",
  "oxbloom-di",
  "oxbloom-http-client",
+ "oxbloom-redis",
  "oxbloom-security",
  "oxbloom-tasks",
  "oxbloom-web",
