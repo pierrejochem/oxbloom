@@ -12,9 +12,11 @@ default = []
 ssl = ["dep:oxbloom-ssl"]
 # The Redis session store of `oxbloom-security`. Off by default, so a build without it does not
 # depend on the security crate.
-session = ["dep:oxbloom-security"]
+session = ["dep:async-trait", "dep:oxbloom-security", "dep:serde_json", "dep:tracing"]
 
 [dependencies]
+# The `SessionStore` trait of `oxbloom-security` is an async trait.
+async-trait = { version = "0.1.92", optional = true }
 # The `redis.*` keys: the lenient `Config` reading and `Secret` for the URL.
 oxbloom-config = { version = "0.1.0", path = "../oxbloom-config" }
 oxbloom-security = { version = "0.1.0", path = "../oxbloom-security", optional = true }
@@ -26,8 +28,13 @@ redis = { version = "1.8", default-features = false, features = ["connection-man
 # `tls12` keeps TLS 1.2 servers reachable, with or without the `ssl` feature.
 rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde = { version = "1.0.229", features = ["derive"] }
-# The runtime check before the connection is built and the time limit of `ping`.
+# The stored form of a session.
+serde_json = { version = "1.0", optional = true }
+# The runtime check before the connection is built and the time limits of `ping` and of the session
+# store.
 tokio = { version = "1.54.1", features = ["rt", "time"] }
+# The warning about a stored session that cannot be read.
+tracing = { version = "0.1.44", optional = true }
 
 [dev-dependencies]
 # The certificate of the doc example of `TlsMaterial::from_bundle`.

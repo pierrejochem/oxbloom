@@ -2002,6 +2002,7 @@ dependencies = [
 name = "oxbloom-redis"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "oxbloom-config",
  "oxbloom-security",
  "oxbloom-ssl",
@@ -2009,7 +2010,9 @@ dependencies = [
  "redis",
  "rustls",
  "serde",
+ "serde_json",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

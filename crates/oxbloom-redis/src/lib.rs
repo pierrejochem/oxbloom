@@ -6,7 +6,8 @@
 //! application sends its own commands with the same version as the framework. The TLS stack is
 //! rustls with `aws-lc-rs` and the platform root certificates, never `ring`. The cargo feature
 //! `ssl` (off by default) adds `TlsMaterial::from_bundle` for the trust roots and client
-//! identity of an `oxbloom-ssl` bundle. No error and no `Debug` output contains the URL.
+//! identity of an `oxbloom-ssl` bundle. The cargo feature `session` (off by default) adds
+//! `RedisSessionStore`, the session store of `oxbloom-security` on Redis. No error and no `Debug` output contains the URL.
 //!
 //! # Examples
 //!
@@ -21,10 +22,14 @@
 mod client;
 mod connection;
 mod error;
+#[cfg(feature = "session")]
+mod session;
 mod settings;
 
 pub use client::{RedisClient, TlsMaterial};
 pub use connection::RedisConnection;
 pub use error::RedisError;
 pub use redis;
+#[cfg(feature = "session")]
+pub use session::RedisSessionStore;
 pub use settings::{PROPERTIES, RedisSettings};
