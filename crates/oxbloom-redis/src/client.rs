@@ -242,7 +242,9 @@ impl RedisClient {
         self.connection.command_timeout()
     }
 
-    /// Sends `PING` and waits at most `limit` for the answer, connecting included.
+    /// Sends `PING` and waits at most `limit` in all, connecting included. See
+    /// [`RedisConnection::ping`] for the limits of `redis.connect-timeout` and
+    /// `redis.command-timeout`, which apply as well.
     ///
     /// # Errors
     ///

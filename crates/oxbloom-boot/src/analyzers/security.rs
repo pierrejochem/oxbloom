@@ -146,8 +146,8 @@ impl FailureAnalyzer for SessionManagementAnalyzer {
                 "`security.session.max-sessions-per-user` is set, but the session store cannot \
                  list the sessions of a user.",
                 "Use the in-memory store (`security.session.store = \"memory\"` without another \
-                 `SessionStore` bean, such as the Redis one) or a store that implements `PrincipalSessions`, or remove \
-                 `security.session.max-sessions-per-user`.",
+                 `SessionStore` bean, such as the Redis one) or a store that implements \
+                 `PrincipalSessions`, or remove `security.session.max-sessions-per-user`.",
             ),
             SessionManagementError::RevalidateWithoutUserService => (
                 "`security.session.revalidate-interval` is set, but there is no \
@@ -159,7 +159,8 @@ impl FailureAnalyzer for SessionManagementAnalyzer {
                 "The `SessionRegistry` bean was requested, but the session store cannot list the \
                  sessions of a user.",
                 "Use the in-memory store (`security.session.store = \"memory\"` without another \
-                 `SessionStore` bean, such as the Redis one) or a store that implements `PrincipalSessions`, or do not inject `SessionRegistry`.",
+                 `SessionStore` bean, such as the Redis one) or a store that implements \
+                 `PrincipalSessions`, or do not inject `SessionRegistry`.",
             ),
         };
         Some(FailureAnalysis::new(description, action))

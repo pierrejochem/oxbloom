@@ -38,9 +38,10 @@ const SSL_BUNDLE: &str = "redis.ssl-bundle";
 ///   registered a `RedisConnection` bean itself. The check at start, the health indicator and the
 ///   session store all use this bean, so an application bean replaces the connection everywhere.
 ///   `redis.url` stays required;
-/// - a `dyn Service` that starts before every other service. With `redis.connect-on-startup` (the
-///   default) it sends `PING` and waits at most `redis.connect-timeout`, connecting included; a
-///   server that does not answer fails the boot with a report that names `redis.url` and never
+/// - a `dyn Service` in the lowest phase (`i32::MIN`), so it starts before the services of
+///   higher phases. With `redis.connect-on-startup` (the default) it sends `PING` and waits at
+///   most `redis.connect-timeout`, connecting included, and at most `redis.command-timeout` for
+///   the reply; a server that does not answer fails the boot with a report that names `redis.url` and never
 ///   shows the URL. Otherwise the connection is made on first use. The service does not keep
 ///   running, so a run-to-completion application ends after its runners;
 /// - with the feature `session-redis`, the `RedisSessionStore` as the `dyn SessionStore` bean, with
@@ -294,7 +295,7 @@ impl Service for RedisService {
         false
     }
 
-    /// `i32::MIN`: the check comes before every other service starts.
+    /// `i32::MIN`: the check comes before the services of higher phases start.
     fn phase(&self) -> i32 {
         i32::MIN
     }

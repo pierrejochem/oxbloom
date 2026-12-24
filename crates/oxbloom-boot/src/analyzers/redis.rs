@@ -83,8 +83,9 @@ impl FailureAnalyzer for RedisUnreachableAnalyzer {
         let unreachable = failure.find_cause::<RedisUnreachable>()?;
         let description = match unreachable.0 {
             RedisError::TimedOut => {
-                "Redis is not reachable: the server did not answer within \
-                 `redis.connect-timeout` during the start-up check."
+                "Redis is not reachable: the server did not answer in time during the start-up \
+                 check (`redis.connect-timeout` limits the check and `redis.command-timeout` the \
+                 reply)."
             }
             _ => {
                 "Redis is not reachable: no connection could be made during the start-up check, \
@@ -148,6 +149,7 @@ mod tests {
         };
         let silent = report(RedisError::TimedOut);
         assert!(silent.description().contains("`redis.connect-timeout`"));
+        assert!(silent.description().contains("`redis.command-timeout`"));
         let refused = report(RedisError::Unreachable);
         assert!(refused.description().contains("no connection"));
         for a in [silent, refused] {

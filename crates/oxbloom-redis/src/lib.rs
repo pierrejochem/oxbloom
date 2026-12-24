@@ -7,7 +7,8 @@
 //! rustls with `aws-lc-rs` and the platform root certificates, never `ring`. The cargo feature
 //! `ssl` (off by default) adds `TlsMaterial::from_bundle` for the trust roots and client
 //! identity of an `oxbloom-ssl` bundle. The cargo feature `session` (off by default) adds
-//! `RedisSessionStore`, the session store of `oxbloom-security` on Redis. No error and no `Debug` output contains the URL.
+//! `RedisSessionStore`, the session store of `oxbloom-security` on Redis. No error and no `Debug`
+//! output contains the URL.
 //!
 //! # Examples
 //!

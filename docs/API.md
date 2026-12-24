@@ -24,6 +24,7 @@ Only what is implemented and tested is documented as available. Anything else is
 | `oxbloom-data` | Pooled SQL on `sqlx` for PostgreSQL, MySQL and SQLite: the `data.*` settings, lazy pools in a `DataSources` registry, explicit transactions with savepoints and per-driver options, retry after serialization failures, fixed error text | `DataSources`, `DataSettings`, `SourceSettings`, `Driver`, `SslMode`, `TlsMaterial`, `DataError`, `SourceError`, `transaction`, `TransactionOptions`, `Isolation`, `TransactionError`, `TransactionDatabase`, `RetryableError`, `transaction_with_retry` (feature `retry`), `PROPERTIES`, `sqlx` |
 | `oxbloom-observability` | Metrics: a `MeterRegistry` of counters, gauges and timers with name, tag and size limits, the Prometheus text renderer and, with the feature `web`, a per-route request timer. Tracing: a W3C trace context, a request span and, with the feature `http-client`, trace propagation to outgoing calls | `MeterRegistry`, `Counter`, `Gauge`, `Timer`, `TimerGuard`, `Tags`, `MeterError`, `MetricsSettings`, `Limits`, `MeterView`, `Measurement`, `MetricsFilter` (feature `web`), `TraceId`, `SpanId`, `TraceContext`, `TraceParseError`, `TracingFilter`, `TracingSettings`, `SpanSink`, `FinishedSpan`, `OtlpSettings` (feature `tracing`), `TracePropagation` (feature `http-client`), `OtlpExporter` (feature `otlp`) |
 | `oxbloom-validation` | Validation: the `Validate` trait and `#[derive(Validate)]` with the rules `length`, `range`, `pattern`, `email`, `required`, `custom` and `nested`, a bounded collector and errors that never hold the input value | `Validate`, `Validator`, `Limits`, `FieldError`, `ValidationErrors`, `CustomError`, `HasLength`, `PATTERN_MAX_INPUT`, `REGEX_SIZE_LIMIT` |
+| `oxbloom-redis` | Redis: the `redis.*` settings, a reconnecting connection that bounds every command, TLS from SSL bundles and, with the feature `session`, a session store | `RedisSettings`, `RedisClient`, `RedisConnection`, `RedisError`, `TlsMaterial`, `PROPERTIES`, `redis`, `RedisSessionStore` (feature `session`) |
 | `oxbloom-cli` | `oxbloom` binary: project generator | `new`, `list` |
 | `examples/todos` | A CRUD REST API on the web, security and logging stack (controller with `#[post]`, `#[get]`, `#[put]`, `#[patch]`, `#[delete]`, a thread-safe in-memory store, `Json<T>` for its answers, `Request::json_valid` (feature `validation` of `oxbloom-web`) for its bodies, `tracing` events at the target `todos`, a scheduled cleanup task) | `cargo run -p todos -- --server.port=0` or `make run-todos` |
 | `examples/hello` | A small application that uses the current features (configuration and beans, trait injection, lifecycle, runners, listeners, exit codes, security and `WebServer` auto-configured through a `SecurityCustomizer` and a `dyn Controller`, a custom failure analyzer, an auto-configuration with a user override) | `cargo run -p hello -- --server.port=0` |
@@ -43,7 +44,7 @@ SSL bundle errors. `oxbloom-web/tls` adds `App::serve_tls`. `oxbloom-ssl/di` imp
 `oxbloom_di::Lifecycle` for `SslBundles`. `oxbloom-boot/actuator` (it turns `web` on) enables `oxbloom-actuator/web` and adds
 `ActuatorAutoConfiguration`; with `logging` or `ssl` it also enables `oxbloom-actuator/logging` or
 `oxbloom-actuator/ssl`. `oxbloom-boot/metrics` (it turns `actuator` on) enables `oxbloom-actuator/metrics` and `oxbloom-observability/web` and adds `MetricsAutoConfiguration`, and `oxbloom-actuator/metrics` (it turns `web` on) adds `ActuatorController::with_metrics`; `oxbloom-observability/web` adds `MetricsFilter`; `oxbloom-observability/tracing` (it turns `web` on and adds `tokio` with only `rt`) adds `TraceContext`, `TracingFilter` and `TracingSettings`, and `oxbloom-observability/http-client` (it turns `tracing` on) adds `TracePropagation`; `oxbloom-observability/otlp` (it turns `http-client` on and adds `serde_json`, `http` and the `sync` and `time` features of `tokio`) adds `OtlpExporter` and makes `OtlpSettings` read the `management.tracing.otlp` keys; `oxbloom-boot/otlp` (it turns on `tracing`, `http-client` and `oxbloom-observability/otlp`) adds `OtlpExporterService` and the exporter wiring of `TracingAutoConfiguration`; `oxbloom-boot/tracing` (it turns `web` on) enables `oxbloom-observability/tracing` and `oxbloom-actuator?/tracing` and adds `TracingAutoConfiguration`, and `oxbloom-actuator/tracing` accepts the `management.tracing` keys; `oxbloom-boot/tasks` adds `oxbloom-tasks`, `TasksAutoConfiguration`, `RetryAutoConfiguration` and
-`SchedulerService`; the macros `#[scheduling]`, `#[scheduled]` and `#[retryable]` have no feature flag. `oxbloom-http-client/json` (default) adds `Body::Json`; `reqwest` (default) adds `ClientBuilder` and `ReqwestClient`; `retry` adds `RetryingClient` and `oxbloom-tasks`; `config` (it implies `reqwest` and `retry`) adds `HttpClientSettings`. `oxbloom-boot/http-client` enables `oxbloom-http-client/config` and adds `HttpClientAutoConfiguration` and a built-in analyzer for invalid `http.client` configuration; `oxbloom-test/http-client` adds `MockHttpClient` and `MockResponse`. `oxbloom-data/postgres`, `mysql` and `sqlite` turn on the `sqlx` driver and rustls with `aws-lc-rs` and the platform roots; `oxbloom-data/retry` adds `transaction_with_retry` and does not change `transaction`. `oxbloom-boot/data-postgres`, `data-mysql` and `data-sqlite` enable `oxbloom-data` with that driver and `retry` and add `DataAutoConfiguration`, `DataService`, the default pool bean and a built-in analyzer for invalid `data` configuration; with `actuator` they enable `oxbloom-actuator/data` (`DataHealthIndicator`). `oxbloom-test/data` adds `TestDatabase` over SQLite (it turns on `oxbloom-boot/data-sqlite`); `data-postgres` and `data-mysql` add the server-backed databases. `oxbloom-web/validation` (off by default; it turns on `json`) adds `Request::json_valid` and `impl From<ValidationErrors> for HttpError`; `oxbloom-validation` has no features. `oxbloom-test/tls` adds `TestClient::connect_tls` and
+`SchedulerService`; the macros `#[scheduling]`, `#[scheduled]` and `#[retryable]` have no feature flag. `oxbloom-http-client/json` (default) adds `Body::Json`; `reqwest` (default) adds `ClientBuilder` and `ReqwestClient`; `retry` adds `RetryingClient` and `oxbloom-tasks`; `config` (it implies `reqwest` and `retry`) adds `HttpClientSettings`. `oxbloom-boot/http-client` enables `oxbloom-http-client/config` and adds `HttpClientAutoConfiguration` and a built-in analyzer for invalid `http.client` configuration; `oxbloom-test/http-client` adds `MockHttpClient` and `MockResponse`. `oxbloom-data/postgres`, `mysql` and `sqlite` turn on the `sqlx` driver and rustls with `aws-lc-rs` and the platform roots; `oxbloom-data/retry` adds `transaction_with_retry` and does not change `transaction`. `oxbloom-boot/data-postgres`, `data-mysql` and `data-sqlite` enable `oxbloom-data` with that driver and `retry` and add `DataAutoConfiguration`, `DataService`, the default pool bean and a built-in analyzer for invalid `data` configuration; with `actuator` they enable `oxbloom-actuator/data` (`DataHealthIndicator`). `oxbloom-test/data` adds `TestDatabase` over SQLite (it turns on `oxbloom-boot/data-sqlite`); `data-postgres` and `data-mysql` add the server-backed databases. `oxbloom-redis/ssl` adds `TlsMaterial::from_bundle` and `oxbloom-redis/session` adds `RedisSessionStore`. `oxbloom-boot/redis` adds `RedisAutoConfiguration` and two failure analyzers, and with `actuator` enables `oxbloom-actuator/redis` (`RedisHealthIndicator`); `oxbloom-boot/session-redis` (it turns `redis` and `security` on) registers the Redis session store; `oxbloom-test/redis` adds `TestRedis` and turns on `oxbloom-boot/session-redis`. `oxbloom-web/validation` (off by default; it turns on `json`) adds `Request::json_valid` and `impl From<ValidationErrors> for HttpError`; `oxbloom-validation` has no features. `oxbloom-test/tls` adds `TestClient::connect_tls` and
 `RunningApp::client_tls`. With either
 feature, `oxbloom_boot::auto_configurations()` lists the auto-configurations of the enabled
 features. `oxbloom-boot` always enables `oxbloom-config/di`.
@@ -4083,6 +4084,20 @@ assert!(keys.contains(&"security.http-basic.enabled"));
 assert!(keys.contains(&"security.users.<name>.password"));
 ```
 
+#### `RedisAutoConfiguration` (feature `redis`)
+
+Registers, when the configuration has a `redis` table, the `RedisSettings`, the `RedisClient`, the `RedisConnection`
+bean (unless the application has one) and a service that sends `PING` at start within `redis.connect-timeout` (the
+reply also within `redis.command-timeout`). With `session-redis` and `security.session.store` `memory` or missing it
+registers `RedisSessionStore` as the `dyn SessionStore` bean, unless the application has one. See the guide chapter
+[Redis](guide/33-redis.md#redis).
+
+```rust
+use oxbloom_boot::{AutoConfiguration, RedisAutoConfiguration};
+
+assert!(RedisAutoConfiguration::properties().iter().any(|p| p.key == "redis.url"));
+```
+
 #### `SessionAutoConfiguration` (feature `security`)
 
 Registers a `SessionFilter`, provided as `dyn Filter`, from the `security.session` keys. The group runs only when the table
@@ -7716,6 +7731,115 @@ assert_eq!(PATTERN_MAX_INPUT, 4096);
 assert_eq!(REGEX_SIZE_LIMIT, 1 << 20);
 ```
 
+### 4.19 `oxbloom-redis`
+
+One reconnecting Redis connection from the `redis.*` keys (module M5a). The guide chapter is [Redis](guide/33-redis.md#redis)
+and the decisions are in [ADR 0102](adr/0102-redis.md). No error and no `Debug` output holds the URL.
+
+#### `RedisSettings::from_config`, `PROPERTIES`
+
+`from_config(&Config)` reads `url` (required, a `Secret`), `ssl-bundle`, `connect-timeout` (5s), `command-timeout` (2s),
+`connect-on-startup` (true) and `session.key-prefix` (`oxbloom:session:`). `PROPERTIES` is the metadata of these keys.
+
+```rust
+use std::time::Duration;
+use oxbloom_config::Config;
+use oxbloom_redis::{PROPERTIES, RedisSettings};
+
+let config = Config::from_str("[redis]\nurl = \"redis://cache\"\ncommand-timeout = \"1s\"")?;
+assert_eq!(RedisSettings::from_config(&config)?.command_timeout, Duration::from_secs(1));
+assert!(PROPERTIES.iter().any(|p| p.0 == "redis.url"));
+```
+
+#### `RedisClient::build`, `connection`, `command_timeout`, `ping`, `TlsMaterial`
+
+`build(&settings, tls)` opens no connection; call it inside a Tokio runtime. `tls` is the PEM material of the bundle, from
+`TlsMaterial::from_bundle(&bundle)` (feature `ssl`) or built by hand; its trust certificates replace the platform roots.
+It fails with `RedisError::Url`, `Tls`, `InsecureTls`, `BundleWithoutTls` or `Unreachable` (no runtime). `ping(limit)`
+waits at most `limit`, connecting included, and fails with `TimedOut` or `Unreachable`; the reply is also limited to
+`command-timeout`.
+
+```rust
+use oxbloom_config::Config;
+use oxbloom_redis::{RedisClient, RedisError, RedisSettings, TlsMaterial};
+
+let config = Config::from_str("[redis]\nurl = \"redis://localhost\"")?;
+let settings = RedisSettings::from_config(&config)?;
+let client = RedisClient::build(&settings, None)?; // inside a Tokio runtime
+let _connection = client.connection();
+assert_eq!(client.command_timeout().as_secs(), 2);
+client.ping(settings.connect_timeout).await?;       // needs a server
+
+let trust = TlsMaterial { trust_pem: Some(std::fs::read("ca.pem")?), identity: None };
+let err = RedisClient::build(&settings, Some(trust)).unwrap_err();
+assert_eq!(err, RedisError::BundleWithoutTls);      // the URL is not `rediss://`
+```
+
+#### `RedisConnection`, `command_timeout`, `ping`
+
+A cheap clone that shares one multiplexed connection and implements `redis::aio::ConnectionLike`, so `redis` commands,
+pipelines and scripts run on it. Every command is limited to `command-timeout`, connecting included, and then fails with an
+error for which `is_timeout()` is true. After a refused connect the connection is replaced, so it recovers without a
+restart. `ping(limit)` is the same check as `RedisClient::ping`.
+
+```rust
+use oxbloom_redis::redis;
+
+let mut connection = client.connection();
+let visits: i64 = redis::cmd("INCR").arg("visits").query_async(&mut connection).await?;
+assert_eq!(connection.command_timeout().as_secs(), 2);
+connection.ping(connection.command_timeout()).await?;
+```
+
+#### `RedisSessionStore::new` (feature `session`)
+
+`new(connection, key_prefix, command_timeout)` is a `SessionStore` on Redis. Each call is limited to the timeout and fails
+with `SessionError::Store`. It has no per-user view.
+
+```rust
+use std::time::{Duration, SystemTime};
+use oxbloom_redis::RedisSessionStore;
+use oxbloom_security::{SessionData, SessionStore};
+
+let store = RedisSessionStore::new(client.connection(), "app:", client.command_timeout());
+let data = SessionData::new(SystemTime::now());
+store.save("an-id", &data, Duration::from_secs(60)).await?;
+assert!(store.load("an-id").await?.is_some());
+```
+
+#### `RedisHealthIndicator::new` (`oxbloom-actuator`, feature `redis`)
+
+The component `redis`: `PING` within the given timeout. `Down` has the detail `error`, `timed out` or `connection failed`.
+
+```rust
+use std::sync::Arc;
+use oxbloom_actuator::{HealthIndicator, RedisHealthIndicator};
+
+let indicator = RedisHealthIndicator::new(Arc::new(client.connection()), client.command_timeout());
+assert_eq!(indicator.name(), "redis");
+```
+
+#### `TestRedis` (`oxbloom-test`, feature `redis`)
+
+`from_env()` takes the server from `OXBLOOM_TEST_REDIS_URL` (it panics naming the variable) and a new key prefix.
+`key_prefix()` returns it, `config_snippet()` is a `[redis]` section with the URL and that prefix, and `close().await`
+deletes the keys below it. `close` uses no TLS material of its own.
+
+```rust
+use oxbloom_boot::RedisAutoConfiguration;
+use oxbloom_redis::RedisConnection;
+use oxbloom_test::{ContextRunner, TestRedis};
+
+let server = TestRedis::from_env(); // needs a server: `make test-db`
+assert!(server.key_prefix().starts_with("oxbloom-test:"));
+ContextRunner::new()
+    .config_str(server.config_snippet())
+    .auto_configuration::<RedisAutoConfiguration>()
+    .run(|view| assert!(view.contains::<RedisConnection>()))
+    .await;
+server.close().await;
+```
+
 ## 5. Recipe: a complete small service
 
 A configured greeting, a controller with an injected bean, and a web server started through
@@ -7808,7 +7932,7 @@ Compile-fail tests use `trybuild` (`tests/ui/*.rs` with `.stderr` snapshots). Re
 
 ## Not implemented
 
-RP-initiated logout and OAuth2 provider presets, the OAuth2 device code grant, token exchange, token revocation and a persistent token store, login rate limiting, Redis and SQL session stores, database user stores, jobs and queue, tracing and OpenTelemetry export (M2b), React integration, `oxbloom-ai`, `oxbloom add`, MVC web style. In
+RP-initiated logout and OAuth2 provider presets, the OAuth2 device code grant, token exchange, token revocation and a persistent token store, login rate limiting, SQL session stores, a per-user session limit with the Redis store, a cache abstraction, Redis cluster, Sentinel and publish/subscribe, database user stores, jobs and queue, tracing and OpenTelemetry export (M2b), React integration, `oxbloom-ai`, `oxbloom add`, MVC web style. In
 boot: analysis of failures after startup, a report format other than text. In DI: transient and request scopes,
 injection of single configuration properties, qualifiers by name, async lifecycle hooks and
 automatic shutdown on drop. For conditions and auto-configuration: condition options on

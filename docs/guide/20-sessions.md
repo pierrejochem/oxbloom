@@ -54,18 +54,18 @@ Values are JSON. Keep them small: the stateless backend is bounded by the cookie
 
 ### Server side
 
-With `store = "memory"` (the default), the data lives in a `SessionStore` and the cookie holds only a random id (32 random bytes in unpadded base64url, 43 characters). `InMemorySessionStore` is the store that ships. It keeps the sessions in sharded maps in the process. The consequences:
+With `store = "memory"` (the default), the data lives in a `SessionStore` and the cookie holds only a random id (32 random bytes in unpadded base64url, 43 characters). Two stores ship: `InMemorySessionStore`, the default, and `RedisSessionStore` for sessions that all instances share (feature `session-redis`, see [Redis](33-redis.md#sessions-in-redis)). The in-memory store keeps the sessions in sharded maps in the process. The consequences:
 
-- Sessions are lost at a restart and are not shared between instances. Behind a load balancer, use sticky routing or the stateless backend.
+- Sessions are lost at a restart and are not shared between instances. Behind a load balancer, use the Redis store, sticky routing or the stateless backend.
 - `security.session.max-sessions` (default 100 000) caps the number of sessions. At the cap, a new session removes the expired entries it meets and evicts the oldest-touched entry of a sample of at most 16 entries. The sample starts at a random shard and at a random position within the first 64 entries of it, so the cost per write is constant. Anonymous endpoints that write the session already exist, such as `GET /api/visits` in the todos example, and the saved request of form login writes one for an anonymous `Accept: text/html` request to a protected path. A flood of such requests can still fill the cap and evict the sessions of real users. Racing saves can exceed the cap, and the overshoot persists until expiry or a sweep.
 - The memory cost is the cap times the size of the values of one session. The server side has no size limit per session.
 
-To use another store, register your own bean. It replaces the in-memory store with `store = "memory"` and is ignored with `store = "cookie"`:
+To use another store, such as an SQL one, register your own bean. It replaces the in-memory or Redis store with `store = "memory"` and is ignored with `store = "cookie"`:
 
 ```rust
 .configure(|b| {
-    b.instance(RedisSessions::new())
-        .provides(|s: Arc<RedisSessions>| -> Arc<dyn SessionStore> { s })
+    b.instance(SqlSessions::new())
+        .provides(|s: Arc<SqlSessions>| -> Arc<dyn SessionStore> { s })
 })
 ```
 
@@ -196,7 +196,7 @@ let app = oxbloom_web::App::new().filter(filter);
 - The session filter itself does no CSRF check. `SameSite=Lax` does not stop every cross-site request, and `HttpOnly` only keeps scripts from reading the cookie. With form login on, the security chain checks a CSRF token on every unsafe request that the session authenticates (Slice 6d, see [CSRF protection](22-csrf.md#csrf-protection)). An application that authenticates its own sessions without form login must add its own protection. The token is stored in the session under the reserved key `oxbloom.security.csrf-token`, and an attacker who controls a sibling subdomain can plant the cookie `OXBLOOM_SESSION` (it has no `__Host-` prefix) of a session they logged in to and so know its token; this holds with either backend.
 - Form login and logout exist since Slice 6c (see [Form login](21-form-login.md#form-login)). An application that builds its own login should call `rotate_id` at login and `invalidate` at logout. The session keys under the prefix `oxbloom.security.` are reserved for Oxbloom, and since Slice 7b `Session::set` enforces that: it returns `SessionError::ReservedKey` for such a key and writes nothing, and `Session::remove` ignores it (see [Remember-me](24-remember-me.md#changes-of-the-api)).
 - A stateless cookie cannot be revoked on the server; a copy stays valid until its expiry. It also has no per-user limit and no registry (Slice 7a, see [Session management](23-session-management.md#limits)).
-- The in-memory store is per process: sessions are lost at a restart and not shared between instances.
+- The in-memory store is per process: sessions are lost at a restart and not shared between instances. The [Redis store](33-redis.md#sessions-in-redis) shares them, but has no per-user limit.
 - At the cap, the in-memory store evicts the oldest-touched entry of a sample of at most 16 entries (constant cost per write). An anonymous flood that writes sessions, such as `GET /api/visits` in the todos example or `Accept: text/html` requests to protected paths with form login, can still fill the cap and evict real users' sessions. The cap can be exceeded by the number of racing saves, and the overshoot persists until expiry or a sweep.
 - Concurrent requests on one session are last-writer-wins.
 - A store error answers 503 and the side effects of the handler stand. A failed `rotate` or save after the handler ran leaves the client without a session.

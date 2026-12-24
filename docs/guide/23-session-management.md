@@ -93,7 +93,7 @@ With the in-memory store and a `security.session` section, boot registers a `Ses
 
 The key `security.session.max-sessions` is a different setting: it caps the whole in-memory store. The two do not interact.
 
-The limit needs the in-memory store and form login. With the cookie store, or a store bean that has no index, the startup fails with an error that names `security.session.max-sessions-per-user`. Without form login, `HttpSecurity::build` fails with `SecurityBuildError::SessionLimitWithoutFormLogin`, and a limit of zero fails with `InvalidSessionLimit`.
+The limit needs the in-memory store and form login. With the cookie store, or a store bean that has no index, such as the [Redis store](33-redis.md#sessions-in-redis), the startup fails with an error that names `security.session.max-sessions-per-user`. Without form login, `HttpSecurity::build` fails with `SecurityBuildError::SessionLimitWithoutFormLogin`, and a limit of zero fails with `InvalidSessionLimit`.
 
 ## Revalidating the user
 

@@ -130,8 +130,9 @@ impl RedisConnection {
         }
     }
 
-    /// Sends `PING` and waits at most `limit` for the answer, connecting included. The limit
-    /// replaces `command-timeout`, so a check can leave more time to connect.
+    /// Sends `PING` and waits at most `limit` in all, connecting included. A connect attempt is
+    /// also limited to `redis.connect-timeout` and the reply to `redis.command-timeout`, so a
+    /// longer `limit` leaves more time to connect and none for a slower answer.
     ///
     /// # Errors
     ///

@@ -13,6 +13,7 @@ use oxbloom_redis::{RedisClient, RedisConnection, RedisSettings, redis};
 struct Server {
     refuse: AtomicBool,
     connections: AtomicUsize,
+    pings: AtomicUsize,
 }
 
 /// The name of the next command, or `None` when the peer is gone.
@@ -31,7 +32,8 @@ fn command(reader: &mut BufReader<TcpStream>) -> Option<String> {
     name
 }
 
-/// Refuses `AUTH` and `SELECT` while `refuse` is set, and answers `INCR` with `WRONGTYPE`.
+/// Refuses `AUTH` and `SELECT` while `refuse` is set, answers `INCR` with `WRONGTYPE` and `EXEC`
+/// with `EXECABORT`.
 fn serve(server: Arc<Server>) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -44,11 +46,15 @@ fn serve(server: Arc<Server>) -> u16 {
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 while let Some(name) = command(&mut reader) {
                     let refuse = server.refuse.load(Ordering::SeqCst);
+                    if name == "PING" {
+                        server.pings.fetch_add(1, Ordering::SeqCst);
+                    }
                     let reply = match name.as_str() {
                         "AUTH" if refuse => "-WRONGPASS invalid\r\n",
                         "SELECT" if refuse => "-ERR DB index is out of range\r\n",
                         "PING" => "+PONG\r\n",
                         "INCR" => "-WRONGTYPE not a number\r\n",
+                        "EXEC" => "-EXECABORT Transaction discarded\r\n",
                         _ => "+OK\r\n",
                     };
                     if stream.write_all(reply.as_bytes()).is_err() {
@@ -129,6 +135,24 @@ async fn a_command_error_keeps_the_connection() {
             .await;
         assert!(piped.is_err());
     }
+    assert_eq!(ping(&mut connection).await.unwrap(), "PONG");
+    assert_eq!(server.connections.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_failed_transaction_keeps_the_connection() {
+    let server = Arc::new(Server::default());
+    let url = format!("redis://app:pw@127.0.0.1:{}", serve(server.clone()));
+    let mut connection = connection(&url, "");
+    let aborted: redis::RedisResult<(i64,)> = redis::pipe()
+        .atomic()
+        .cmd("INCR")
+        .arg("k")
+        .query_async(&mut connection)
+        .await;
+    assert!(aborted.is_err());
+    // The failed call was probed, and the answer kept the connection.
+    assert_eq!(server.pings.load(Ordering::SeqCst), 1);
     assert_eq!(ping(&mut connection).await.unwrap(), "PONG");
     assert_eq!(server.connections.load(Ordering::SeqCst), 1);
 }
