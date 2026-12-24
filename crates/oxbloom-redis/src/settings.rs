@@ -37,7 +37,7 @@ pub struct RedisSettings {
     pub ssl_bundle: Option<String>,
     /// The limit of one connection attempt. Default 5 seconds.
     pub connect_timeout: Duration,
-    /// The limit of one response. Default 2 seconds.
+    /// The limit of each command, connecting included. Default 2 seconds.
     pub command_timeout: Duration,
     /// Whether the application connects while it starts. Default true.
     pub connect_on_startup: bool,
@@ -165,7 +165,7 @@ pub const PROPERTIES: &[(&str, &str, Option<&str>, &str)] = &[
         "redis.command-timeout",
         "Duration",
         Some("2s"),
-        "The limit of one response.",
+        "The limit of each command, connecting included.",
     ),
     (
         "redis.connect-on-startup",

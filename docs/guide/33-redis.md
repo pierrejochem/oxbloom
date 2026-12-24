@@ -55,7 +55,9 @@ An application that registers its own `RedisConnection` bean replaces the connec
 
 Every command on a `RedisConnection` is limited to `command-timeout`, connecting and reconnecting included. A command that does not finish in time fails with a `redis` error for which `is_timeout()` is true. The server may still have run it. A blocking command that waits longer than `command-timeout` therefore always fails.
 
-After a lost connection, the connection reconnects by itself. After the server refused to connect, for example with a wrong password or a database number out of range, the failing command returns the error and Oxbloom replaces the connection, so a later command connects again. No restart is needed once the server accepts the URL. The URL is read once, at startup, so a new password in the configuration does need a restart.
+After a lost connection, the connection reconnects by itself. A connection can also go silent without an error, for example after a failover or when a firewall drops it. When commands have timed out for longer than both `connect-timeout` and `command-timeout` without an answer in between, the next command uses a new connection. A single timeout never replaces it.
+
+After the server refused to connect, for example with a wrong password or a database number out of range, the failing command returns the error and Oxbloom replaces the connection, so a later command connects again. No restart is needed once the server accepts the URL. The URL is read once, at startup, so a new password in the configuration does need a restart.
 
 ## TLS
 
@@ -85,6 +87,26 @@ Limits:
 
 - There is no per-user session limit and no `SessionRegistry` with this store. `security.session.max-sessions-per-user` fails the startup.
 - `security.session.max-sessions` does not apply. The memory is limited by the `maxmemory` settings of the server. An eviction policy can end sessions early, so use `noeviction`, or give the sessions enough memory, when that matters. With `noeviction`, the default of Redis, a full server refuses writes, so requests that write a session get a 503.
+- A logged-out session can come back when the server loses the `DEL`: after a restart from an older snapshot, or a failover to a replica that had not received it. The session then works until its TTL ends.
+- The session values are plain JSON in Redis, the CSRF token included, and the key holds the session id. Whoever can read the keys can take over the sessions. Use an ACL user, `rediss://` and a private network.
+
+The ACL user of the store needs these commands, on the keys that start with `redis.session.key-prefix`:
+
+| Command | Used for |
+|---|---|
+| `GET`, `SET`, `DEL` | loading, writing and deleting a session |
+| `EVALSHA`, `SCRIPT LOAD` | the script that changes the session id, for example at login |
+| `EXISTS`, `RENAME` | called by that script |
+| `PING` | the startup check, the health indicator and the check of a failed connection. An answer that `PING` is not permitted counts as reachable. |
+| `SELECT` | only with a database number other than 0 in the URL |
+
+For example: `ACL SETUSER app on >secret ~oxbloom:session:* +ping +get +set +del +evalsha +script|load +exists +rename`.
+
+How long a request can wait for the store, with `command-timeout` as the limit of each store call:
+
+- In a full outage, one `command-timeout`. Loading the session stops at the first error and the filter answers 503 before the handler runs. A request without a session cookie loads nothing, so it waits only when it writes a session, after the handler.
+- When the outage starts while the handler runs, one more `command-timeout`, because writing the session also stops at the first error.
+- With a server that answers each call just in time, the waits add up. A request with one session cookie makes at most three calls: one to load, and two to write when the session id changes. A request can carry several cookies with the session name, and the filter tries up to eight, so the worst case is ten calls.
 
 Without boot, build the store by hand:
 
@@ -96,7 +118,7 @@ let backend = SessionBackend::Server(Arc::new(store));
 
 ## Health
 
-With the feature `actuator`, the [health report](17-actuator.md#actuator) has the component `redis`. It sends `PING` within `command-timeout`. It is `UP`, or `DOWN` with the detail `error` set to `timed out` or `connection failed`. The report never shows the URL or a text of the server.
+With the feature `actuator`, the [health report](17-actuator.md#actuator) has the component `redis`. It sends `PING` within `command-timeout`. It is `UP`, also when the user may not send `PING`, or `DOWN` with the detail `error` set to `timed out` or `connection failed`. The report never shows the URL or a text of the server.
 
 ## Testing
 

@@ -94,6 +94,7 @@ jobs:
           cargo build -p oxbloom-actuator --no-default-features --features logging
           cargo build -p oxbloom-actuator --no-default-features --features metrics
           cargo build -p oxbloom-actuator --no-default-features --features tracing
+          cargo build -p oxbloom-actuator --no-default-features --features redis
       - name: oxbloom-tasks with all features
         run: cargo test -p oxbloom-tasks --all-features
       - name: oxbloom-tasks builds without default features
@@ -140,6 +141,8 @@ jobs:
         run: cargo test -p oxbloom-test --features web
       - name: oxbloom-test with the web and tls features
         run: cargo test -p oxbloom-test --features web,tls
+      - name: oxbloom-test builds with the redis feature
+        run: cargo build -p oxbloom-test --features redis
 
   examples:
     name: Examples
