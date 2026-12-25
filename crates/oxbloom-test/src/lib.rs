@@ -23,8 +23,10 @@
 //! server named by `OXBLOOM_TEST_POSTGRES_URL` or `OXBLOOM_TEST_MYSQL_URL` (see `make test-db`).
 //! The feature `redis` turns on boot's `session-redis` and adds `TestRedis`, a unique key prefix
 //! with a `[redis]` snippet on the server named by `OXBLOOM_TEST_REDIS_URL`.
-//! `web`, `security`, `logging`, `tls`, `http-client`, `oauth2`, `data` and `redis` are off by
-//! default.
+//! The feature `amqp` turns on boot's `amqp` and adds `TestRabbit`, unique queue names with an
+//! `[amqp]` snippet on the broker named by `OXBLOOM_TEST_AMQP_URL`.
+//! `web`, `security`, `logging`, `tls`, `http-client`, `oauth2`, `data`, `redis` and `amqp` are
+//! off by default.
 //!
 //! # Examples
 //!
@@ -35,6 +37,8 @@
 //! assert!(captured.contents().is_empty());
 //! ```
 
+#[cfg(feature = "amqp")]
+mod amqp;
 #[cfg(feature = "web")]
 mod app;
 mod captured;
@@ -50,7 +54,7 @@ mod lifecycle;
 mod log;
 #[cfg(feature = "http-client")]
 mod mock_http;
-#[cfg(any(feature = "data", feature = "redis"))]
+#[cfg(any(feature = "amqp", feature = "data", feature = "redis"))]
 mod names;
 #[cfg(feature = "redis")]
 mod redis;
@@ -58,6 +62,8 @@ mod runner;
 #[cfg(feature = "security")]
 mod security_context;
 
+#[cfg(feature = "amqp")]
+pub use amqp::TestRabbit;
 #[cfg(feature = "web")]
 pub use app::{RunningApp, Stopped, TestApp};
 pub use captured::Captured;

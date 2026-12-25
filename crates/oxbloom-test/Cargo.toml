@@ -39,6 +39,10 @@ data-mysql = ["data", "oxbloom-data/mysql", "oxbloom-boot/data-mysql", "dep:url"
 # `TestRedis`; `oxbloom-boot/session-redis` lets `ContextRunner` and `TestApp` run
 # `RedisAutoConfiguration` with its session store on the `config_snippet`.
 redis = ["dep:oxbloom-redis", "oxbloom-boot/session-redis"]
+# `TestRabbit`; `oxbloom-boot/amqp` lets `ContextRunner` and `TestApp` run `AmqpAutoConfiguration` on
+# the `config_snippet`. `lapin` deletes the queues; it must stay behind this feature, because boot
+# dev-depends on this crate and an unconditional `lapin` moves boot's default stack probe.
+amqp = ["dep:lapin", "dep:oxbloom-messaging", "oxbloom-boot/amqp"]
 
 [dependencies]
 # The ES256 key pair of `FakeProvider` (feature `oauth2`); `aws-lc-sys` only, no `ring`.
@@ -52,12 +56,15 @@ hyper = { version = "1.12.0", features = ["client", "http1"], optional = true }
 hyper-util = { version = "0.1.21", features = ["tokio"], optional = true }
 # Signs the id tokens of `FakeProvider` (feature `oauth2`).
 jsonwebtoken = { version = "12.0.0", features = ["rust_crypto"], optional = true }
+# Deletes the queues of `TestRabbit` (feature `amqp`); the features of `oxbloom-messaging`, no `ring`.
+lapin = { version = "4.13.1", default-features = false, features = ["tokio", "rustls", "rustls--aws_lc_rs", "rustls-platform-verifier"], optional = true }
 oxbloom-boot = { version = "0.1.0", path = "../oxbloom-boot" }
 oxbloom-config = { version = "0.1.0", path = "../oxbloom-config" }
 oxbloom-core = { version = "0.1.0", path = "../oxbloom-core" }
 oxbloom-data = { version = "0.1.0", path = "../oxbloom-data", optional = true }
 oxbloom-di = { version = "0.1.0", path = "../oxbloom-di" }
 oxbloom-http-client = { version = "0.1.0", path = "../oxbloom-http-client", default-features = false, features = ["json"], optional = true }
+oxbloom-messaging = { version = "0.1.0", path = "../oxbloom-messaging", features = ["amqp"], optional = true }
 oxbloom-redis = { version = "0.1.0", path = "../oxbloom-redis", optional = true }
 oxbloom-security = { version = "0.1.0", path = "../oxbloom-security", optional = true }
 # `default-features = false` has no effect while boot's `web` feature, which `web` forwards,
