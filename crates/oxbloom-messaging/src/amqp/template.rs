@@ -4,6 +4,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use lapin::options::{BasicPublishOptions, ConfirmSelectOptions};
+use lapin::types::ShortString;
 use lapin::{BasicProperties, Channel, Confirmation, Connection};
 use serde::Serialize;
 use tokio::sync::Semaphore;
@@ -84,13 +85,18 @@ impl RabbitTemplate {
     /// [`AmqpError::Timeout`], and when the returned future is dropped, the message may still
     /// have arrived: publishing it again can deliver it twice.
     ///
+    /// A connection attempt that needs longer than `publish-timeout` is abandoned with the
+    /// publish. When `publish-timeout` is below the real connect time, publishes alone never
+    /// connect; [`check`](Self::check), limited by `connect-timeout`, can.
+    ///
     /// # Errors
     ///
     /// - [`AmqpError::Serialize`] when `message` cannot be written as JSON.
     /// - [`AmqpError::Unroutable`] when there is no such queue.
     /// - [`AmqpError::Rejected`] when the broker refuses the message, as a full queue does.
     /// - [`AmqpError::Timeout`] when the broker does not answer in time.
-    /// - [`AmqpError::Publish`] when the channel or connection fails.
+    /// - [`AmqpError::Publish`] when the channel or connection fails, and for a queue name
+    ///   longer than 255 bytes.
     /// - The errors of [`check_connection`](super::check_connection) when it cannot connect.
     ///
     /// # Examples
@@ -116,7 +122,8 @@ impl RabbitTemplate {
     /// # Errors
     ///
     /// As [`publish`](Self::publish): [`AmqpError::Unroutable`] when no queue is bound for the
-    /// routing key, and [`AmqpError::Publish`] when there is no such exchange.
+    /// routing key, and [`AmqpError::Publish`] when there is no such exchange, or when the
+    /// exchange name or the routing key is longer than 255 bytes.
     ///
     /// # Examples
     ///
@@ -133,6 +140,9 @@ impl RabbitTemplate {
         routing_key: &str,
         message: &T,
     ) -> Result<(), AmqpError> {
+        // AMQP names hold at most 255 bytes; `lapin`'s `From<&str>` panics on a longer one.
+        let exchange = ShortString::try_new(exchange).map_err(|_| AmqpError::Publish)?;
+        let routing_key = ShortString::try_new(routing_key).map_err(|_| AmqpError::Publish)?;
         let body = serde_json::to_vec(message).map_err(|_| AmqpError::Serialize)?;
         tokio::time::timeout(
             self.settings.publish_timeout,
@@ -170,6 +180,10 @@ impl RabbitTemplate {
     /// Closes the channels and the connection, within `connect-timeout`. A publish that still
     /// waits for its confirmation then fails, and a later publish connects again.
     ///
+    /// When publishes keep the connection busy connecting for longer than `connect-timeout`,
+    /// it returns without closing: a connection made after that stays open until the next
+    /// `close` or until the template is dropped.
+    ///
     /// # Examples
     ///
     /// ```no_run
@@ -179,7 +193,9 @@ impl RabbitTemplate {
     /// # }
     /// ```
     pub async fn close(&self) {
-        // A close that fails or takes too long leaves nothing to do: dropping closes too.
+        // A failed close leaves nothing to do, and neither does one cut off after the
+        // connection was taken: dropping it closes it. Cut off while still waiting for the
+        // lock, which a connecting publish holds, the connection is not closed here.
         let _ = tokio::time::timeout(self.settings.connect_timeout, async {
             let connection = self.connection.lock().await.take();
             self.idle().clear();
@@ -193,7 +209,12 @@ impl RabbitTemplate {
     /// One publish on a channel of its own. The channel returns to the idle ones only after a
     /// confirmation; on an error, or when this future is dropped, it is dropped and so closed.
     /// A returned message therefore never reaches a later publish.
-    async fn send(&self, exchange: &str, routing_key: &str, body: &[u8]) -> Result<(), AmqpError> {
+    async fn send(
+        &self,
+        exchange: ShortString,
+        routing_key: ShortString,
+        body: &[u8],
+    ) -> Result<(), AmqpError> {
         // The semaphore is never closed.
         let _permit = self
             .permits
@@ -209,13 +230,7 @@ impl RabbitTemplate {
             .with_delivery_mode(PERSISTENT)
             .with_content_type("application/json".into());
         let confirmation = channel
-            .basic_publish(
-                exchange.into(),
-                routing_key.into(),
-                options,
-                body,
-                properties,
-            )
+            .basic_publish(exchange, routing_key, options, body, properties)
             .await
             .map_err(|_| AmqpError::Publish)?
             .await

@@ -7,7 +7,7 @@
 #   make build-hello                      build one example
 #   make check-examples                   build and test every example
 #   make test-db                          run the database, migration, Redis and AMQP conformance tests
-#                                         against Postgres, MySQL and Redis in containers (docker
+#                                         against Postgres, MySQL, Redis and RabbitMQ in containers (docker
 #                                         compose, docker-compose or podman compose)
 #
 # The cargo target directory comes from ~/.cargo/config.toml; do not override it here.

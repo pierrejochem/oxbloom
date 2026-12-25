@@ -63,6 +63,17 @@ async fn unserializable_message_is_serialize() {
 }
 
 #[tokio::test]
+async fn a_name_over_255_bytes_is_publish() {
+    let template = template("amqp://127.0.0.1:1");
+    let long = "x".repeat(256);
+    assert_eq!(template.publish(&long, &1).await, Err(AmqpError::Publish));
+    assert_eq!(
+        template.publish_to(&long, "key", &1).await,
+        Err(AmqpError::Publish)
+    );
+}
+
+#[tokio::test]
 async fn debug_of_the_template_hides_the_url() {
     let shown = format!("{:?}", template("amqp://u:s3cr%40t@broker"));
     assert!(!shown.contains("s3cr"), "{shown}");
@@ -86,10 +97,11 @@ async fn amqp_conformance_publish_arrives_persistent_json() {
         Some("application/json")
     );
     // Through a named exchange and a routing key.
-    template
-        .publish_to("amq.direct", "nowhere", &1)
-        .await
-        .expect_err("nothing is bound");
+    assert_eq!(
+        template.publish_to("amq.direct", &unique_queue(), &1).await,
+        Err(AmqpError::Unroutable),
+        "nothing is bound"
+    );
     template.close().await;
     // A closed template connects again.
     template.publish(&queue, &2).await.unwrap();
@@ -160,6 +172,9 @@ async fn amqp_conformance_concurrent_publishes_each_get_own_result() {
 #[tokio::test]
 #[ignore = "needs a RabbitMQ broker: OXBLOOM_TEST_AMQP_URL"]
 async fn amqp_conformance_dropped_publish_does_not_shift_results() {
+    // This checks the results after an abandoned publish. It also passes when its channel is
+    // used again too early, because one publish at a time gets its return and confirmation in
+    // order. `amqp_conformance_concurrent_publishes_each_get_own_result` catches that.
     let broker = Broker::connect().await;
     let queue = broker.queue().await;
     let proxy = Proxy::start().await;
