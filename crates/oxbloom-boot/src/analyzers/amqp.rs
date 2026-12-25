@@ -50,6 +50,14 @@ impl FailureAnalyzer for AmqpConfigAnalyzer {
 /// The report of a bean that could not be built, by the kind of error.
 fn build_failure(error: AmqpError) -> FailureAnalysis {
     let action = match error {
+        AmqpError::InvalidUrl => {
+            "Set `amqp.url` to a URL such as `amqp://host:5672/%2f`, or `amqps://` for TLS. \
+             Percent-encode special characters in the user and password. The URL is not shown \
+             because it can contain a password."
+        }
+        AmqpError::BundleWithoutTls => {
+            "Use an `amqps://` URL in `amqp.url`, or remove `amqp.ssl-bundle`."
+        }
         AmqpError::Tls => {
             "Check the bundle that `amqp.ssl-bundle` names: it needs a usable trust store or \
              client certificate."
@@ -146,6 +154,8 @@ mod tests {
     fn every_build_error_says_what_to_change() {
         for (error, part) in [
             (AmqpError::Tls, "`amqp.ssl-bundle`"),
+            (AmqpError::InvalidUrl, "`amqp.url`"),
+            (AmqpError::BundleWithoutTls, "`amqps://`"),
             (AmqpError::DuplicateQueue, "queue of its own"),
             (AmqpError::Declaration, "255 bytes"),
         ] {

@@ -9,6 +9,7 @@ use oxbloom_config::{Config, ConfigError};
 use oxbloom_di::{Conditions, Configuration, ContainerBuilder, DiError, component};
 use oxbloom_messaging::amqp::{
     AmqpError, AmqpListeners, AmqpSettings, ListenerContainer, RabbitTemplate, TlsMaterial,
+    check_settings,
 };
 #[cfg(feature = "ssl")]
 use oxbloom_ssl::SslBundles;
@@ -32,7 +33,9 @@ const SSL_BUNDLE: &str = "amqp.ssl-bundle";
 ///
 /// - the [`AmqpSettings`] of the `amqp.*` keys. An unknown key, a bad value or a missing
 ///   `amqp.url` fails the build with `DiError::Creation` whose source is the `ConfigError`
-///   naming the full key, never the value (the URL is a secret);
+///   naming the full key, never the value (the URL is a secret). A URL that is not an AMQP URL,
+///   and an `amqp.ssl-bundle` with an `amqp://` URL, fail the build as well, with or without
+///   `amqp.connect-on-startup`;
 /// - a [`RabbitTemplate`], unless the application registered one. `amqp.ssl-bundle` names a
 ///   bundle of the `SslBundles` bean (feature `ssl`), which is read once; an unknown name fails
 ///   the build with an error on that key that lists the available bundle names. Without the
@@ -47,7 +50,8 @@ const SSL_BUNDLE: &str = "amqp.ssl-bundle";
 ///     registered one. Two listeners on one queue fail the build;
 ///   - an [`ApplicationRunner`] with the lowest `order`, which declares the queues, exchanges
 ///     and bindings before the application's runners, so a runner can publish to them on a
-///     first deployment. A failure stops the boot with `amqp.connect-on-startup`, and is a
+///     first deployment (an application runner that also uses the order `i32::MIN` runs before
+///     it). A failure stops the boot with `amqp.connect-on-startup`, and is a
 ///     warning without it;
 ///   - a `dyn Service` named `AmqpListeners` in the web server's phase (`i32::MAX`) with the
 ///     highest `order`, so it starts last and stops first. It keeps the application running.
@@ -97,7 +101,7 @@ const SSL_BUNDLE: &str = "amqp.ssl-bundle";
 /// run("[amqp]\nurl = \"amqp://broker\"\nconnect-on-startup = false", seen.clone()).await?;
 /// assert!(*seen.0.lock().unwrap());
 ///
-/// // A URL that is not an AMQP URL fails the start; the report names the key only.
+/// // A URL that is not an AMQP URL fails the build; the report names the key only.
 /// let err = run("[amqp]\nurl = \"http://broker.internal\"", Seen::default()).await.unwrap_err();
 /// let report = err.analysis().ok_or("no report")?.to_string();
 /// assert!(report.contains("`amqp.url`") && !report.contains("broker.internal"));
@@ -175,13 +179,17 @@ fn amqp_tls(
     settings: Arc<AmqpSettings>,
     #[cfg(feature = "ssl")] bundles: Option<Arc<SslBundles>>,
 ) -> Result<AmqpTls, DiError> {
-    let Some(name) = settings.ssl_bundle.as_deref() else {
-        return Ok(AmqpTls(TlsMaterial::default()));
+    let tls = match settings.ssl_bundle.as_deref() {
+        None => TlsMaterial::default(),
+        #[cfg(feature = "ssl")]
+        Some(name) => bundle_material(name, bundles.as_deref())?,
+        #[cfg(not(feature = "ssl"))]
+        Some(name) => bundle_material(name)?,
     };
-    #[cfg(feature = "ssl")]
-    return bundle_material(name, bundles.as_deref()).map(AmqpTls);
-    #[cfg(not(feature = "ssl"))]
-    bundle_material(name).map(AmqpTls)
+    // Also without the check at start: a value that can never connect fails the startup.
+    check_settings(&settings, &tls)
+        .map_err(|error| DiError::creation_from::<AmqpSettings>(AmqpBuildError(error)))?;
+    Ok(AmqpTls(tls))
 }
 
 /// The material of the bundle `name`, or an error on `amqp.ssl-bundle` that lists the available

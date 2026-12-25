@@ -184,3 +184,26 @@ mod bundle {
         assert_eq!(format!("{material:?}"), "TlsMaterial { bundle: true }");
     }
 }
+
+/// `check_settings` needs no runtime and no broker.
+#[test]
+fn check_settings_refuses_values_that_can_never_connect() {
+    use oxbloom_messaging::amqp::check_settings;
+
+    let settings =
+        |toml: &str| AmqpSettings::from_config(&Config::from_str(toml).unwrap()).unwrap();
+    let check = |toml: &str| check_settings(&settings(toml), &TlsMaterial::default());
+    assert_eq!(check("[amqp]\nurl = \"amqp://broker\""), Ok(()));
+    assert_eq!(
+        check("[amqp]\nurl = \"http://broker\""),
+        Err(AmqpError::InvalidUrl)
+    );
+    assert_eq!(
+        check("[amqp]\nurl = \"amqp://broker\"\nssl-bundle = \"mq\""),
+        Err(AmqpError::BundleWithoutTls)
+    );
+    assert_eq!(
+        check("[amqp]\nurl = \"amqps://broker\"\nssl-bundle = \"mq\""),
+        Err(AmqpError::Tls)
+    );
+}

@@ -212,6 +212,58 @@ async fn an_unusable_url_names_the_key_only() {
         .await;
 }
 
+/// A value that can never work fails the startup also without the check at start.
+#[tokio::test]
+async fn an_unusable_url_fails_boot_without_the_check_at_start() {
+    ContextRunner::new()
+        .config_str(format!(
+            "[amqp]\nurl = \"http://app:{SECRET}@127.0.0.1\"\nconnect-on-startup = false"
+        ))
+        .auto_configuration::<AmqpAutoConfiguration>()
+        .configure(orders)
+        .run_failing(|view| {
+            assert_eq!(view.error().phase(), StartupPhase::Container);
+            assert_eq!(
+                view.error().find_cause::<AmqpError>(),
+                Some(&AmqpError::InvalidUrl)
+            );
+            let report = report(view);
+            assert!(report.contains("`amqp.url`"), "{report}");
+            assert!(!report.contains("#[amqp_listener]"), "{report}");
+            assert_no_secret(view);
+        })
+        .await;
+}
+
+#[cfg(feature = "ssl")]
+#[tokio::test]
+async fn a_bundle_with_a_plain_url_fails_boot_without_the_check_at_start() {
+    let ca = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
+        .unwrap()
+        .cert
+        .pem();
+    ContextRunner::new()
+        .config_str(format!(
+            "{}ssl-bundle = \"mq\"\n[ssl.bundle.pem.mq]\ntrust = '''\n{ca}'''",
+            lazy()
+        ))
+        .auto_configuration::<oxbloom_boot::SslAutoConfiguration>()
+        .auto_configuration::<AmqpAutoConfiguration>()
+        .configure(orders)
+        .run_failing(|view| {
+            assert_eq!(view.error().phase(), StartupPhase::Container);
+            assert_eq!(
+                view.error().find_cause::<AmqpError>(),
+                Some(&AmqpError::BundleWithoutTls)
+            );
+            let report = report(view);
+            assert!(report.contains("`amqps://`"), "{report}");
+            assert!(report.contains("`amqp.ssl-bundle`"), "{report}");
+            assert_no_secret(view);
+        })
+        .await;
+}
+
 #[tokio::test]
 async fn invalid_key_report() {
     for (extra, key) in [

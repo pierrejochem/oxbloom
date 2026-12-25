@@ -28,7 +28,7 @@ mod listener;
 mod settings;
 mod template;
 
-pub use connection::{TlsMaterial, check_connection};
+pub use connection::{TlsMaterial, check_connection, check_settings};
 pub use container::ListenerContainer;
 pub use error::AmqpError;
 pub use listener::{AmqpListeners, Delivery, HandlerError, Listener};

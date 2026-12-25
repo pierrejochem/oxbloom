@@ -205,7 +205,8 @@ pub const PROPERTIES: &[(&str, &str, Option<&str>, &str)] = &[
         "amqp.shutdown-timeout",
         "Duration",
         Some("20s"),
-        "How long shutdown waits for running handlers.",
+        "How long shutdown waits for running handlers. The application's shutdown deadline is \
+         shared with every other service, so keep it well below that.",
     ),
     (
         "amqp.declare",

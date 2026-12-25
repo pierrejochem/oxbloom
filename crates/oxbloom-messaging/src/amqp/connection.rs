@@ -77,14 +77,10 @@ impl fmt::Debug for TlsMaterial {
     }
 }
 
-/// Opens one connection, within `connect-timeout` in all: address lookup, TCP, TLS and the
-/// AMQP handshake. It does not reconnect by itself.
-pub(crate) async fn connect(
-    settings: &AmqpSettings,
-    tls: &TlsMaterial,
-) -> Result<Connection, AmqpError> {
+/// The URL of `settings`, when it and the TLS settings can be used to connect. No I/O.
+fn parse(settings: &AmqpSettings, tls: &TlsMaterial) -> Result<AMQPUri, AmqpError> {
     // The parser's message is dropped: nothing of the URL leaves this function.
-    let mut uri: AMQPUri = settings
+    let uri: AMQPUri = settings
         .url
         .expose()
         .parse()
@@ -97,6 +93,48 @@ pub(crate) async fn connect(
     if settings.ssl_bundle.is_some() && !tls.has_bundle() {
         return Err(AmqpError::Tls);
     }
+    Ok(uri)
+}
+
+/// Checks, without any I/O, what would make every connection with `settings` and `tls` fail:
+/// the syntax and scheme of the URL, and the SSL bundle against the two. A broker that cannot be
+/// reached or that refuses the credentials is not noticed; [`check_connection`] does that.
+///
+/// `tls` is the material of `settings.ssl_bundle`, which the caller resolves.
+///
+/// # Errors
+///
+/// - [`AmqpError::InvalidUrl`] for a URL that is not a usable `amqp://` or `amqps://` URL.
+/// - [`AmqpError::BundleWithoutTls`] for a bundle or material with an `amqp://` URL.
+/// - [`AmqpError::Tls`] for a `settings.ssl_bundle` without material.
+///
+/// # Examples
+///
+/// ```
+/// use oxbloom_config::Config;
+/// use oxbloom_messaging::amqp::{AmqpError, AmqpSettings, TlsMaterial, check_settings};
+///
+/// let config = Config::from_str("[amqp]\nurl = \"amqp://broker\"")?;
+/// let settings = AmqpSettings::from_config(&config)?;
+/// assert_eq!(check_settings(&settings, &TlsMaterial::default()), Ok(()));
+///
+/// let config = Config::from_str("[amqp]\nurl = \"http://broker\"")?;
+/// let settings = AmqpSettings::from_config(&config)?;
+/// let result = check_settings(&settings, &TlsMaterial::default());
+/// assert_eq!(result, Err(AmqpError::InvalidUrl));
+/// # Ok::<(), oxbloom_config::ConfigError>(())
+/// ```
+pub fn check_settings(settings: &AmqpSettings, tls: &TlsMaterial) -> Result<(), AmqpError> {
+    parse(settings, tls).map(drop)
+}
+
+/// Opens one connection, within `connect-timeout` in all: address lookup, TCP, TLS and the
+/// AMQP handshake. It does not reconnect by itself.
+pub(crate) async fn connect(
+    settings: &AmqpSettings,
+    tls: &TlsMaterial,
+) -> Result<Connection, AmqpError> {
+    let mut uri = parse(settings, tls)?;
     // The settings keep the heartbeat within 1 to 65535 seconds.
     uri.query.heartbeat = Some(u16::try_from(settings.heartbeat.as_secs()).unwrap_or(u16::MAX));
     tokio::time::timeout(settings.connect_timeout, open(uri, tls))
