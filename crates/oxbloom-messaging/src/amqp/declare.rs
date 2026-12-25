@@ -22,11 +22,12 @@ pub(crate) struct Topology {
 
 impl Topology {
     /// Checks the names of `listener`: `lapin` panics on one longer than 255 bytes, and the
-    /// broker invents a name for a queue without one. The name of the dead-letter queue
-    /// counts only when it is `declared`.
+    /// broker invents a name for a queue without one and binds nothing to the default
+    /// exchange. The name of the dead-letter queue counts only when it is `declared`.
     pub(crate) fn new(listener: &Listener, declared: bool) -> Result<Self, AmqpError> {
         let name = |name: &str| ShortString::try_new(name).map_err(|_| AmqpError::Declaration);
-        if listener.queue.is_empty() {
+        let exchange = listener.binding.as_ref().map(|(exchange, _)| exchange);
+        if listener.queue.is_empty() || exchange.is_some_and(String::is_empty) {
             return Err(AmqpError::Declaration);
         }
         Ok(Self {

@@ -430,3 +430,88 @@ async fn amqp_conformance_publish_after_declare_is_routed() {
     broker.delete_exchange(&exchange).await;
     broker.cleanup().await;
 }
+
+#[tokio::test]
+#[ignore = "needs a RabbitMQ broker: OXBLOOM_TEST_AMQP_URL"]
+async fn amqp_conformance_failed_attempts_do_not_redeliver() {
+    let broker = Broker::connect().await;
+    // The broker drops a message of this queue after its second return.
+    let mut arguments = FieldTable::default();
+    arguments.insert(
+        "x-queue-type".into(),
+        AMQPValue::LongString("quorum".into()),
+    );
+    arguments.insert("x-delivery-limit".into(), AMQPValue::LongInt(1));
+    let queue = broker.queue_with(arguments).await;
+    template().publish(&queue, &1).await.unwrap();
+    let (present, mut received) = recorder(&queue);
+    let (missing, _received) = recorder(&unique_queue());
+    let mut settings = settings(&broker_url());
+    settings.declare = false;
+    settings.connect_on_startup = false;
+    let container = container(settings, vec![present, missing]);
+    container.start().await.unwrap();
+    // The attempts are at 0, 0.2, 0.6, 1.4 and 3 seconds.
+    tokio::time::sleep(Duration::from_millis(3500)).await;
+    assert!(!container.is_subscribed());
+    container.stop().await;
+    assert!(received.try_recv().is_err());
+    let message = take(&broker, &queue).await;
+    assert_eq!(message.data, b"1");
+    assert!(!message.redelivered);
+    broker.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "needs a RabbitMQ broker: OXBLOOM_TEST_AMQP_URL"]
+async fn amqp_conformance_lost_connections_count_as_redeliveries() {
+    let broker = Broker::connect().await;
+    let queue = broker.listener_queue();
+    let dead_letters = format!("{queue}.dlq");
+    let (listener, _received) = recorder(&queue);
+    let container = container(settings(&broker_url()), vec![listener]);
+    container.declare().await.unwrap();
+    template().publish(&queue, &1).await.unwrap();
+    // The first delivery and the broker's default limit of 20 redeliveries.
+    for _ in 0..21 {
+        broker.lose(&queue).await;
+    }
+    assert_eq!(take(&broker, &dead_letters).await.data, b"1");
+    assert!(broker.get(&queue).await.is_none());
+    // A dead-letter queue has no limit.
+    template().publish(&dead_letters, &2).await.unwrap();
+    for _ in 0..25 {
+        broker.lose(&dead_letters).await;
+    }
+    assert_eq!(take(&broker, &dead_letters).await.data, b"2");
+    broker.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "needs a RabbitMQ broker: OXBLOOM_TEST_AMQP_URL"]
+async fn amqp_conformance_every_stop_waits() {
+    let broker = Broker::connect().await;
+    let queue = broker.listener_queue();
+    let (sender, mut received) = unbounded_channel();
+    let finished = Arc::new(AtomicUsize::new(0));
+    let counter = finished.clone();
+    let listener = Listener::new("slow", queue.as_str(), move |_| {
+        let (sender, counter) = (sender.clone(), counter.clone());
+        async move {
+            let _ = sender.send(());
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            counter.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    });
+    let container = container(settings(&broker_url()), vec![listener]);
+    container.start().await.unwrap();
+    template().publish(&queue, &1).await.unwrap();
+    next(&mut received).await;
+    let stop = async || {
+        container.stop().await;
+        finished.load(Ordering::SeqCst)
+    };
+    assert_eq!(tokio::join!(stop(), stop()), (1, 1));
+    broker.cleanup().await;
+}

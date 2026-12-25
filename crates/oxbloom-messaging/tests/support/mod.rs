@@ -4,14 +4,16 @@
 // Each test binary uses a part of this module.
 #![allow(dead_code)]
 
+use std::pin::Pin;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use futures_core::Stream;
 use lapin::options::{
-    BasicGetOptions, BasicPublishOptions, BasicRejectOptions, ExchangeDeleteOptions,
-    QueueDeclareOptions, QueueDeleteOptions,
+    BasicConsumeOptions, BasicGetOptions, BasicPublishOptions, BasicRejectOptions,
+    ExchangeDeleteOptions, QueueDeclareOptions, QueueDeleteOptions,
 };
 use lapin::types::{AMQPValue, FieldTable};
 use lapin::{BasicProperties, Channel, Connection, ConnectionProperties};
@@ -219,6 +221,25 @@ impl Broker {
             Ok::<_, &str>(())
         })
         .await;
+    }
+
+    /// Receives the next message of `queue` on a connection of its own and loses that
+    /// connection without an acknowledgement.
+    pub async fn lose(&self, queue: &str) {
+        let proxy = Proxy::start().await;
+        let connection = Connection::connect(&proxy.url, ConnectionProperties::default())
+            .await
+            .unwrap();
+        let channel = connection.create_channel().await.unwrap();
+        let options = BasicConsumeOptions::default();
+        let mut consumer = channel
+            .basic_consume(queue.into(), "".into(), options, FieldTable::default())
+            .await
+            .unwrap();
+        let next = std::future::poll_fn(|cx| Pin::new(&mut consumer).poll_next(cx));
+        let message = tokio::time::timeout(Duration::from_secs(10), next).await;
+        message.expect("nothing arrived").unwrap().unwrap();
+        proxy.cut();
     }
 
     pub async fn delete(&self, queue: &str) {

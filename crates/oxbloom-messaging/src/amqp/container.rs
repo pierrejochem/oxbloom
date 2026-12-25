@@ -8,7 +8,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use futures_core::Stream;
-use lapin::options::{BasicAckOptions, BasicConsumeOptions, BasicNackOptions, BasicQosOptions};
+use lapin::options::{
+    BasicAckOptions, BasicConsumeOptions, BasicNackOptions, BasicQosOptions, QueueDeclareOptions,
+};
 use lapin::types::FieldTable;
 use lapin::{Channel, Connection, Consumer};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
@@ -117,8 +119,9 @@ impl ListenerContainer {
     /// # Errors
     ///
     /// - [`AmqpError::DuplicateQueue`] when two listeners are on the same queue.
-    /// - [`AmqpError::Declaration`] for an empty queue name, and for a queue, exchange or
-    ///   routing key longer than 255 bytes, `<queue>.dlq` included when it is declared.
+    /// - [`AmqpError::Declaration`] for an empty queue or exchange name, and for a queue,
+    ///   exchange or routing key longer than 255 bytes, `<queue>.dlq` included when it is
+    ///   declared.
     ///
     /// # Examples
     ///
@@ -263,8 +266,9 @@ impl ListenerContainer {
     /// `amqp.shutdown-timeout` for the running handlers and their acknowledgements, aborts the
     /// rest and closes the connection. The broker delivers again what was not acknowledged.
     ///
-    /// It returns within `amqp.shutdown-timeout`, also when the broker does not answer. When
-    /// the returned future is dropped, the handlers are aborted.
+    /// It returns within `amqp.shutdown-timeout`, also when the broker does not answer. A
+    /// second call waits for the first. When the returned future is dropped, the handlers are
+    /// aborted.
     ///
     /// # Examples
     ///
@@ -285,9 +289,11 @@ impl ListenerContainer {
             stopping.get_or_insert(deadline);
             first
         });
-        // A `start` that holds the lock gives up now. Taken out, the supervisor is aborted when
-        // this future is dropped.
-        let mut supervisor = std::mem::take(&mut *self.supervisor.lock().await);
+        // A `start` that holds the lock gives up now. Held to the end, the lock makes another
+        // `stop` wait as well.
+        let mut running = self.supervisor.lock().await;
+        // Taken out, the supervisor is aborted when this future is dropped.
+        let mut supervisor = std::mem::take(&mut *running);
         while supervisor.join_next().await.is_some() {}
     }
 
@@ -346,13 +352,27 @@ impl Shared {
         if self.settings.declare {
             self.declare_on(&connection).await?;
         }
+        let failed = AmqpError::Subscribe;
+        // Every queue is checked before the first one is consumed from. A consumer receives
+        // messages at once, and when a later listener then fails, they go back with a counted
+        // redelivery: attempt after attempt, up to the delivery limit of the queue. A queue
+        // that exists but may not be read is not noticed here, only by `basic_consume`.
         let mut channels = Vec::new();
-        let mut subscribed = Vec::new();
         for subscription in &self.subscriptions {
-            let failed = AmqpError::Subscribe;
             let channel = answer(limit, failed, connection.create_channel()).await?;
             let limited = channel.basic_qos(subscription.prefetch, BasicQosOptions::default());
             answer(limit, failed, limited).await?;
+            let options = QueueDeclareOptions {
+                passive: true,
+                ..QueueDeclareOptions::default()
+            };
+            let queue = subscription.topology.queue.clone();
+            let exists = channel.queue_declare(queue, options, FieldTable::default());
+            answer(limit, failed, exists).await?;
+            channels.push(channel);
+        }
+        let mut subscribed = Vec::new();
+        for (subscription, channel) in self.subscriptions.iter().zip(&channels) {
             let consumer = channel.basic_consume(
                 subscription.topology.queue.clone(),
                 "".into(),
@@ -360,7 +380,6 @@ impl Shared {
                 FieldTable::default(),
             );
             let consumer = answer(limit, failed, consumer).await?;
-            channels.push(channel);
             subscribed.push(consume(self.clone(), subscription.clone(), consumer));
         }
         // No handler runs before every listener is subscribed, so a failed start runs none.
@@ -416,7 +435,10 @@ async fn supervise(shared: Arc<Shared>, mut session: Option<Session>) {
             if since.elapsed() >= MAX_DELAY {
                 delay = FIRST_DELAY;
             }
-            // Dropping it closes what is still open and ends the other consumers.
+            // Awaited, so that no old consumer starts a handler from here on, also not after
+            // the shutdown below has taken the handlers.
+            current.consumers.shutdown().await;
+            // Dropping it closes what is still open.
             session = None;
         }
         tokio::select! {

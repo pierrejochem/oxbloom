@@ -51,6 +51,8 @@ fn unusable_names_are_declaration() {
         listener("orders").binding("events", long.as_str()),
         // The broker would invent a name.
         listener(""),
+        // The default exchange takes no binding.
+        listener("orders").binding("", "key"),
     ];
     for listener in refused {
         let shown = format!("{listener:?}");
