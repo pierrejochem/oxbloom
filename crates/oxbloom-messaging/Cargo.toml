@@ -8,12 +8,14 @@ rust-version.workspace = true
 [features]
 default = []
 # AMQP 0-9-1 (RabbitMQ) on `lapin`. Without it the crate is empty and depends on nothing.
-amqp = ["dep:lapin", "dep:oxbloom-config", "dep:serde", "dep:serde_json", "dep:tokio"]
+amqp = ["dep:futures-core", "dep:lapin", "dep:oxbloom-config", "dep:serde", "dep:serde_json", "dep:tokio", "dep:tracing"]
 # `TlsMaterial::from_bundle`: the trust roots and client identity of an `oxbloom-ssl` bundle,
 # for the key `amqp.ssl-bundle`.
 ssl = ["amqp", "dep:oxbloom-ssl", "dep:tcp-stream"]
 
 [dependencies]
+# The `Stream` trait, which a `lapin` consumer implements; `lapin` uses this crate as well.
+futures-core = { version = "0.3.31", default-features = false, optional = true }
 # rustls with `aws-lc-rs` and the platform root certificates: no `ring`, no OpenSSL.
 lapin = { version = "4.13.1", default-features = false, features = ["tokio", "rustls", "rustls--aws_lc_rs", "rustls-platform-verifier"], optional = true }
 # The `amqp.*` keys: the lenient `Config` reading and `Secret` for the URL.
@@ -24,8 +26,10 @@ serde = { version = "1.0.229", features = ["derive"], optional = true }
 serde_json = { version = "1.0", optional = true }
 # The version `lapin` uses; the rustls connector of a bundle's client configuration.
 tcp-stream = { version = "0.34.19", default-features = false, features = ["rustls", "rustls--aws_lc_rs", "tokio"], optional = true }
-# The address lookup, the time limits, and the locks of the publisher.
-tokio = { version = "1.54.1", features = ["net", "rt", "sync", "time"], optional = true }
+# The address lookup, the time limits, the locks of the publisher and the tasks of the listeners.
+tokio = { version = "1.54.1", features = ["macros", "net", "rt", "sync", "time"], optional = true }
+# The events of the listener container.
+tracing = { version = "0.1.44", optional = true }
 
 [dev-dependencies]
 # The certificates of the TLS tests and of the doc example of `TlsMaterial::from_bundle`.

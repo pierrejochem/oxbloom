@@ -2507,6 +2507,7 @@ dependencies = [
 name = "oxbloom-messaging"
 version = "0.1.0"
 dependencies = [
+ "futures-core",
  "lapin",
  "oxbloom-config",
  "oxbloom-ssl",
@@ -2517,6 +2518,7 @@ dependencies = [
  "tcp-stream",
  "tokio",
  "tokio-rustls",
+ "tracing",
 ]
 
 [[package]]

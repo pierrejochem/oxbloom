@@ -9,9 +9,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use lapin::options::{BasicGetOptions, QueueDeclareOptions, QueueDeleteOptions};
+use lapin::options::{
+    BasicGetOptions, BasicPublishOptions, BasicRejectOptions, ExchangeDeleteOptions,
+    QueueDeclareOptions, QueueDeleteOptions,
+};
 use lapin::types::{AMQPValue, FieldTable};
-use lapin::{Channel, Connection, ConnectionProperties};
+use lapin::{BasicProperties, Channel, Connection, ConnectionProperties};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
@@ -182,14 +185,61 @@ impl Broker {
         self.channel.basic_get(queue.into(), options).await.unwrap()
     }
 
-    /// Deletes every queue this value declared.
+    /// A unique queue name for a listener. It declares nothing; `cleanup` deletes the queue
+    /// and its dead-letter queue.
+    pub fn listener_queue(&self) -> String {
+        let name = unique_queue();
+        let names = [name.clone(), format!("{name}.dlq")];
+        self.queues.lock().unwrap().extend(names);
+        name
+    }
+
+    /// Sends `body` to `queue`, without a confirmation.
+    pub async fn publish(&self, queue: &str, body: &[u8], headers: FieldTable) {
+        let options = BasicPublishOptions::default();
+        let properties = BasicProperties::default().with_headers(headers);
+        self.channel
+            .basic_publish("".into(), queue.into(), options, body, properties)
+            .await
+            .unwrap();
+    }
+
+    /// Takes the next message of `queue` and puts it back with `basic.reject`. That counts for
+    /// the delivery limit, as a lost connection does; `basic.nack` does not on RabbitMQ 4.4.
+    pub async fn requeue(&self, queue: &str) {
+        let options = BasicRejectOptions { requeue: true };
+        eventually(async || {
+            let message = self
+                .channel
+                .basic_get(queue.into(), BasicGetOptions::default())
+                .await
+                .unwrap()
+                .ok_or("the queue is empty")?;
+            message.reject(options).await.unwrap();
+            Ok::<_, &str>(())
+        })
+        .await;
+    }
+
+    pub async fn delete(&self, queue: &str) {
+        self.channel
+            .queue_delete(queue.into(), QueueDeleteOptions::default())
+            .await
+            .unwrap();
+    }
+
+    pub async fn delete_exchange(&self, exchange: &str) {
+        self.channel
+            .exchange_delete(exchange.into(), ExchangeDeleteOptions::default())
+            .await
+            .unwrap();
+    }
+
+    /// Deletes every queue this value declared or named. A missing one is no error.
     pub async fn cleanup(&self) {
         let queues = std::mem::take(&mut *self.queues.lock().unwrap());
         for queue in queues {
-            self.channel
-                .queue_delete(queue.into(), QueueDeleteOptions::default())
-                .await
-                .unwrap();
+            self.delete(&queue).await;
         }
     }
 }
