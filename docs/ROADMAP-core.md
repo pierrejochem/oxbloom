@@ -1292,6 +1292,13 @@ Delivered on branch `m6a-amqp`:
 
 Limits and open items: one queue that cannot be subscribed stops all listeners; no request and reply, transactions, streams, named connections, delayed retries, metrics or trace propagation; queue names are not configurable.
 
+Gate numbers (measured by the controller on `8c9d8ca`):
+- `cargo test --workspace --all-features`: 5280 passed, 0 failed, 115 ignored (5172 and 88 after M5b). One run failed `repeat_warning_comes_after_24_hours_not_before` in `oxbloom-ssl`, a crate this slice does not change; it passed five times alone and in the next full run.
+- Boot feature matrix (`cargo test -p oxbloom-boot --no-default-features`): none 566, `data-sqlite` 596, `data-sqlite,data-migrate` 614, `metrics` 591, `metrics,security` 591, `tracing` 576, `tracing,security` 576, `otlp` 591, `otlp,security` 591, `session-redis` 588, `session-redis,actuator` 603, `cache` 578, `cache-redis` 601, `amqp` 587, `amqp,actuator,ssl` 601; `--all-features` 820; each with 0 failed. `--all-features --test ui` passes.
+- `make check-examples` 80. `make test-db` 107 passed, 0 failed, with RabbitMQ 4.
+- Clippy with `-D warnings`, the format check, the feature builds and `cargo doc --workspace --all-features --no-deps` pass. No `ring` or OpenSSL crate is in the all-features tree. With `RUSTDOCFLAGS="-D warnings"` the docs still fail on the three older links.
+- Stack probes: unchanged, 238 KB without features and with `tracing`, 239 KB with all features; each value passes and one KB less overflows.
+
 Deferred minors from the AMQP reviews:
 
 - A blackholed first address uses all of `connect-timeout`; there is no test for a stalled TLS handshake with a bundle or for an IPv6 literal.
