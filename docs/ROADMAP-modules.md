@@ -52,7 +52,7 @@ Core slices C1 (DI v2), C3 (application lifecycle), C4 (auto-configuration) and 
 2. **M2 `oxbloom-observability` with the actuator (C8).** Split in two: M2a, metrics (done on 2026-12-23, ADR 0098), M2b1, `tracing` spans with `traceparent` propagation and trace ids in the logs (done on 2026-12-23, ADR 0099), and M2b2, OpenTelemetry export (OTLP, done on 2026-12-23, ADR 0100). Health is done in C8.
 3. **M3 `oxbloom-data`.** Pooled SQL, transactions, migrations. M3a (pools, transactions, health and tests on `sqlx`, no query API) is done on 2026-11-25; M3b (migrations on `sqlx::migrate`, run at startup or from code) is done on 2026-11-25.
 4. **M4 `oxbloom-validation`** (done on 2026-12-23, ADR 0101). The hook for config binding (C2b) is parked.
-5. **M5 `oxbloom-redis` and `oxbloom-cache`.** M5a (`oxbloom-redis`) is done on 2026-12-24 (ADR 0102); M5b (`oxbloom-cache`) is done on 2026-12-25 (ADR 0103). Gate numbers: to be filled by the controller.
+5. **M5 `oxbloom-redis` and `oxbloom-cache`.** M5a (`oxbloom-redis`) is done on 2026-12-24 (ADR 0102); M5b (`oxbloom-cache`) is done on 2026-12-25 (ADR 0103). Gate numbers are in `ROADMAP-core.md`.
 6. **M6 `oxbloom-messaging`.**
 7. **M7 `oxbloom-templates`.**
 8. **M8 `oxbloom-websocket`, `oxbloom-graphql`, `oxbloom-grpc`** as three independent slices.

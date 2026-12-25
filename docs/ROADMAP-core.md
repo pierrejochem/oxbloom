@@ -1274,7 +1274,12 @@ Delivered on branch `m5b-cache`:
 
 Limits and open items: no single flight, no hit or miss metrics, no actuator endpoint, no two-level cache and no `#[cache_put]`. Only `#[pre_authorize]` combines with `#[cacheable]`. A load that started before an eviction can store the old value.
 
-Gate numbers: to be filled by the controller.
+Gate numbers (measured by the controller on `423863a`):
+- `cargo test --workspace --all-features`: 5172 passed, 0 failed, 88 ignored (5083 and 82 after M5a).
+- Boot feature matrix (`cargo test -p oxbloom-boot --no-default-features`): none 566, `data-sqlite` 596, `data-sqlite,data-migrate` 614, `metrics` 591, `metrics,security` 591, `tracing` 576, `tracing,security` 576, `otlp` 591, `otlp,security` 591, `session-redis` 588, `session-redis,actuator` 603, `cache` 578, `cache-redis` 601; `--all-features` 797; each with 0 failed. `--all-features --test ui` passes.
+- `make check-examples` 80. `make test-db` 80 passed, 0 failed, the Redis conformance tests included.
+- Clippy with `-D warnings`, the format check, the feature builds and `cargo doc --workspace --all-features --no-deps` pass. No `ring` crate is in the all-features tree. With `RUSTDOCFLAGS="-D warnings"` the docs still fail on three older links (`oxbloom-security/src/jwks.rs:427`, `oxbloom-config/src/config.rs:448` and `:479`).
+- Stack probes: boot needs 238 KB without features and with `tracing`, and 239 KB with all features; each value passes and one KB less overflows.
 
 ## Recommended order
 
