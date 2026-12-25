@@ -1,0 +1,5 @@
+error: the listener `on_order` must return `Result<(), E>` where `E: Display`
+ --> tests/ui/wrong_return_type.rs:8:46
+  |
+8 |     async fn on_order(&self, _order: u32) -> u32 {
+  |                                              ^^^

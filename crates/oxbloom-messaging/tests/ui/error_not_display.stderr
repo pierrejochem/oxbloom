@@ -1,0 +1,14 @@
+error[E0277]: `Vec<u8>` doesn't implement `std::fmt::Display`
+ --> tests/ui/error_not_display.rs:8:46
+  |
+8 |     async fn on_order(&self, _order: u32) -> Result<(), Vec<u8>> {
+  |                                              ^^^^^^ the trait `std::fmt::Display` is not implemented for `Vec<u8>`
+  |
+help: the trait `oxbloom_messaging::__private::IntoHandlerResult` is conditionally implemented for `Result<(), E>`
+ --> src/macro_support.rs
+  |
+  | impl<E: Display> IntoHandlerResult for Result<(), E> {
+  | ^^^^^^^^-------^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |         |
+  |         unsatisfied requirement introduced here: `Vec<u8>: std::fmt::Display`
+  = note: required for `Result<(), Vec<u8>>` to implement `oxbloom_messaging::__private::IntoHandlerResult`

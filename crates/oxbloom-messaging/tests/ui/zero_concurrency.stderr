@@ -1,0 +1,5 @@
+error: `concurrency` on the listener `on_order` takes a whole number of at least 1, e.g. `concurrency = 4`
+ --> tests/ui/zero_concurrency.rs:7:53
+  |
+7 |     #[amqp_listener(queue = "orders", concurrency = 0)]
+  |                                                     ^

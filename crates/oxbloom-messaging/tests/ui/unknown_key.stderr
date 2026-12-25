@@ -1,0 +1,5 @@
+error: unknown key on the listener `on_order`; the keys are `queue`, `concurrency`, `exchange` and `routing_key`
+ --> tests/ui/unknown_key.rs:7:39
+  |
+7 |     #[amqp_listener(queue = "orders", prefetch = 2)]
+  |                                       ^^^^^^^^

@@ -3,7 +3,8 @@
 //! `oxbloom_di`, and `#[auto_configuration]`, used through `oxbloom_boot`), scheduled tasks and
 //! retry (`#[scheduling]`, `#[scheduled]` and `#[retryable]`, used through `oxbloom_tasks`), and
 //! method security (`#[method_security]` with `#[pre_authorize]`, `#[post_authorize]`,
-//! `#[pre_filter]` and `#[post_filter]`, used through `oxbloom_security`), caching
+//! `#[pre_filter]` and `#[post_filter]`, used through `oxbloom_security`), AMQP listeners
+//! (`#[amqp_listeners]` and `#[amqp_listener]`, used through `oxbloom_messaging`), caching
 //! (`#[cacheable]` and `#[cache_evict]`, used through `oxbloom_cache`), and the derive
 //! `#[derive(Validate)]`, used through `oxbloom_validation`.
 //!
@@ -15,6 +16,7 @@
 //!
 //! Handler signature: `async fn name(&self, req: Request) -> impl IntoResponse`.
 
+mod amqp;
 mod auto_configuration;
 mod cache;
 mod component;
@@ -932,6 +934,108 @@ pub fn scheduled(_args: TokenStream, input: TokenStream) -> TokenStream {
     let error = Error::new(
         proc_macro2::Span::call_site(),
         "#[scheduled] is only valid on methods inside a #[scheduling] impl block",
+    )
+    .into_compile_error();
+    // The item stays, so the misplaced attribute is the only error.
+    quote! { #error #input }.into()
+}
+
+/// Turns the `#[amqp_listener]` methods of an inherent `impl` block into AMQP listeners.
+///
+/// It adds `impl oxbloom_messaging::amqp::AmqpListeners for Type`, whose
+/// `fn amqp_listeners(self: Arc<Self>) -> Vec<Listener>` returns one listener per
+/// `#[amqp_listener]` method, in declaration order; each calls the method on the shared
+/// instance. Methods without the marker are left alone. Use it through
+/// `oxbloom_messaging::amqp_listeners`; the generated code refers to the `oxbloom_messaging`
+/// crate by that name, so the dependency must not be renamed in `Cargo.toml`.
+///
+/// `#[amqp_listener(..)]` keys:
+///
+/// - `queue = "orders"`: the queue, required;
+/// - `concurrency = 4`: how many messages are handled at once, a whole number from 1; default 1;
+/// - `exchange = "events"` and `routing_key = "order.*"`, both or neither: also receive what is
+///   published to this topic exchange with a matching routing key.
+///
+/// A method is `async`, takes `&self`, the message by value (any `serde::de::DeserializeOwned`,
+/// read from the body as JSON) and optionally, second, the `amqp::Delivery` by value, and
+/// returns `Result<(), E>` where `E: Display`. The listener is named `Type::method`. A body that does not decode gives
+/// `HandlerError::Decode` without calling the method; an `Err` gives `HandlerError::Failed`
+/// with `E`'s `to_string()`, which is logged, so it must not contain a secret or the message.
+///
+/// Trait impls, a missing `queue`, unknown or repeated keys, methods of another shape and
+/// `#[amqp_listener]` outside an `#[amqp_listeners]` impl are compile errors.
+///
+/// # Examples
+///
+/// ```
+/// use std::sync::Arc;
+/// use oxbloom_messaging::amqp::{AmqpListeners, Delivery};
+/// use oxbloom_messaging::amqp_listeners;
+///
+/// #[derive(serde::Deserialize)]
+/// struct Order {
+///     id: u32,
+/// }
+///
+/// struct Orders;
+///
+/// #[amqp_listeners]
+/// impl Orders {
+///     #[amqp_listener(queue = "orders", concurrency = 4)]
+///     async fn on_order(&self, order: Order) -> Result<(), std::io::Error> {
+///         println!("order {}", order.id);
+///         Ok(())
+///     }
+///
+///     #[amqp_listener(queue = "audit", exchange = "events", routing_key = "order.*")]
+///     async fn audit(&self, order: Order, delivery: Delivery) -> Result<(), std::io::Error> {
+///         println!("{} for order {}", delivery.routing_key(), order.id);
+///         Ok(())
+///     }
+/// }
+///
+/// let listeners = Arc::new(Orders).amqp_listeners();
+/// assert_eq!(listeners[0].queue(), "orders");
+/// assert_eq!(listeners[1].queue(), "audit");
+/// ```
+#[proc_macro_attribute]
+pub fn amqp_listeners(args: TokenStream, input: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(input as ItemImpl);
+    amqp::expand(args.into(), item)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+/// Marks a method of an `#[amqp_listeners]` impl as the listener of a queue; see
+/// [`macro@amqp_listeners`] for the keys. Anywhere else it is a compile error.
+///
+/// # Examples
+///
+/// ```
+/// use std::sync::Arc;
+/// use oxbloom_messaging::amqp::AmqpListeners;
+/// use oxbloom_messaging::amqp_listeners;
+///
+/// struct Audit;
+///
+/// #[amqp_listeners]
+/// impl Audit {
+///     #[amqp_listener(queue = "audit")]
+///     async fn record(&self, event: String) -> Result<(), std::io::Error> {
+///         println!("{event}");
+///         Ok(())
+///     }
+/// }
+///
+/// assert_eq!(Arc::new(Audit).amqp_listeners()[0].queue(), "audit");
+/// ```
+#[proc_macro_attribute]
+pub fn amqp_listener(_args: TokenStream, input: TokenStream) -> TokenStream {
+    let input = TokenStream2::from(input);
+    // The call site of an attribute macro is the attribute itself.
+    let error = Error::new(
+        proc_macro2::Span::call_site(),
+        "#[amqp_listener] is only valid on methods inside an #[amqp_listeners] impl block",
     )
     .into_compile_error();
     // The item stays, so the misplaced attribute is the only error.

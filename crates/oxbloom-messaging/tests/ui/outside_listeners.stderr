@@ -1,0 +1,7 @@
+error: #[amqp_listener] is only valid on methods inside an #[amqp_listeners] impl block
+ --> tests/ui/outside_listeners.rs:3:1
+  |
+3 | #[amqp_listener(queue = "orders")]
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the attribute macro `amqp_listener` (in Nightly builds, run with -Z macro-backtrace for more info)

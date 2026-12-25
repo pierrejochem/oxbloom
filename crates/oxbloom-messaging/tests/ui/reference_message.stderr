@@ -1,0 +1,5 @@
+error: the listener `on_order` takes its arguments by value, not by reference
+ --> tests/ui/reference_message.rs:8:38
+  |
+8 |     async fn on_order(&self, _order: &str) -> Result<(), String> {
+  |                                      ^^^^

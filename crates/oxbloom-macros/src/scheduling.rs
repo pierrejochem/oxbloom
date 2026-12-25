@@ -9,19 +9,22 @@ use syn::{Error, FnArg, Ident, ImplItem, ItemImpl, LitStr, ReceiverKind, ReturnT
 /// The keys `#[scheduled(..)]` accepts.
 const TRIGGERS: [&str; 3] = ["cron", "fixed_rate", "fixed_delay"];
 
-/// Whether `attr` is `#[scheduled]` (also `#[oxbloom_tasks::scheduled]` /
-/// `#[oxbloom_macros::scheduled]`).
-fn is_scheduled(attr: &syn::Attribute) -> bool {
+/// Whether `attr` is the marker `#[name]`, also written as `#[krate::name]` or
+/// `#[oxbloom_macros::name]`.
+pub(crate) fn is_marker(attr: &syn::Attribute, name: &str, krate: &str) -> bool {
     let segments = &attr.path().segments;
-    let last_is_scheduled = segments.last().is_some_and(|s| s.ident == "scheduled");
-    last_is_scheduled
+    segments.last().is_some_and(|s| s.ident == name)
         && (segments.len() == 1
             || (segments.len() == 2
-                && (segments[0].ident == "oxbloom_tasks" || segments[0].ident == "oxbloom_macros")))
+                && (segments[0].ident == krate || segments[0].ident == "oxbloom_macros")))
 }
 
-/// The attributes of an impl item that is not a method, to reject `#[scheduled]` on it.
-fn attrs_of(item: &ImplItem) -> &[syn::Attribute] {
+fn is_scheduled(attr: &syn::Attribute) -> bool {
+    is_marker(attr, "scheduled", "oxbloom_tasks")
+}
+
+/// The attributes of an impl item that is not a method, to reject a marker on it.
+pub(crate) fn attrs_of(item: &ImplItem) -> &[syn::Attribute] {
     match item {
         ImplItem::Const(c) => &c.attrs,
         ImplItem::Type(t) => &t.attrs,
@@ -129,7 +132,7 @@ pub(crate) fn expand(args: TokenStream2, mut item: ItemImpl) -> syn::Result<Toke
              impl",
         ));
     }
-    let type_name = type_name(&item.self_ty)?;
+    let type_name = type_name(&item.self_ty, "scheduling", "Reports")?;
 
     let mut tasks = Vec::new();
     let mut errors: Option<Error> = None;
@@ -191,21 +194,24 @@ pub(crate) fn expand(args: TokenStream2, mut item: ItemImpl) -> syn::Result<Toke
     })
 }
 
-/// The last segment of the impl's type, for the default task name `Type::method`.
-fn type_name(ty: &Type) -> syn::Result<String> {
+/// The last segment of the impl's type, for the default name `Type::method`. `attribute` and
+/// `example` are what the error names.
+pub(crate) fn type_name(ty: &Type, attribute: &str, example: &str) -> syn::Result<String> {
     match ty {
         Type::Path(p) if p.qself.is_none() => {
             if let Some(last) = p.path.segments.last() {
                 return Ok(last.ident.to_string());
             }
         }
-        Type::Group(g) => return type_name(&g.elem),
-        Type::Paren(p) => return type_name(&p.elem),
+        Type::Group(g) => return type_name(&g.elem, attribute, example),
+        Type::Paren(p) => return type_name(&p.elem, attribute, example),
         _ => {}
     }
     Err(Error::new_spanned(
         ty,
-        "#[scheduling] requires an impl of a named type such as `impl Reports { .. }`",
+        format!(
+            "#[{attribute}] requires an impl of a named type such as `impl {example} {{ .. }}`"
+        ),
     ))
 }
 
@@ -304,23 +310,24 @@ fn task(type_name: &str, attr: &syn::Attribute, sig: &syn::Signature) -> syn::Re
     }))
 }
 
-/// A scheduled method takes only `&self` and returns `()` or `Result<(), E>`.
-fn check_signature(sig: &syn::Signature) -> syn::Result<()> {
+/// What every method behind a marker needs: no generic parameters, not variadic, and `&self`.
+/// `kind` is the word for the method in the errors, `caller` who calls it on the instance.
+pub(crate) fn check_method(sig: &syn::Signature, kind: &str, caller: &str) -> syn::Result<()> {
     let method = &sig.ident;
     if !sig.generics.params.is_empty() || sig.generics.where_clause.is_some() {
         return Err(Error::new_spanned(
             &sig.generics,
-            format!("the scheduled method `{method}` cannot be generic"),
+            format!("the {kind} method `{method}` cannot be generic"),
         ));
     }
     if let Some(variadic) = &sig.variadic {
         return Err(Error::new_spanned(
             variadic,
-            format!("the scheduled method `{method}` cannot be variadic"),
+            format!("the {kind} method `{method}` cannot be variadic"),
         ));
     }
     let receiver_message = format!(
-        "the scheduled method `{method}` must take `&self`: the scheduler calls it on the shared \
+        "the {kind} method `{method}` must take `&self`: the {caller} calls it on the shared \
          instance"
     );
     match sig.inputs.first() {
@@ -337,6 +344,13 @@ fn check_signature(sig: &syn::Signature) -> syn::Result<()> {
         }
         _ => return Err(Error::new(method.span(), receiver_message)),
     }
+    Ok(())
+}
+
+/// A scheduled method takes only `&self` and returns `()` or `Result<(), E>`.
+fn check_signature(sig: &syn::Signature) -> syn::Result<()> {
+    let method = &sig.ident;
+    check_method(sig, "scheduled", "scheduler")?;
     if let Some(extra) = sig.inputs.iter().nth(1) {
         return Err(Error::new_spanned(
             extra,
@@ -382,8 +396,8 @@ fn is_unit(ty: &Type) -> bool {
 
 /// Whether `ty` is a path ending in `Result<..>`: `Result<(), E>`, or an alias such as
 /// `io::Result<()>`. That the success type is `()` and the error is `Display` is checked by the
-/// compiler through `RunResult`.
-fn is_result(ty: &Type) -> bool {
+/// compiler through the trait that turns the result into what the caller needs.
+pub(crate) fn is_result(ty: &Type) -> bool {
     match ty {
         Type::Path(p) if p.qself.is_none() => p.path.segments.last().is_some_and(|last| {
             last.ident == "Result"

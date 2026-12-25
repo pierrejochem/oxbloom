@@ -21,8 +21,11 @@ oxbloom-boot = { path = "../oxbloom-boot" }
 oxbloom-cache = { path = "../oxbloom-cache" }
 oxbloom-core = { path = "../oxbloom-core" }
 oxbloom-di = { path = "../oxbloom-di" }
+# The doc examples of `#[amqp_listeners]`.
+oxbloom-messaging = { path = "../oxbloom-messaging", features = ["amqp"] }
 oxbloom-security = { path = "../oxbloom-security" }
 oxbloom-tasks = { path = "../oxbloom-tasks" }
 oxbloom-validation = { path = "../oxbloom-validation" }
 oxbloom-web = { path = "../oxbloom-web" }
+serde = { version = "1.0.229", features = ["derive"] }
 tokio = { version = "1.54.1", features = ["rt", "macros", "test-util"] }

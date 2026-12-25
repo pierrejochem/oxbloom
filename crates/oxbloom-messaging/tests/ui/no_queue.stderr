@@ -1,0 +1,5 @@
+error: the listener `on_order` has no queue; add `queue = ".."`
+ --> tests/ui/no_queue.rs:7:5
+  |
+7 |     #[amqp_listener(concurrency = 2)]
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

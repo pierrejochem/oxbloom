@@ -1,8 +1,22 @@
 //! Messaging for Oxbloom.
 //!
 //! The cargo feature `amqp` (off by default) adds the module `amqp`: the connection to a
-//! RabbitMQ broker over AMQP 0-9-1. The feature `ssl` adds the trust roots and client identity
+//! RabbitMQ broker over AMQP 0-9-1, and the attributes `#[amqp_listeners]` and
+//! `#[amqp_listener]`, which make listeners of methods. The feature `ssl` adds the trust roots and client identity
 //! of an `oxbloom-ssl` bundle. Without a feature the crate is empty and has no dependencies.
 
 #[cfg(feature = "amqp")]
 pub mod amqp;
+
+#[cfg(feature = "amqp")]
+mod macro_support;
+
+#[cfg(feature = "amqp")]
+pub use oxbloom_macros::{amqp_listener, amqp_listeners};
+
+/// What the attributes of this crate expand to, and its tests use. Not a public API.
+#[cfg(feature = "amqp")]
+#[doc(hidden)]
+pub mod __private {
+    pub use crate::macro_support::{IntoHandlerResult, call, decode};
+}

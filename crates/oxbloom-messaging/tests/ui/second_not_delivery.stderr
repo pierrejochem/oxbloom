@@ -1,0 +1,5 @@
+error[E0308]: mismatched types
+ --> tests/ui/second_not_delivery.rs:8:49
+  |
+8 |     async fn on_order(&self, _order: u32, _key: String) -> Result<(), String> {
+  |                                                 ^^^^^^ expected `String`, found `Delivery`

@@ -1,0 +1,5 @@
+error: the listener `on_order` must be `async`
+ --> tests/ui/not_async.rs:8:5
+  |
+8 |     fn on_order(&self, _order: u32) -> Result<(), String> {
+  |     ^^

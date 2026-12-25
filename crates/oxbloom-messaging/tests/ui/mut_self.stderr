@@ -1,0 +1,5 @@
+error: the listener method `on_order` must take `&self`: the container calls it on the shared instance
+ --> tests/ui/mut_self.rs:8:23
+  |
+8 |     async fn on_order(&mut self, _order: u32) -> Result<(), String> {
+  |                       ^^^^^^^^^

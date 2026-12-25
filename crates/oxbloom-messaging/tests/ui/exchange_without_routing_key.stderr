@@ -1,0 +1,5 @@
+error: the listener `on_order` has only `exchange`; give both `exchange` and `routing_key`, or neither
+ --> tests/ui/exchange_without_routing_key.rs:7:39
+  |
+7 |     #[amqp_listener(queue = "orders", exchange = "events")]
+  |                                       ^^^^^^^^

@@ -1,0 +1,11 @@
+error[E0277]: a listener method must return `Result<(), E>` where `E: Display`, not `Result<u32, String>`
+ --> tests/ui/wrong_success_type.rs:8:46
+  |
+8 |     async fn on_order(&self, _order: u32) -> Result<u32, String> {
+  |                                              ^^^^^^ the trait `oxbloom_messaging::__private::IntoHandlerResult` is not implemented for `Result<u32, String>`
+  |
+help: the trait `oxbloom_messaging::__private::IntoHandlerResult` is implemented for `Result<(), E>`
+ --> src/macro_support.rs
+  |
+  | impl<E: Display> IntoHandlerResult for Result<(), E> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

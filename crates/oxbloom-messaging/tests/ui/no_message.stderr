@@ -1,0 +1,5 @@
+error: the listener `on_order` needs the message as an argument, e.g. `async fn on_order(&self, order: Order)`
+ --> tests/ui/no_message.rs:8:14
+  |
+8 |     async fn on_order(&self) -> Result<(), String> {
+  |              ^^^^^^^^
