@@ -1080,8 +1080,11 @@ pub fn retryable(args: TokenStream, input: TokenStream) -> TokenStream {
 ///   name a parameter that the body moves or changes, also as a part of a tuple.
 ///
 /// The key must name everything the value depends on, because every caller with the same key gets
-/// the same value. That includes the caller: a body that reads
-/// `SecurityContext::current()`, or calls a secured method, is skipped on a hit, with its checks.
+/// the same value. That includes the caller.
+///
+/// A hit skips the body, and with it every check the body makes, on a secured method too: a call
+/// to a secured method, a read of `SecurityContext::current()` and a check written by hand. Only
+/// the rule in `#[pre_authorize]` on the method itself runs, so put the full rule there.
 ///
 /// All methods that use the same cache and the same key share the entry, and one of them may be
 /// unsecured: it then returns what a secured method stored. Give each method a cache of its own,
@@ -1158,9 +1161,10 @@ pub fn cacheable(args: TokenStream, input: TokenStream) -> TokenStream {
 /// comes after the body, it is a compile error, as is an attribute that `#[method_security]`
 /// cannot recognize (see `#[cacheable]`).
 ///
-/// Put the rule on the evicting method itself. When an unsecured method with this attribute calls
-/// a secured one in its body, the denial is only an `Err` of the body, and the eviction still
-/// happens: any caller can then evict.
+/// Put the full rule on the evicting method itself. A check inside its body, whether a call to a
+/// secured method or a check written by hand, does not stop the eviction: the denial is only an
+/// `Err` of the body. Every caller that the method's own rule admits can then evict, also when the
+/// method is secured.
 ///
 /// # Examples
 ///

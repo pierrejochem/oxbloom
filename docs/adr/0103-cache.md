@@ -26,7 +26,7 @@ An application repeats slow work, such as database queries and HTTP calls. It sh
 
 - `moka` and five further third-party crates are new in `Cargo.lock`. No `ring` crate enters the tree. A build without the boot features `cache` and `cache-redis` does not depend on the crate through boot.
 - A user cannot cache a filtered or post-checked method directly. The value can be cached in a method of its own and checked in the caller.
-- An unsecured cached method skips a check that its body makes on a hit. A macro cannot detect this, so the documentation states it.
+- A cached method, secured or not, skips on a hit every check that its body makes: a call to a secured method, a read of `SecurityContext::current()` and a check written by hand. Only the rule in `#[pre_authorize]` on the method itself runs. An evicting method evicts even when a check inside its body denies, so every caller that its own rule admits can evict. A macro cannot detect this, so the documentation states that the full rule belongs on the method.
 - Callers that miss at the same time each run the method. There is no single flight.
 - A load that started before an eviction can store the old value after it.
 - With `memory`, an eviction does not reach other instances.

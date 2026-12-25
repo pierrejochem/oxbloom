@@ -87,11 +87,12 @@ On a method of a `#[method_security]` block the cache is inside the checks, in a
 
 To filter or check a cached value, cache it in a method of its own and check in the caller, with a rule that reads only serialized fields.
 
-**The attributes see only the checks written as attributes on the method itself.**
+**The attributes see only the rules written as attributes on the method itself.** This holds for every method with a cache attribute, secured or not, also one that has `#[pre_authorize]`.
 
-- A security check written by hand inside a cached body does not run on a hit.
-- An unsecured cached method that calls a secured method, or reads the current caller with `SecurityContext::current()`, skips that inner check on a hit.
-- A secured method called inside the body of an unsecured evicting method does not stop the eviction. Its denial is only an `Err` of the body, so any caller can then evict. Put the rule on the evicting method.
+- On a hit, a cached method skips every check its body makes: a call to a secured method, a read of the current caller with `SecurityContext::current()` and a check written by hand. Only the rule in `#[pre_authorize]` on the method itself runs.
+- An evicting method evicts even when a check inside its body denies, whether that is a call to a secured method or a check written by hand. The denial is only an `Err` of the body. Every caller that the method's own rule admits can therefore evict.
+
+Put the full rule on the method itself.
 
 ## What the key must hold
 
