@@ -1,0 +1,34 @@
+[package]
+name = "oxbloom-messaging"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+# AMQP 0-9-1 (RabbitMQ) on `lapin`. Without it the crate is empty and depends on nothing.
+amqp = ["dep:lapin", "dep:oxbloom-config", "dep:serde", "dep:tokio"]
+# `TlsMaterial::from_bundle`: the trust roots and client identity of an `oxbloom-ssl` bundle,
+# for the key `amqp.ssl-bundle`.
+ssl = ["amqp", "dep:oxbloom-ssl", "dep:tcp-stream"]
+
+[dependencies]
+# rustls with `aws-lc-rs` and the platform root certificates: no `ring`, no OpenSSL.
+lapin = { version = "4.13.1", default-features = false, features = ["tokio", "rustls", "rustls--aws_lc_rs", "rustls-platform-verifier"], optional = true }
+# The `amqp.*` keys: the lenient `Config` reading and `Secret` for the URL.
+oxbloom-config = { version = "0.1.0", path = "../oxbloom-config", optional = true }
+oxbloom-ssl = { version = "0.1.0", path = "../oxbloom-ssl", optional = true }
+serde = { version = "1.0.229", features = ["derive"], optional = true }
+# The version `lapin` uses; the rustls connector of a bundle's client configuration.
+tcp-stream = { version = "0.34.19", default-features = false, features = ["rustls", "rustls--aws_lc_rs", "tokio"], optional = true }
+# The address lookup and the time limits of connecting and closing.
+tokio = { version = "1.54.1", features = ["net", "rt", "time"], optional = true }
+
+[dev-dependencies]
+# The certificates of the TLS tests and of the doc example of `TlsMaterial::from_bundle`.
+rcgen = { version = "0.14.10", default-features = false, features = ["aws_lc_rs", "pem"] }
+# The TLS server of `tests/connection.rs`.
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt", "time"] }
+tokio-rustls = { version = "0.26.6", default-features = false }
