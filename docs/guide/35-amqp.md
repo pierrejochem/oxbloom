@@ -116,11 +116,15 @@ A `.dlq` queue that Oxbloom declares has **no delivery limit**, so that a messag
 
 A queue or exchange that already exists with other arguments is refused by the broker. Remove it by hand, or set `amqp.declare = false`. With `connect-on-startup = true` this fails the startup; found later, it is logged, health stays `DOWN` and it is tried again.
 
-With `amqp.declare = false` nothing is declared and the broker's setup decides what happens to a rejected message. **Without a dead-letter rule a failed message is dropped.** A listener on a `.dlq` queue still puts a failed message back. Set the `x-delivery-limit` of that queue to `-1`, or the broker drops the message when it reaches the limit (unless the queue has a dead-letter rule).
+With `amqp.declare = false` nothing is declared and the broker's setup decides what happens to a rejected message. **Without a dead-letter rule a failed message is dropped.** A listener on a `.dlq` queue still puts a failed message back. Redeliveries that the broker counts, as after a lost connection, a crash or a shutdown, use up the delivery limit of that queue, and the broker then drops the message (unless the queue has a dead-letter rule). A put-back by the listener did not count on RabbitMQ 4.4.2; other versions may differ. Set the `x-delivery-limit` of the queue to `-1`.
 
 ## Startup and shutdown
 
 With `connect-on-startup = true` an unreachable broker fails the startup with a report. With `false` the application starts and the listeners connect in the background. A wrong URL, key or bundle fails the startup in both cases.
+
+With `false` and `amqp.declare` on, an application with listeners still tries to declare before its runners and the web server start. A broker that does not answer can hold the startup there for up to `amqp.connect-timeout`.
+
+`amqp.connect-on-startup` also decides whether a failed declaration stops the boot, for a `ListenerContainer` that the application registers itself too. With such a container, Oxbloom does not collect the `dyn AmqpListeners` beans: the container consumes only for the listeners it was built with.
 
 The listeners start after the web server and stop before it. At stop they take no new message and wait up to `amqp.shutdown-timeout` for the running handlers; the rest are aborted. Prefetched messages that no handler started stay held by this process until then. Everything unacknowledged is delivered again.
 
@@ -146,7 +150,7 @@ An unknown key or a bad value fails the startup and names the key.
 
 ## Health
 
-With the boot feature `actuator` the health report has the component `rabbit`. It is `UP` only when the publisher is connected and every listener is subscribed. See [Actuator](17-actuator.md#actuator).
+With the boot feature `actuator` the health report has the component `rabbit`. It is `UP` only when the publisher is connected and every listener is subscribed. A publisher connection that is lost without a close from the other side is noticed only by the heartbeat, so health can stay `UP` for about two `amqp.heartbeat` intervals. See [Actuator](17-actuator.md#actuator).
 
 ## Logs
 

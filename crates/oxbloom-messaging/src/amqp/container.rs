@@ -47,9 +47,11 @@ const FAR_FUTURE: Duration = Duration::from_secs(60 * 60 * 24 * 365 * 30);
 /// With `amqp.declare`, a message whose handler fails goes to the queue `<queue>.dlq`. On a
 /// queue whose name ends in `.dlq` it is put back after a second. Without `amqp.declare` the
 /// broker's setup decides, and a queue without a dead-letter rule drops it. A `.dlq` queue is
-/// then still given the message back, but the broker drops it at the queue's delivery limit
-/// (20 by default for a quorum queue) unless `x-delivery-limit` is -1 or the queue has a
-/// dead-letter rule.
+/// then still given the message back. Redeliveries that the broker counts, as after a lost
+/// connection, a crash or a shutdown, use up the queue's delivery limit (20 by default for a
+/// quorum queue), and the broker then drops the message, unless the queue has a dead-letter
+/// rule. A put-back by the listener did not count on RabbitMQ 4.4.2; other versions may
+/// differ. Set `x-delivery-limit` of such a queue to -1.
 ///
 /// Dropping the container aborts the handlers. Events use the target `oxbloom::amqp`; neither
 /// they nor the `Debug` output contain the URL or a message.

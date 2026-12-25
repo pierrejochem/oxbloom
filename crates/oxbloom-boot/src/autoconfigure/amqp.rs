@@ -56,6 +56,11 @@ const SSL_BUNDLE: &str = "amqp.ssl-bundle";
 ///   - a `dyn Service` named `AmqpListeners` in the web server's phase (`i32::MAX`) with the
 ///     highest `order`, so it starts last and stops first. It keeps the application running.
 ///
+/// A [`ListenerContainer`] that the application registers gets the runner and the service too,
+/// and `amqp.connect-on-startup` decides for it as well whether a failed declaration stops the
+/// boot. The `dyn AmqpListeners` beans are then not collected: that container consumes only for
+/// the listeners it was built with.
+///
 /// At stop the listeners wait up to `amqp.shutdown-timeout` for their running handlers. All
 /// services share the application's
 /// [`shutdown_timeout`](crate::OxbloomApplicationBuilder::shutdown_timeout): when that ends

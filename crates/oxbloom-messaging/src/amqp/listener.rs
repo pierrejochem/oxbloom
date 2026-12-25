@@ -58,6 +58,7 @@ pub trait AmqpListeners: Send + Sync + 'static {
 /// assert_eq!(HandlerError::Decode.to_string(), "the message could not be decoded");
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum HandlerError {
     /// The body is not what the handler expects. It carries no detail, because a decoder's
     /// error can quote the body.

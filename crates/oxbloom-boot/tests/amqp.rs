@@ -264,6 +264,30 @@ async fn a_bundle_with_a_plain_url_fails_boot_without_the_check_at_start() {
         .await;
 }
 
+/// `amqps://` with a bundle that can connect: without the check at start the application boots.
+#[cfg(feature = "ssl")]
+#[tokio::test]
+async fn a_bundle_with_a_tls_url_boots_without_broker() {
+    let ca = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
+        .unwrap()
+        .cert
+        .pem();
+    let toml = lazy().replace("amqp://", "amqps://");
+    ContextRunner::new()
+        .config_str(format!(
+            "{toml}ssl-bundle = \"mq\"\n[ssl.bundle.pem.mq]\ntrust = '''\n{ca}'''"
+        ))
+        .auto_configuration::<oxbloom_boot::SslAutoConfiguration>()
+        .auto_configuration::<AmqpAutoConfiguration>()
+        .configure(orders)
+        .run(|view| {
+            assert!(view.contains::<AmqpSettings>());
+            assert!(view.contains::<RabbitTemplate>());
+            assert!(view.contains::<ListenerContainer>());
+        })
+        .await;
+}
+
 #[tokio::test]
 async fn invalid_key_report() {
     for (extra, key) in [

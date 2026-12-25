@@ -173,7 +173,7 @@ cargo doc --workspace --all-features --no-deps
 
 The Postgres and MySQL conformance tests of the data core, the Redis conformance tests and the AMQP conformance tests are `#[ignore]`d.
 `make test-db` starts the four servers from `compose.test.yaml` (needs a compose tool) and runs them; run it
-when `oxbloom-data`, `oxbloom-redis`, `oxbloom-cache`'s Redis store, their boot wiring, `TestDatabase` `TestRedis`, `oxbloom-messaging` or `TestRabbit` changed.
+when `oxbloom-data`, `oxbloom-redis`, `oxbloom-cache`'s Redis store, their boot wiring, `TestDatabase`, `TestRedis`, `oxbloom-messaging` or `TestRabbit` changed.
 
 Also run locally: `cargo test --workspace` (default features), `cargo test -p oxbloom-web --features di`,
 `cargo test -p oxbloom-config --features di`, the boot matrix (`cargo test -p oxbloom-boot` with

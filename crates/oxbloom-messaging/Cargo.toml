@@ -34,9 +34,9 @@ tokio = { version = "1.54.1", features = ["macros", "net", "rt", "sync", "time"]
 tracing = { version = "0.1.44", optional = true }
 
 [dev-dependencies]
-# The certificates of the TLS tests and of the doc example of `TlsMaterial::from_bundle`.
 # `#[retryable]` on a listener in `tests/macros.rs`.
 oxbloom-tasks = { path = "../oxbloom-tasks" }
+# The certificates of the TLS tests and of the doc example of `TlsMaterial::from_bundle`.
 rcgen = { version = "0.14.10", default-features = false, features = ["aws_lc_rs", "pem"] }
 # The TLS server of `tests/connection.rs`.
 rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
