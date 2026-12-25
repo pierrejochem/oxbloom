@@ -58,9 +58,17 @@ data-migrate = ["oxbloom-data?/migrate"]
 redis = ["dep:oxbloom-redis", "dep:tracing", "oxbloom-actuator?/redis"]
 # `RedisAutoConfiguration` also registers the Redis store as the `dyn SessionStore` bean.
 session-redis = ["redis", "security", "oxbloom-redis/session"]
+# `CacheAutoConfiguration`: the `CacheManager` and the store of the `cache.*` keys, in memory
+# or none.
+cache = ["dep:oxbloom-cache"]
+# `cache.type = "redis"` over the `RedisConnection` bean. `oxbloom-test/redis` is a
+# dev-dependency feature, for `TestRedis` in `tests/autoconfigure_cache_redis.rs`; a build
+# without dev-dependencies ignores it.
+cache-redis = ["cache", "redis", "oxbloom-cache/redis", "oxbloom-test/redis"]
 
 [dependencies]
 oxbloom-actuator = { version = "0.1.0", path = "../oxbloom-actuator", optional = true }
+oxbloom-cache = { version = "0.1.0", path = "../oxbloom-cache", optional = true }
 oxbloom-config = { version = "0.1.0", path = "../oxbloom-config", features = ["di"] }
 oxbloom-core = { version = "0.1.0", path = "../oxbloom-core" }
 oxbloom-data = { version = "0.1.0", path = "../oxbloom-data", optional = true }

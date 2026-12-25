@@ -482,7 +482,8 @@ fn auto_configurations_lists_both_and_metadata_follows_exclusion() {
     // `MetricsAutoConfiguration`, `tracing` adds `TracingAutoConfiguration`, `tasks` adds
     // `TasksAutoConfiguration` and `RetryAutoConfiguration`, `http-client` adds
     // `HttpClientAutoConfiguration`, `oauth2` adds `OAuth2ClientAutoConfiguration`, any
-    // `data-*` feature adds `DataAutoConfiguration`, and `redis` adds `RedisAutoConfiguration`.
+    // `data-*` feature adds `DataAutoConfiguration`, `redis` adds `RedisAutoConfiguration` and `cache`
+    // adds `CacheAutoConfiguration`.
     let web = 2 * usize::from(cfg!(feature = "web"));
     let ssl = usize::from(cfg!(feature = "ssl"));
     let actuator = usize::from(cfg!(feature = "actuator"));
@@ -497,9 +498,20 @@ fn auto_configurations_lists_both_and_metadata_follows_exclusion() {
         feature = "data-sqlite"
     )));
     let redis = usize::from(cfg!(feature = "redis"));
+    let cache = usize::from(cfg!(feature = "cache"));
     assert_eq!(
         auto_configurations().len(),
-        4 + web + ssl + actuator + metrics + tracing + tasks + http_client + oauth2 + data + redis
+        4 + web
+            + ssl
+            + actuator
+            + metrics
+            + tracing
+            + tasks
+            + http_client
+            + oauth2
+            + data
+            + redis
+            + cache
     );
     let with = OxbloomApplication::builder()
         .auto_configurations(auto_configurations())

@@ -4,6 +4,8 @@ use std::sync::Arc;
 
 mod autoconfig;
 mod beans;
+#[cfg(feature = "cache")]
+mod cache;
 mod config;
 #[cfg(any(
     feature = "data-postgres",
@@ -67,11 +69,13 @@ pub(crate) fn builtin() -> Vec<Arc<dyn FailureAnalyzer>> {
         analyzers.push(Arc::new(redis::RedisConfigAnalyzer));
         analyzers.push(Arc::new(redis::RedisUnreachableAnalyzer));
     }
+    #[cfg(feature = "cache")]
+    analyzers.push(Arc::new(cache::CacheConfigAnalyzer));
     analyzers
 }
 
 /// The key name of an `unknown field `name`, ...` message, when it is a plain key name.
-#[cfg(any(feature = "oauth2", feature = "redis"))]
+#[cfg(any(feature = "oauth2", feature = "redis", feature = "cache"))]
 fn unknown_field(message: &str) -> Option<&str> {
     let rest = message.strip_prefix("unknown field `")?;
     let name = &rest[..rest.find('`')?];

@@ -193,7 +193,8 @@ mod autoconfig;
     feature = "data-postgres",
     feature = "data-mysql",
     feature = "data-sqlite",
-    feature = "redis"
+    feature = "redis",
+    feature = "cache"
 ))]
 mod autoconfigure;
 mod banner;
@@ -217,6 +218,8 @@ pub use arguments::ApplicationArguments;
 pub use autoconfig::{AutoConfiguration, AutoConfigurations, ConfigRef};
 #[cfg(feature = "actuator")]
 pub use autoconfigure::ActuatorAutoConfiguration;
+#[cfg(feature = "cache")]
+pub use autoconfigure::CacheAutoConfiguration;
 #[cfg(feature = "http-client")]
 pub use autoconfigure::HttpClientAutoConfiguration;
 #[cfg(feature = "metrics")]
@@ -239,7 +242,8 @@ pub use autoconfigure::TracingAutoConfiguration;
     feature = "data-postgres",
     feature = "data-mysql",
     feature = "data-sqlite",
-    feature = "redis"
+    feature = "redis",
+    feature = "cache"
 ))]
 pub use autoconfigure::auto_configurations;
 #[cfg(any(

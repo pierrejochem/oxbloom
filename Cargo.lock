@@ -1893,6 +1893,7 @@ dependencies = [
  "http",
  "jsonwebtoken",
  "oxbloom-actuator",
+ "oxbloom-cache",
  "oxbloom-config",
  "oxbloom-core",
  "oxbloom-data",
