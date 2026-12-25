@@ -57,6 +57,8 @@ const READINESS_INCLUDE: &str = "management.health.readiness.include";
 ///   count for `management.health.readiness.include`);
 /// - with the feature `redis` and a `RedisConnection` bean, a `RedisHealthIndicator` as
 ///   `dyn HealthIndicator`, limited to `redis.command-timeout`;
+/// - with the feature `amqp` and a `RabbitTemplate` bean, a `RabbitHealthIndicator` as
+///   `dyn HealthIndicator`, over the publisher and, when there is one, the `ListenerContainer`;
 /// - with the feature `security` and `management.endpoints.health.public = true`, a
 ///   [`SecurityCustomizer`](crate::SecurityCustomizer) that permits `GET <base-path>/health/**`
 ///   and requires authentication for every other request. It owns the authorization rules, so
@@ -160,6 +162,13 @@ impl Configuration for ActuatorAutoConfiguration {
                 |i: Arc<oxbloom_actuator::RedisHealthIndicator>| -> Arc<dyn HealthIndicator> { i },
             )
             .on_bean::<oxbloom_redis::RedisConnection>();
+        #[cfg(feature = "amqp")]
+        let builder = builder
+            .bean(rabbit_indicator)
+            .provides(
+                |i: Arc<oxbloom_actuator::RabbitHealthIndicator>| -> Arc<dyn HealthIndicator> { i },
+            )
+            .on_bean::<oxbloom_messaging::amqp::RabbitTemplate>();
         #[cfg(feature = "security")]
         let builder = builder
             .bean(|settings: Arc<ActuatorSettings>| PublicHealth {
@@ -180,8 +189,8 @@ impl AutoConfiguration for ActuatorAutoConfiguration {
             .on_bean::<dyn Controller>()
     }
 
-    /// The `SslBundles`, `DataSources` and `RedisConnection` beans decide whether the `ssl`, `db`
-    /// and `redis` indicators are registered.
+    /// The `SslBundles`, `DataSources`, `RedisConnection` and `RabbitTemplate` beans decide
+    /// whether the `ssl`, `db`, `redis` and `rabbit` indicators are registered.
     fn after() -> Vec<ConfigRef> {
         [
             #[cfg(feature = "ssl")]
@@ -194,6 +203,8 @@ impl AutoConfiguration for ActuatorAutoConfiguration {
             ConfigRef::of::<super::DataAutoConfiguration>(),
             #[cfg(feature = "redis")]
             ConfigRef::of::<super::RedisAutoConfiguration>(),
+            #[cfg(feature = "amqp")]
+            ConfigRef::of::<super::AmqpAutoConfiguration>(),
         ]
         .into()
     }
@@ -379,6 +390,15 @@ fn redis_indicator(
 ) -> oxbloom_actuator::RedisHealthIndicator {
     let timeout = settings.map_or_else(|| connection.command_timeout(), |s| s.command_timeout);
     oxbloom_actuator::RedisHealthIndicator::new(connection, timeout)
+}
+
+/// The `rabbit` indicator over the publisher and the listeners.
+#[cfg(feature = "amqp")]
+fn rabbit_indicator(
+    template: Arc<oxbloom_messaging::amqp::RabbitTemplate>,
+    listeners: Option<Arc<oxbloom_messaging::amqp::ListenerContainer>>,
+) -> oxbloom_actuator::RabbitHealthIndicator {
+    oxbloom_actuator::RabbitHealthIndicator::new(template, listeners)
 }
 
 /// The `ssl` indicator over the bundles, on the `dyn Clock` bean or the system time.

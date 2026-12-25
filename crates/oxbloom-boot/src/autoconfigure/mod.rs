@@ -8,6 +8,8 @@
 
 #[cfg(feature = "actuator")]
 mod actuator;
+#[cfg(feature = "amqp")]
+mod amqp;
 #[cfg(feature = "cache")]
 mod cache;
 #[cfg(any(
@@ -49,6 +51,10 @@ mod trace;
 
 #[cfg(feature = "actuator")]
 pub use actuator::ActuatorAutoConfiguration;
+#[cfg(feature = "amqp")]
+pub use amqp::AmqpAutoConfiguration;
+#[cfg(feature = "amqp")]
+pub(crate) use amqp::{AmqpBuildError, AmqpStartError};
 #[cfg(feature = "cache")]
 pub use cache::CacheAutoConfiguration;
 #[cfg(all(
@@ -130,7 +136,7 @@ use crate::autoconfig::AutoConfigurations;
 /// `RetryAutoConfiguration`; with `http-client`, `HttpClientAutoConfiguration`; with `oauth2`,
 /// `OAuth2ClientAutoConfiguration`; with any of `data-postgres`, `data-mysql` and
 /// `data-sqlite`, `DataAutoConfiguration`; with `redis`, `RedisAutoConfiguration`; with `cache`,
-/// `CacheAutoConfiguration` last. Remove
+/// `CacheAutoConfiguration`; with `amqp`, `AmqpAutoConfiguration` last. Remove
 /// one with [`exclude`](crate::OxbloomApplicationBuilder::exclude).
 ///
 /// # Examples
@@ -141,7 +147,7 @@ use crate::autoconfig::AutoConfigurations;
 ///
 /// // `security` adds four auto-configurations, `ssl` one, `metrics` one, `tracing` one, `actuator` one, `web`
 /// // two, `tasks` two, `http-client` one, `oauth2` one, the `data-*` features one together, `redis`
-/// // one and `cache` one.
+/// // one, `cache` one and `amqp` one.
 /// let expected = 4 * usize::from(cfg!(feature = "security"))
 ///     + usize::from(cfg!(feature = "ssl"))
 ///     + usize::from(cfg!(feature = "metrics"))
@@ -157,7 +163,8 @@ use crate::autoconfig::AutoConfigurations;
 ///         feature = "data-sqlite"
 ///     )))
 ///     + usize::from(cfg!(feature = "redis"))
-///     + usize::from(cfg!(feature = "cache"));
+///     + usize::from(cfg!(feature = "cache"))
+///     + usize::from(cfg!(feature = "amqp"));
 /// assert_eq!(auto_configurations().len(), expected);
 ///
 /// # tokio::runtime::Builder::new_current_thread().build()?.block_on(async {
@@ -287,6 +294,12 @@ use crate::autoconfig::AutoConfigurations;
 ///     assert_eq!(keys(all(), "cache."), oxbloom_cache::PROPERTIES.len());
 ///     assert_eq!(keys(all().exclude::<CacheAutoConfiguration>(), "cache."), 0);
 /// }
+/// #[cfg(feature = "amqp")]
+/// {
+///     use oxbloom_boot::AmqpAutoConfiguration;
+///     assert_eq!(keys(all(), "amqp."), oxbloom_messaging::amqp::PROPERTIES.len());
+///     assert_eq!(keys(all().exclude::<AmqpAutoConfiguration>(), "amqp."), 0);
+/// }
 /// # let _ = (keys, all);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// # })?;
@@ -330,5 +343,8 @@ pub fn auto_configurations() -> AutoConfigurations {
     let list = list.add::<RedisAutoConfiguration>();
     #[cfg(feature = "cache")]
     let list = list.add::<CacheAutoConfiguration>();
+    // Last: among the services of the web server's phase, the listeners then stop first.
+    #[cfg(feature = "amqp")]
+    let list = list.add::<AmqpAutoConfiguration>();
     list
 }

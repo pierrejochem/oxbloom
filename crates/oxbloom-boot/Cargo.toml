@@ -16,7 +16,7 @@ security = ["dep:oxbloom-security", "oxbloom-security/di", "dep:oxbloom-web", "d
 logging = ["dep:oxbloom-logging", "dep:tracing", "oxbloom-actuator?/logging"]
 # With `security` as well, `security.jwt.jwks-ssl-bundle` builds the JWKS fetcher from a bundle,
 # which needs `oxbloom-security/jwks` (`ReqwestJwksFetcher::with_tls`).
-ssl = ["web", "dep:oxbloom-ssl", "oxbloom-ssl/di", "oxbloom-web/tls", "dep:tokio-rustls", "oxbloom-security?/jwks", "oxbloom-actuator?/ssl", "oxbloom-redis?/ssl"]
+ssl = ["web", "dep:oxbloom-ssl", "oxbloom-ssl/di", "oxbloom-web/tls", "dep:tokio-rustls", "oxbloom-security?/jwks", "oxbloom-actuator?/ssl", "oxbloom-redis?/ssl", "oxbloom-messaging?/ssl"]
 # `ActuatorAutoConfiguration`: the health, info and (with `logging`) loggers endpoints.
 actuator = ["web", "dep:oxbloom-actuator", "oxbloom-actuator/web"]
 # `MetricsAutoConfiguration`: the `oxbloom-observability` registry, the request timer filter and
@@ -58,6 +58,10 @@ data-migrate = ["oxbloom-data?/migrate"]
 redis = ["dep:oxbloom-redis", "dep:tracing", "oxbloom-actuator?/redis"]
 # `RedisAutoConfiguration` also registers the Redis store as the `dyn SessionStore` bean.
 session-redis = ["redis", "security", "oxbloom-redis/session"]
+# `AmqpAutoConfiguration`: the `RabbitTemplate` of the `amqp.*` keys and, with a `dyn
+# AmqpListeners` bean, the `ListenerContainer` and its services. With `ssl`, `amqp.ssl-bundle`
+# names a bundle; with `actuator`, the health indicator `rabbit` is added.
+amqp = ["dep:oxbloom-messaging", "dep:tracing", "oxbloom-actuator?/amqp"]
 # `CacheAutoConfiguration`: the `CacheManager` and the store of the `cache.*` keys, in memory
 # or none.
 cache = ["dep:oxbloom-cache"]
@@ -76,6 +80,7 @@ oxbloom-di = { version = "0.1.0", path = "../oxbloom-di" }
 oxbloom-http-client = { version = "0.1.0", path = "../oxbloom-http-client", optional = true }
 oxbloom-logging = { version = "0.1.0", path = "../oxbloom-logging", optional = true }
 oxbloom-macros = { version = "0.1.0", path = "../oxbloom-macros" }
+oxbloom-messaging = { version = "0.1.0", path = "../oxbloom-messaging", features = ["amqp"], optional = true }
 oxbloom-observability = { version = "0.1.0", path = "../oxbloom-observability", optional = true }
 oxbloom-redis = { version = "0.1.0", path = "../oxbloom-redis", optional = true }
 oxbloom-security = { version = "0.1.0", path = "../oxbloom-security", optional = true }

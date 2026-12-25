@@ -546,6 +546,7 @@ async fn auto_configurations_order_by_feature() {
     )));
     let redis = usize::from(cfg!(feature = "redis"));
     let cache = usize::from(cfg!(feature = "cache"));
+    let amqp = usize::from(cfg!(feature = "amqp"));
     // `security` has four auto-configurations and `web` two.
     assert_eq!(
         auto_configurations().len(),
@@ -559,6 +560,7 @@ async fn auto_configurations_order_by_feature() {
             + data
             + redis
             + cache
+            + amqp
     );
     #[allow(unused_mut)]
     let mut after = vec![ConfigRef::of::<SecurityAutoConfiguration>()];

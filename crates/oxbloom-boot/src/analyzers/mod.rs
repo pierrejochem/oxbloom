@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+#[cfg(feature = "amqp")]
+mod amqp;
 mod autoconfig;
 mod beans;
 #[cfg(feature = "cache")]
@@ -71,11 +73,21 @@ pub(crate) fn builtin() -> Vec<Arc<dyn FailureAnalyzer>> {
     }
     #[cfg(feature = "cache")]
     analyzers.push(Arc::new(cache::CacheConfigAnalyzer));
+    #[cfg(feature = "amqp")]
+    {
+        analyzers.push(Arc::new(amqp::AmqpConfigAnalyzer));
+        analyzers.push(Arc::new(amqp::AmqpStartAnalyzer));
+    }
     analyzers
 }
 
 /// The key name of an `unknown field `name`, ...` message, when it is a plain key name.
-#[cfg(any(feature = "oauth2", feature = "redis", feature = "cache"))]
+#[cfg(any(
+    feature = "oauth2",
+    feature = "redis",
+    feature = "cache",
+    feature = "amqp"
+))]
 fn unknown_field(message: &str) -> Option<&str> {
     let rest = message.strip_prefix("unknown field `")?;
     let name = &rest[..rest.find('`')?];

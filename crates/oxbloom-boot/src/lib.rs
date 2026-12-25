@@ -139,6 +139,11 @@
 //! unreachable server. Cargo feature `session-redis` (implies `redis` and `security`) also
 //! registers the Redis session store as the `dyn SessionStore` bean.
 //!
+//! Cargo feature `amqp` adds `AmqpAutoConfiguration`, which registers the
+//! `oxbloom_messaging::amqp::RabbitTemplate` of the `amqp.*` keys and, with a `dyn AmqpListeners`
+//! bean, the listener container, with failure reports for an invalid `amqp` key, an unreachable
+//! broker, a failed declaration and two listeners on one queue.
+//!
 //! Cargo feature `logging` installs the `oxbloom_logging` subscriber, configured by the
 //! `logging.*` keys, and registers its `LoggingSystem` as a bean so levels can be changed at
 //! runtime. Turn it off with `OxbloomApplicationBuilder::logging(false)` or
@@ -194,7 +199,8 @@ mod autoconfig;
     feature = "data-mysql",
     feature = "data-sqlite",
     feature = "redis",
-    feature = "cache"
+    feature = "cache",
+    feature = "amqp"
 ))]
 mod autoconfigure;
 mod banner;
@@ -218,6 +224,8 @@ pub use arguments::ApplicationArguments;
 pub use autoconfig::{AutoConfiguration, AutoConfigurations, ConfigRef};
 #[cfg(feature = "actuator")]
 pub use autoconfigure::ActuatorAutoConfiguration;
+#[cfg(feature = "amqp")]
+pub use autoconfigure::AmqpAutoConfiguration;
 #[cfg(feature = "cache")]
 pub use autoconfigure::CacheAutoConfiguration;
 #[cfg(feature = "http-client")]
@@ -243,7 +251,8 @@ pub use autoconfigure::TracingAutoConfiguration;
     feature = "data-mysql",
     feature = "data-sqlite",
     feature = "redis",
-    feature = "cache"
+    feature = "cache",
+    feature = "amqp"
 ))]
 pub use autoconfigure::auto_configurations;
 #[cfg(any(

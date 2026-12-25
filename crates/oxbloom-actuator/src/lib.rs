@@ -29,6 +29,8 @@ mod data_indicator;
 mod loggers;
 #[cfg(feature = "metrics")]
 mod metrics;
+#[cfg(feature = "amqp")]
+mod rabbit_indicator;
 #[cfg(feature = "redis")]
 mod redis_indicator;
 #[cfg(feature = "ssl")]
@@ -44,6 +46,8 @@ pub use controller::ActuatorController;
 
 #[cfg(feature = "data")]
 pub use data_indicator::DataHealthIndicator;
+#[cfg(feature = "amqp")]
+pub use rabbit_indicator::RabbitHealthIndicator;
 #[cfg(feature = "redis")]
 pub use redis_indicator::RedisHealthIndicator;
 #[cfg(feature = "ssl")]
