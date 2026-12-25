@@ -7,6 +7,9 @@ rust-version.workspace = true
 
 [features]
 default = []
+# `RedisStore`, the store on the connection of `oxbloom-redis`. Off by default, so a build
+# without it does not depend on the Redis client.
+redis = ["dep:oxbloom-redis"]
 
 [dependencies]
 # The `CacheStore` trait is used as a trait object, so its async methods are boxed.
@@ -15,6 +18,8 @@ async-trait = "0.1.92"
 moka = { version = "0.12", default-features = false, features = ["future"] }
 # The `cache.*` keys.
 oxbloom-config = { version = "0.1.0", path = "../oxbloom-config" }
+# `RedisConnection`, which bounds each command, and the re-export of the `redis` crate.
+oxbloom-redis = { version = "0.1.0", path = "../oxbloom-redis", optional = true }
 serde = { version = "1.0.229", features = ["derive"] }
 # The stored form of keys and values.
 serde_json = "1.0"

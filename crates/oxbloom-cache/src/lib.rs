@@ -1,9 +1,10 @@
 //! The cache abstraction of Oxbloom.
 //!
 //! A [`CacheManager`] hands out named [`Cache`] handles. A `Cache` serializes keys and values
-//! with `serde_json` and keeps the bytes in a [`CacheStore`]: [`MemoryStore`] in the process, or
-//! [`NoopStore`], which stores nothing. [`CacheSettings`] reads the `cache.*` keys. No key and
-//! no value appears in a log, an error or `Debug` output of this crate.
+//! with `serde_json` and keeps the bytes in a [`CacheStore`]: [`MemoryStore`] in the process,
+//! `RedisStore` on a Redis server (feature `redis`), or [`NoopStore`], which stores nothing.
+//! [`CacheSettings`] reads the `cache.*` keys. No key and no value appears in a log, an error or
+//! `Debug` output of this crate.
 //!
 //! # Examples
 //!
@@ -30,6 +31,8 @@ mod cache;
 mod error;
 mod manager;
 mod memory;
+#[cfg(feature = "redis")]
+mod redis;
 mod settings;
 mod store;
 
@@ -37,5 +40,7 @@ pub use cache::Cache;
 pub use error::CacheError;
 pub use manager::CacheManager;
 pub use memory::MemoryStore;
+#[cfg(feature = "redis")]
+pub use redis::RedisStore;
 pub use settings::{CacheOverride, CacheSettings, CacheType, PROPERTIES};
 pub use store::{CacheStore, NoopStore};

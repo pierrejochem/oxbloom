@@ -1926,6 +1926,7 @@ dependencies = [
  "async-trait",
  "moka",
  "oxbloom-config",
+ "oxbloom-redis",
  "serde",
  "serde_json",
  "tokio",
