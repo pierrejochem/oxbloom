@@ -119,7 +119,7 @@ The same applies to values: a hit returns what the JSON form kept. A skipped fie
 | `cache.caches.<name>.max-entries` | `cache.max-entries` | The bound for one cache, memory only. |
 | `cache.redis.key-prefix` | `oxbloom:cache:` | A Redis key is this prefix, the cache name, `:` and the serialized key. |
 
-An unknown key or a bad value fails the startup and names the key.
+An unknown key or a bad value fails the startup and names the key. A cache name in `cache.caches.<name>` is matched exactly: `[cache.caches.user_list]` has no effect on the cache `user-list`.
 
 With `memory`, each process has its own entries, so an eviction in one instance does not reach the others. A full cache evicts in the background and can refuse a new entry, so a value that was just stored is not certain to be there.
 
@@ -135,10 +135,18 @@ url = "redis://app:secret@cache:6379/0"
 type = "redis"
 ```
 
-This needs the boot feature `cache-redis` and a `redis` table; without either, the startup fails with a report. The store uses the `RedisConnection` bean of [Redis](33-redis.md#redis), so register `RedisAutoConfiguration` too, which `auto_configurations()` does.
+This needs the boot feature `cache-redis` and a `redis` table. The store uses the `RedisConnection` bean of [Redis](33-redis.md#redis), so register `RedisAutoConfiguration` too, which `auto_configurations()` does. Without the feature, the table or that auto-configuration, the startup fails with a report that names `cache.type`.
 
-- During an outage, a `#[cacheable]` method or `get_or_load` waits up to `redis.command-timeout` for the lookup and then runs. An eviction also waits up to that limit.
-- Whoever can write to the server can change what your methods return. Use an ACL user, `rediss://` and a private network. The ACL user needs `GET`, `SET`, `UNLINK` and `SCAN` for the cache, on the keys that start with the prefix, and `PING` for the checks of the connection, and `SELECT` with a database number other than 0 in the URL.
+**Set a key prefix for each application.** The default `cache.redis.key-prefix` is the same for every application. Two applications on one server then share the entries of equal cache names, and `clear` or an eviction in one removes the entries of the other. Choose a prefix that is not the beginning of another prefix in use on that server, the prefixes of session stores included. For example, with `key-prefix = "oxbloom:"` and a cache named `session`, `clear` deletes `oxbloom:session:*`, which is every login session stored under the default `redis.session.key-prefix`.
+
+```toml
+[cache.redis]
+key-prefix = "shop:cache:"
+```
+
+- During an outage, a `#[cacheable]` method or `get_or_load` waits up to `redis.command-timeout` for the lookup and then runs. If the outage starts while the body runs, storing the value adds one more such wait. An eviction waits up to that limit for each `#[cache_evict]` attribute, so a method with three can wait up to three times it. `clear` and `all_entries` have no limit for the whole run, only one for each `SCAN` page and each `UNLINK`.
+- Whoever can write to the server can change what your methods return. Use an ACL user, `rediss://` and a private network. The ACL user needs `GET`, `SET` and `UNLINK` on the keys that start with the prefix, `PING` for the checks of the connection, and `SELECT` with a database number other than 0 in the URL. Grant `SCAN` only when the application uses `clear` or `all_entries`.
+- **`SCAN` is not limited by key patterns.** A user who may run it can list every key name on the server. The session store puts the plain session id in the key name, so such a cache user can read the session ids of another application and take over its sessions. Do not share the server with the sessions of another application unless you trust this application, and everyone who holds its Redis credentials, with them.
 - `clear` and `all_entries` scan the database for the keys of one cache. This takes time on a large database, and entries written while it runs can survive.
 
 ## Stale entries

@@ -26,9 +26,9 @@ use crate::metadata::PropertyMetadata;
 /// - the `dyn CacheStore` of `cache.type`, unless the application registered one: `memory` (the
 ///   default) bounds each cache by `cache.max-entries` or `cache.caches.<name>.max-entries`,
 ///   `none` stores nothing, and `redis` (feature `cache-redis`) keeps the entries below
-///   `cache.redis.key-prefix` on the `RedisConnection` bean, so it needs a `redis` section.
-///   Without the feature `redis` fails the build on `cache.type`; without a connection it fails
-///   on `redis.url`;
+///   `cache.redis.key-prefix` on the `RedisConnection` bean, so it needs a `redis` section and
+///   `RedisAutoConfiguration`. Without the feature, or without a connection, `redis` fails the
+///   build on `cache.type`;
 /// - the [`CacheManager`] on that store, unless the application registered one. A component
 ///   takes it in its constructor.
 ///
@@ -159,7 +159,10 @@ fn redis_store(
     connection: Option<&RedisConnection>,
 ) -> Result<Arc<dyn CacheStore>, ConfigError> {
     let connection = connection.ok_or_else(|| {
-        ConfigError::invalid("redis.url", "is required by `cache.type = \"redis\"`")
+        ConfigError::invalid(
+            "cache.type",
+            "`redis` needs a `redis` table and `RedisAutoConfiguration`",
+        )
     })?;
     Ok(Arc::new(oxbloom_cache::RedisStore::new(
         connection.clone(),

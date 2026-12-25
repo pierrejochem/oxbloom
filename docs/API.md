@@ -4103,7 +4103,7 @@ assert!(RedisAutoConfiguration::properties().iter().any(|p| p.key == "redis.url"
 
 Registers, when the configuration has a `cache` table, the `CacheSettings`, the `dyn CacheStore` of `cache.type` (unless
 the application has one) and the `CacheManager` (unless the application has one). `type = "redis"` needs the feature
-`cache-redis` and a `redis` table. An application's own `CacheManager` does not stop the store from being built. See the
+`cache-redis`, a `redis` table and `RedisAutoConfiguration`; without one of them the build fails on `cache.type`. An application's own `CacheManager` does not stop the store from being built. See the
 guide chapter [Cache](guide/34-cache.md#cache).
 
 ```rust

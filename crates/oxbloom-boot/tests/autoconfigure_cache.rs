@@ -210,8 +210,21 @@ async fn redis_type_without_the_feature_names_cache_type() {
 
 #[cfg(feature = "cache-redis")]
 #[tokio::test]
-async fn redis_type_without_redis_table_names_redis_url() {
-    fails_on("[cache]\ntype = \"redis\"", "redis.url").await;
+async fn redis_type_without_a_connection_names_cache_type() {
+    runner("[cache]\ntype = \"redis\"")
+        .run_failing(|view| {
+            let report = view.error().analysis().expect("a report").to_string();
+            assert!(
+                report.contains(
+                    "`cache.type` is not usable (`redis` needs a `redis` table and \
+                     `RedisAutoConfiguration`)"
+                ),
+                "{report}"
+            );
+            assert!(!report.contains("redis.url"), "{report}");
+        })
+        .await;
+    fails_on("[cache]\ntype = \"redis\"", "cache.type").await;
 }
 
 /// The Redis auto-configuration is listed last on purpose: the connection must still be there.
