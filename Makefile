@@ -6,7 +6,7 @@
 #   make test-hello                       test one example
 #   make build-hello                      build one example
 #   make check-examples                   build and test every example
-#   make test-db                          run the database, migration and Redis conformance tests
+#   make test-db                          run the database, migration, Redis and AMQP conformance tests
 #                                         against Postgres, MySQL and Redis in containers (docker
 #                                         compose, docker-compose or podman compose)
 #
@@ -51,7 +51,7 @@ test-%:
 check-examples:
 	@for e in $(EXAMPLES); do cargo build -p $$e && cargo test -p $$e || exit 1; done
 
-# The database and Redis conformance tests need real servers. The compose tool is whichever of
+# The database, Redis and AMQP conformance tests need real servers. The compose tool is whichever of
 # `docker compose`, `docker-compose` and `podman compose` exists. The services always stop
 # again, also when the tests fail, and the exit code is the one of the tests.
 COMPOSE_FILE := compose.test.yaml
@@ -74,5 +74,6 @@ test-db:
 	OXBLOOM_TEST_POSTGRES_URL=postgres://oxbloom:oxbloom@127.0.0.1:55432/postgres \
 	OXBLOOM_TEST_MYSQL_URL=mysql://root:oxbloom@127.0.0.1:53306/mysql \
 	OXBLOOM_TEST_REDIS_URL=redis://127.0.0.1:56379/0 \
-	cargo test --workspace --all-features --no-fail-fast -- --ignored data_conformance data_migrate_conformance redis_conformance; \
+	OXBLOOM_TEST_AMQP_URL=amqp://oxbloom:oxbloom@127.0.0.1:55672/%2f \
+	cargo test --workspace --all-features --no-fail-fast -- --ignored data_conformance data_migrate_conformance redis_conformance amqp_conformance; \
 	status=$$?; exit $$status

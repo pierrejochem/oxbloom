@@ -1,4 +1,4 @@
-# Throwaway Postgres, MySQL and Redis servers for the conformance tests (`make test-db`).
+# Throwaway Postgres, MySQL, Redis and RabbitMQ servers for the conformance tests (`make test-db`).
 # The ports are bound to the loopback interface only and the credentials are not secret; the
 # data lives in tmpfs, so it is gone when the services stop.
 services:
@@ -40,4 +40,18 @@ services:
       test: ["CMD", "redis-cli", "ping"]
       interval: 2s
       timeout: 3s
+      retries: 30
+  rabbitmq:
+    image: rabbitmq:4
+    environment:
+      RABBITMQ_DEFAULT_USER: oxbloom
+      RABBITMQ_DEFAULT_PASS: oxbloom
+    ports:
+      - "127.0.0.1:55672:5672"
+    tmpfs:
+      - /var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 10s
       retries: 30

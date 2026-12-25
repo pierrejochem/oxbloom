@@ -1,6 +1,7 @@
 //! AMQP 0-9-1 (RabbitMQ) on `lapin`.
 //!
-//! [`AmqpSettings`] reads the `amqp.*` keys and [`check_connection`] connects with them. TLS
+//! [`AmqpSettings`] reads the `amqp.*` keys, [`check_connection`] connects with them and
+//! [`RabbitTemplate`] publishes. TLS
 //! (`amqps://`) is rustls with `aws-lc-rs`, never `ring` or OpenSSL; it trusts the platform
 //! root certificates, or, with the feature `ssl`, the trust store of an `oxbloom-ssl` bundle
 //! given as [`TlsMaterial`]. No error and no `Debug` output contains the URL.
@@ -22,7 +23,9 @@
 mod connection;
 mod error;
 mod settings;
+mod template;
 
 pub use connection::{TlsMaterial, check_connection};
 pub use error::AmqpError;
 pub use settings::{AmqpSettings, PROPERTIES};
+pub use template::RabbitTemplate;
