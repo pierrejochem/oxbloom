@@ -128,6 +128,8 @@ jobs:
           cargo build -p oxbloom-boot --no-default-features --features redis
           cargo build -p oxbloom-boot --no-default-features --features session-redis
           cargo build -p oxbloom-boot --no-default-features --features redis,actuator
+          cargo build -p oxbloom-boot --no-default-features --features cache
+          cargo build -p oxbloom-boot --no-default-features --features cache-redis
       - name: oxbloom-redis with all features
         run: cargo test -p oxbloom-redis --all-features
       - name: oxbloom-redis builds with each feature
@@ -137,6 +139,14 @@ jobs:
           cargo build -p oxbloom-redis --no-default-features --features session
       - name: oxbloom-boot with the session-redis and actuator features
         run: cargo test -p oxbloom-boot --features session-redis,actuator
+      - name: oxbloom-cache with all features
+        run: cargo test -p oxbloom-cache --all-features
+      - name: oxbloom-cache builds with each feature
+        run: |
+          cargo build -p oxbloom-cache --no-default-features
+          cargo build -p oxbloom-cache --no-default-features --features redis
+      - name: oxbloom-boot with the cache-redis feature
+        run: cargo test -p oxbloom-boot --features cache-redis
       - name: oxbloom-test with the web feature
         run: cargo test -p oxbloom-test --features web
       - name: oxbloom-test with the web and tls features

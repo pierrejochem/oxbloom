@@ -1263,6 +1263,19 @@ Gate numbers (measured by the controller on `f4918dd`):
 - Clippy with `-D warnings`, the format check, the `redis` feature builds and `cargo doc --workspace --all-features --no-deps` pass. No `ring` crate is in the all-features tree. With `RUSTDOCFLAGS="-D warnings"` the docs still fail on three older links (`oxbloom-security/src/jwks.rs:427`, `oxbloom-config/src/config.rs:448` and `:479`).
 - Stack probes: boot needs 238 KB without features and with `tracing`, and 239 KB with all features; each value passes and one KB less overflows.
 
+## M5b: the cache abstraction (done on 2026-12-25)
+
+Delivered on branch `m5b-cache`:
+
+- The crate `oxbloom-cache`: `CacheManager`, `Cache`, the `CacheStore` trait, `MemoryStore`, `NoopStore` and, with the feature `redis`, `RedisStore`.
+- The attributes `#[cacheable]` and `#[cache_evict]`, inside the checks of `#[method_security]`.
+- `oxbloom-boot` features `cache` and `cache-redis`: `CacheAutoConfiguration`, the `cache.*` keys and a failure analyzer.
+- Docs: ADR 0103, the guide chapter `docs/guide/34-cache.md`, and updates to the status, Redis and roadmap chapters, `docs/API.md`, `README.md` and `AGENT.md`.
+
+Limits and open items: no single flight, no hit or miss metrics, no actuator endpoint, no two-level cache and no `#[cache_put]`. Only `#[pre_authorize]` combines with `#[cacheable]`. A load that started before an eviction can store the old value.
+
+Gate numbers: to be filled by the controller.
+
 ## Recommended order
 
 1. **C2 Configuration v2.** Smallest dependencies, fixes open defects, and every other slice reads config.
@@ -1273,7 +1286,7 @@ Gate numbers (measured by the controller on `f4918dd`):
 6. **C4 Conditions and auto-configuration** (C4a, the mechanism, and C4b, auto-configuring the existing wiring with property metadata, done).
 7. **C10 Test support** (C10a, the context runner and clock, and C10b, `TestApp`, `TestClient` and slicing, done).
 8. **C7 SSL bundles** (done) and **C8 Availability, info and health** (done), **C9a Tasks and scheduling** (done) and **C9b Retry** (done).
-9. Security Slice 8 (method security, done) and 9 (the HTTP client and module M1, OAuth2 login and the OAuth2 client, done). M2a (metrics, `oxbloom-observability`) and M2b1 (tracing) are done on 2026-12-23, M2b2 (OpenTelemetry export, OTLP) is done on 2026-12-23 as well. M3a (the data core, `oxbloom-data`) and M3b (migrations) are done; M4 (validation, `oxbloom-validation`) is done on 2026-12-23; next candidates, on the user's request: M5b (the cache; M5a, Redis and its session store, is done on 2026-12-24), `oxbloom-ai`, jobs and the rest of `IDEA.md`.
+9. Security Slice 8 (method security, done) and 9 (the HTTP client and module M1, OAuth2 login and the OAuth2 client, done). M2a (metrics, `oxbloom-observability`) and M2b1 (tracing) are done on 2026-12-23, M2b2 (OpenTelemetry export, OTLP) is done on 2026-12-23 as well. M3a (the data core, `oxbloom-data`) and M3b (migrations) are done; M4 (validation, `oxbloom-validation`) is done on 2026-12-23; M5a (Redis and its session store) is done on 2026-12-24 and M5b (the cache) on 2026-12-25; next candidates, on the user's request: M6 (messaging), `oxbloom-ai`, jobs and the rest of `IDEA.md`.
 10. **C11 Service connections** after the database and queue crates exist.
 
 ## Open questions for the design steps

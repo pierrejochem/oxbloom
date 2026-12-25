@@ -1,7 +1,10 @@
 //! [`Cache`], the handle of one named cache.
 //!
 //! The methods that take a key or a value are plain functions returning a future: they
-//! serialize before the future exists, so it holds no reference to the key or the value.
+//! serialize before the future exists. The futures of [`Cache::evict`] and
+//! [`Cache::get_or_load`] do not borrow the key, though a key type that holds references keeps
+//! those borrowed. The futures of [`Cache::get`] and [`Cache::put`] borrow the
+//! key and the value as far as the compiler is concerned, although they read neither.
 
 use std::fmt;
 use std::future::Future;

@@ -138,4 +138,4 @@ In this repository, mark such tests `#[ignore = "needs OXBLOOM_TEST_REDIS_URL"]`
 
 ## Not in this slice
 
-Cluster, Sentinel, publish and subscribe, streams, several named connections and a cache abstraction (M5b).
+Cluster, Sentinel, publish and subscribe, streams and several named connections. The cache abstraction came with module M5b, see [Cache](34-cache.md#cache).
