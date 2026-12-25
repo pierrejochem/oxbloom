@@ -177,19 +177,38 @@ pub(crate) fn take(f: &mut ImplItemFn) -> Vec<Attribute> {
     ours
 }
 
-/// What the security attributes of a method mean for its cache attributes.
-#[derive(Default)]
-pub(crate) struct Security<'a> {
-    /// The parameter `#[pre_filter]` filters.
-    pub(crate) filtered: Option<&'a Ident>,
-    /// The method has `#[post_authorize]`.
+/// The security attributes of a method that restrict its cache attributes.
+#[derive(Clone, Copy)]
+pub(crate) struct Security {
+    pub(crate) pre_filter: bool,
     pub(crate) post_authorize: bool,
+    pub(crate) post_filter: bool,
+}
+
+impl Security {
+    /// The attribute that excludes `#[cacheable]`, with the reason. All reasons come from the JSON
+    /// form of keys and values, which can leave out a field (`#[serde(skip)]`) that a rule reads.
+    fn excludes_cacheable(self) -> Option<(&'static str, &'static str)> {
+        const VALUE: &str = "a cached value has lost the fields that its serialization skips, so \
+                             on a hit the check could decide differently";
+        const KEY: &str = "elements that differ only in a field their serialization skips have \
+                           the same key, so one caller could get the value of another";
+        if self.pre_filter {
+            Some(("pre_filter", KEY))
+        } else if self.post_authorize {
+            Some(("post_authorize", VALUE))
+        } else if self.post_filter {
+            Some(("post_filter", VALUE))
+        } else {
+            None
+        }
+    }
 }
 
 /// Applies the attributes that [`take`] took to the body, before the checks are added.
 pub(crate) fn rewrite_secured(
     attrs: Vec<Attribute>,
-    security: &Security<'_>,
+    security: Security,
     f: &mut ImplItemFn,
 ) -> syn::Result<()> {
     let Some(first) = attrs.first() else {
@@ -217,8 +236,15 @@ pub(crate) fn rewrite_secured(
         };
         match kind {
             Kind::Cacheable => {
-                if let Some(filtered) = security.filtered {
-                    check_filtered_key(&args, at, filtered)?;
+                if let Some((attribute, reason)) = security.excludes_cacheable() {
+                    return Err(Error::new_spanned(
+                        at,
+                        format!(
+                            "the method `{}` cannot have both #[cacheable] and #[{attribute}]: \
+                             {reason}; only #[pre_authorize] combines with #[cacheable]",
+                            f.sig.ident
+                        ),
+                    ));
                 }
             }
             // The body, and with it the change that makes an entry stale, has run when the rule
@@ -239,33 +265,6 @@ pub(crate) fn rewrite_secured(
         rewrite(kind, args, at, f)?;
     }
     Ok(())
-}
-
-/// The value of a method with `#[pre_filter]` depends on what the filter left for this caller, so
-/// the key must hold the whole filtered parameter: as the key, or as a part of a tuple.
-fn check_filtered_key(args: &TokenStream2, at: &TokenStream2, filtered: &Ident) -> syn::Result<()> {
-    fn holds(key: &Expr, name: &Ident) -> bool {
-        match key {
-            Expr::Path(p) => p.path.is_ident(name),
-            Expr::Reference(r) => holds(&r.expr, name),
-            Expr::Paren(p) => holds(&p.expr, name),
-            Expr::Group(g) => holds(&g.expr, name),
-            Expr::Tuple(t) => t.elems.iter().any(|part| holds(part, name)),
-            _ => false,
-        }
-    }
-    let args = Args::parse(Kind::Cacheable, args.clone(), at)?;
-    match args.key {
-        Some(key) if !holds(&key, filtered) => Err(Error::new_spanned(
-            key,
-            format!(
-                "`{filtered}` is filtered for each caller by #[pre_filter], so the key must hold \
-                 it, or one caller would get the value of another; write `key = {filtered}` or a \
-                 tuple with `{filtered}` as a part"
-            ),
-        )),
-        _ => Ok(()),
-    }
 }
 
 /// Rejects `cacheable` together with any other cache attribute. Several `cache_evict` are fine.
@@ -444,29 +443,6 @@ mod tests {
         );
         assert_eq!(key(syn::parse_quote!((a,))), "& (& a ,)");
         assert_eq!(key(syn::parse_quote!([a, b])), "& [& a , & b]");
-    }
-
-    #[test]
-    fn a_filtered_parameter_must_be_a_whole_part_of_the_key() {
-        let ids = Ident::new("ids", Span::call_site());
-        let check = |key: TokenStream2| {
-            check_filtered_key(&quote!(cache = c, key = #key), &quote!(x), &ids).is_ok()
-        };
-        for good in [quote!(ids), quote!(&ids), quote!((1, (&ids, 2)))] {
-            assert!(check(good.clone()), "{good}");
-        }
-        for bad in [
-            quote!(1),
-            quote!(ids.len()),
-            quote!((1, ids[0])),
-            quote!(other::ids),
-            quote!({
-                let ids = 1;
-                ids
-            }),
-        ] {
-            assert!(!check(bad.clone()), "{bad}");
-        }
     }
 
     #[test]

@@ -1083,6 +1083,10 @@ pub fn retryable(args: TokenStream, input: TokenStream) -> TokenStream {
 /// the same value. That includes the caller: a body that reads
 /// `SecurityContext::current()`, or calls a secured method, is skipped on a hit, with its checks.
 ///
+/// All methods that use the same cache and the same key share the entry, and one of them may be
+/// unsecured: it then returns what a secured method stored. Give each method a cache of its own,
+/// or put a constant in the key, such as `key = ("user", id)`.
+///
 /// The method must return `Result<T, E>`, written out, where `T` can be serialized and
 /// deserialized. An `Err` is not cached. A failing cache is logged and the body runs. `return`
 /// and `?` work as in any other method. The future of the method is `Send` when the body, `T` and
@@ -1091,13 +1095,19 @@ pub fn retryable(args: TokenStream, input: TokenStream) -> TokenStream {
 ///
 /// # With method security
 ///
-/// On a method with an attribute of `#[method_security]`, in any order, the cache is inside the
-/// checks: every rule runs on every call, hits included, and the stored value is the one before
-/// `#[post_filter]`. What cannot keep that is a compile error:
+/// `#[pre_authorize]` is the only attribute of `#[method_security]` that combines with this one.
+/// The cache is then inside the check, in any order of the attributes: the rule runs on every
+/// call, hits included. Everything else is a compile error:
 ///
+/// - `#[post_authorize]` and `#[post_filter]`: a cached value has lost the fields that its
+///   serialization skips (`#[serde(skip)]`), so on a hit the check could decide differently;
+/// - `#[pre_filter]`: elements that differ only in such a field have the same key, so one caller
+///   could get the value of another;
 /// - an attribute that `#[method_security]` cannot recognize: one written through `cfg_attr`, a
-///   renamed import or a path other than `oxbloom_cache::cacheable`;
-/// - with `#[pre_filter]`, a `key` that is not the filtered parameter or a tuple with it.
+///   renamed import or a path other than `oxbloom_cache::cacheable`.
+///
+/// To filter or check a cached value, cache it in a method of its own and check in the caller,
+/// with a rule that reads only fields that are serialized.
 ///
 /// # Examples
 ///
@@ -1147,6 +1157,10 @@ pub fn cacheable(args: TokenStream, input: TokenStream) -> TokenStream {
 /// denied by `#[pre_authorize]` evicts nothing. Together with `#[post_authorize]`, whose denial
 /// comes after the body, it is a compile error, as is an attribute that `#[method_security]`
 /// cannot recognize (see `#[cacheable]`).
+///
+/// Put the rule on the evicting method itself. When an unsecured method with this attribute calls
+/// a secured one in its body, the denial is only an `Err` of the body, and the eviction still
+/// happens: any caller can then evict.
 ///
 /// # Examples
 ///
@@ -1259,7 +1273,8 @@ pub fn cache_evict(args: TokenStream, input: TokenStream) -> TokenStream {
 /// return type is visibly not a `Result` are compile errors.
 ///
 /// The attributes `#[cacheable]` and `#[cache_evict]` of `oxbloom_cache` on a secured method run
-/// inside the checks, in any order of the attributes: see `#[cacheable]` for the rules.
+/// inside the checks, in any order of the attributes. `#[cacheable]` combines only with
+/// `#[pre_authorize]`, and `#[cache_evict]` with everything but `#[post_authorize]`.
 ///
 /// # Examples
 ///

@@ -1,0 +1,5 @@
+error: the method `some` cannot have both #[cacheable] and #[pre_filter]: elements that differ only in a field their serialization skips have the same key, so one caller could get the value of another; only #[pre_authorize] combines with #[cacheable]
+  --> tests/ui/pre_filter_and_cacheable.rs:16:5
+   |
+16 |     #[cacheable(cache = self.users, key = ids)]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

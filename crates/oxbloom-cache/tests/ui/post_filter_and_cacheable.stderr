@@ -1,0 +1,5 @@
+error: the method `some` cannot have both #[cacheable] and #[post_filter]: a cached value has lost the fields that its serialization skips, so on a hit the check could decide differently; only #[pre_authorize] combines with #[cacheable]
+  --> tests/ui/post_filter_and_cacheable.rs:16:5
+   |
+16 |     #[cacheable(cache = self.users, key = ids)]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

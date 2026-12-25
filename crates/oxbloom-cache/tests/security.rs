@@ -1,5 +1,5 @@
-//! `#[cacheable]` and `#[cache_evict]` on methods of a `#[method_security]` impl: a hit skips no
-//! check, a filtered value is never stored, and a denied caller evicts nothing.
+//! `#[cacheable]` and `#[cache_evict]` on methods of a `#[method_security]` impl: a hit does not
+//! skip the rule, and a denied caller evicts nothing. The refused combinations are in `tests/ui`.
 #![deny(warnings)]
 
 use std::future::Future;
@@ -82,28 +82,14 @@ impl Notes {
         Ok(id)
     }
 
-    /// The parameter is moved by the body, and `return` leaves only the body.
-    #[post_authorize(custom = owns(returned))]
-    #[cacheable(cache = self.cache, key = (owner, "note"))]
-    async fn note(&self, owner: String) -> Result<String, AccessDenied> {
-        self.runs.fetch_add(1, Ordering::SeqCst);
-        if owner.is_empty() {
-            return Ok(owner);
-        }
-        Ok(owner + ": hello")
-    }
-
-    #[cacheable(cache = self.cache, key = "all")]
-    #[post_filter(custom = owns)]
-    async fn all(&self) -> Result<Vec<String>, AccessDenied> {
-        self.runs.fetch_add(1, Ordering::SeqCst);
-        Ok(vec!["bob 1".into(), "eve 1".into(), "bob 2".into()])
-    }
-
+    /// The body moves the parameter that is in the key.
     #[pre_filter(arg = names, custom = owns)]
-    #[cacheable(cache = self.cache, key = ("some", &names))]
-    async fn some(&self, names: Vec<String>) -> Result<Vec<String>, AccessDenied> {
-        self.runs.fetch_add(1, Ordering::SeqCst);
+    #[post_filter(custom = owns)]
+    #[cache_evict(cache = self.cache, key = names)]
+    async fn rename(&self, names: Vec<String>) -> Result<Vec<String>, AccessDenied> {
+        if names.is_empty() {
+            return Ok(vec!["nobody".into()]);
+        }
         Ok(names)
     }
 
@@ -153,38 +139,21 @@ async fn a_denied_caller_fills_no_entry() {
 }
 
 #[tokio::test]
-async fn post_authorize_runs_on_a_hit() {
+async fn filters_combine_with_an_eviction() {
     let notes = Notes::new();
-    let bob = "bob".to_owned();
-    // The denied call runs the body and fills the entry; the check still guards it.
-    assert!(by("eve", notes.note(bob.clone())).await.is_err());
-    assert_eq!(
-        by("bob", notes.note(bob.clone())).await.unwrap(),
-        "bob: hello"
+    for key in ["bob", "eve"] {
+        notes.cache.put(&[key], &1).await.unwrap();
+    }
+    let names = vec!["bob".to_owned(), "eve".to_owned()];
+    assert_eq!(by("bob", notes.rename(names)).await.unwrap(), ["bob"]);
+    assert_eq!(notes.cache.get::<u32>(&["bob"]).await.unwrap(), None);
+    assert_eq!(notes.cache.get::<u32>(&["eve"]).await.unwrap(), Some(1));
+    assert!(
+        by("bob", notes.rename(Vec::new()))
+            .await
+            .unwrap()
+            .is_empty()
     );
-    assert!(by("eve", notes.note(bob.clone())).await.is_err());
-    assert!(notes.note(bob).await.is_err());
-    assert_eq!(notes.runs(), 1);
-    assert!(by("bob", notes.note(String::new())).await.is_err());
-}
-
-#[tokio::test]
-async fn post_filter_result_is_not_what_is_stored() {
-    let notes = Notes::new();
-    assert_eq!(by("bob", notes.all()).await.unwrap(), ["bob 1", "bob 2"]);
-    assert_eq!(by("eve", notes.all()).await.unwrap(), ["eve 1"]);
-    assert!(notes.all().await.unwrap().is_empty());
-    assert_eq!(notes.runs(), 1);
-}
-
-#[tokio::test]
-async fn pre_filtered_argument_is_in_the_key() {
-    let notes = Notes::new();
-    let names = || vec!["bob".to_owned(), "eve".to_owned()];
-    assert_eq!(by("bob", notes.some(names())).await.unwrap(), ["bob"]);
-    assert_eq!(by("eve", notes.some(names())).await.unwrap(), ["eve"]);
-    assert_eq!(by("bob", notes.some(names())).await.unwrap(), ["bob"]);
-    assert_eq!(notes.runs(), 2);
 }
 
 #[tokio::test]

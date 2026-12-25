@@ -636,8 +636,9 @@ impl MethodAttributes {
 }
 
 /// Rewrites one method. Its cache attributes are applied to the body first, so the cache is inside
-/// every check: a hit skips none, an unfiltered value is stored, and a denied caller evicts
-/// nothing (see [`cache`]). The order of execution is `pre_filter`, `pre_authorize`, the body,
+/// the checks: a hit does not skip `pre_authorize`, and a denied caller evicts nothing (see
+/// [`cache`], which refuses the other combinations). The order of execution is `pre_filter`,
+/// `pre_authorize`, the body,
 /// `post_authorize` and `post_filter`. Without a post attribute the body stays as written and
 /// the context is read and dropped in its own block before it. With a post attribute the body
 /// is wrapped (a closure for a synchronous method, an `async` block for an `async` one, both of
@@ -689,10 +690,11 @@ fn secure_method(type_name: &str, f: &mut ImplItemFn) -> syn::Result<()> {
     };
 
     let security = cache::Security {
-        filtered: pre_filter.as_ref().map(|(_, arg, _)| arg),
+        pre_filter: pre_filter.is_some(),
         post_authorize: post_authorize.is_some(),
+        post_filter: post_filter.is_some(),
     };
-    cache::rewrite_secured(cache_attributes, &security, f)?;
+    cache::rewrite_secured(cache_attributes, security, f)?;
 
     let local = |name: &str| Ident::new(name, Span::mixed_site());
     // Its name is the marker of a secured body, so every branch below must contain it.
