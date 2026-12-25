@@ -1281,6 +1281,26 @@ Gate numbers (measured by the controller on `423863a`):
 - Clippy with `-D warnings`, the format check, the feature builds and `cargo doc --workspace --all-features --no-deps` pass. No `ring` crate is in the all-features tree. With `RUSTDOCFLAGS="-D warnings"` the docs still fail on three older links (`oxbloom-security/src/jwks.rs:427`, `oxbloom-config/src/config.rs:448` and `:479`).
 - Stack probes: boot needs 238 KB without features and with `tracing`, and 239 KB with all features; each value passes and one KB less overflows.
 
+## M6a: AMQP messaging (done on 2026-12-25)
+
+Delivered on branch `m6a-amqp`:
+
+- The crate `oxbloom-messaging` (feature `amqp`): the `amqp.*` keys, `check_settings` and `check_connection`, `RabbitTemplate`, `ListenerContainer`, `#[amqp_listeners]` and `#[amqp_listener]`; TLS from SSL bundles (feature `ssl`).
+- `oxbloom-boot` feature `amqp`: `AmqpAutoConfiguration`, two failure analyzers and, with `actuator`, `RabbitHealthIndicator`.
+- `TestRabbit` in `oxbloom-test` (feature `amqp`), a `rabbitmq:4` service in `compose.test.yaml` and the `amqp_conformance_*` tests in `make test-db` (run against RabbitMQ 4.4.2).
+- Docs: ADR 0104, the guide chapter `docs/guide/35-amqp.md`, and updates to the status and roadmap chapters, `docs/API.md`, `README.md`, `AGENT.md` and CI.
+
+Limits and open items: one queue that cannot be subscribed stops all listeners; no request and reply, transactions, streams, named connections, delayed retries, metrics or trace propagation; queue names are not configurable.
+
+Deferred minors from the AMQP reviews:
+
+- A blackholed first address uses all of `connect-timeout`; there is no test for a stalled TLS handshake with a bundle or for an IPv6 literal.
+- Channel ids pile up during a broker resource alarm; no test fails if a channel is reused after a dropped publish.
+- `stop` or `start` called from a handler while another `stop` runs blocks until the deadline.
+- A listener method named `as_ref`, `clone`, `borrow`, `eq` or `into` fails to compile; `cfg_attr(cfg)` is not copied; `concurrency` above 65535 is clamped silently; several rejection paths are untested.
+- A runner with the order `i32::MIN` runs before the declare runner; boot tests miss a valid bundle, an own `ListenerContainer`, health "listeners not subscribed" and the declare warning.
+- `TestRabbit`: a URL with `${` is read as a placeholder, `close` stops at the first failed delete and no test asserts that foreign queues survive.
+
 ## Recommended order
 
 1. **C2 Configuration v2.** Smallest dependencies, fixes open defects, and every other slice reads config.
@@ -1291,7 +1311,7 @@ Gate numbers (measured by the controller on `423863a`):
 6. **C4 Conditions and auto-configuration** (C4a, the mechanism, and C4b, auto-configuring the existing wiring with property metadata, done).
 7. **C10 Test support** (C10a, the context runner and clock, and C10b, `TestApp`, `TestClient` and slicing, done).
 8. **C7 SSL bundles** (done) and **C8 Availability, info and health** (done), **C9a Tasks and scheduling** (done) and **C9b Retry** (done).
-9. Security Slice 8 (method security, done) and 9 (the HTTP client and module M1, OAuth2 login and the OAuth2 client, done). M2a (metrics, `oxbloom-observability`) and M2b1 (tracing) are done on 2026-12-23, M2b2 (OpenTelemetry export, OTLP) is done on 2026-12-23 as well. M3a (the data core, `oxbloom-data`) and M3b (migrations) are done; M4 (validation, `oxbloom-validation`) is done on 2026-12-23; M5a (Redis and its session store) is done on 2026-12-24 and M5b (the cache) on 2026-12-25; next candidates, on the user's request: M6 (messaging), `oxbloom-ai`, jobs and the rest of `IDEA.md`.
+9. Security Slice 8 (method security, done) and 9 (the HTTP client and module M1, OAuth2 login and the OAuth2 client, done). M2a (metrics, `oxbloom-observability`) and M2b1 (tracing) are done on 2026-12-23, M2b2 (OpenTelemetry export, OTLP) is done on 2026-12-23 as well. M3a (the data core, `oxbloom-data`) and M3b (migrations) are done; M4 (validation, `oxbloom-validation`) is done on 2026-12-23; M5a (Redis and its session store) is done on 2026-12-24 and M5b (the cache) and M6a (AMQP messaging) on 2026-12-25; next candidates, on the user's request: M6b and M6c (messaging), `oxbloom-ai`, jobs and the rest of `IDEA.md`.
 10. **C11 Service connections** after the database and queue crates exist.
 
 ## Open questions for the design steps

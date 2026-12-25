@@ -95,6 +95,7 @@ jobs:
           cargo build -p oxbloom-actuator --no-default-features --features metrics
           cargo build -p oxbloom-actuator --no-default-features --features tracing
           cargo build -p oxbloom-actuator --no-default-features --features redis
+          cargo build -p oxbloom-actuator --no-default-features --features amqp
       - name: oxbloom-tasks with all features
         run: cargo test -p oxbloom-tasks --all-features
       - name: oxbloom-tasks builds without default features
@@ -130,6 +131,29 @@ jobs:
           cargo build -p oxbloom-boot --no-default-features --features redis,actuator
           cargo build -p oxbloom-boot --no-default-features --features cache
           cargo build -p oxbloom-boot --no-default-features --features cache-redis
+          cargo build -p oxbloom-boot --no-default-features --features amqp
+          cargo build -p oxbloom-boot --no-default-features --features amqp,actuator
+          cargo build -p oxbloom-boot --no-default-features --features amqp,ssl
+          cargo build -p oxbloom-boot --no-default-features --features amqp,actuator,ssl
+      - name: oxbloom-messaging with all features
+        run: cargo test -p oxbloom-messaging --all-features
+      - name: oxbloom-messaging builds with each feature
+        run: |
+          cargo build -p oxbloom-messaging --no-default-features
+          cargo build -p oxbloom-messaging --no-default-features --features amqp
+          cargo build -p oxbloom-messaging --no-default-features --features ssl
+      - name: oxbloom-boot with the amqp, actuator and ssl features
+        run: cargo test -p oxbloom-boot --features amqp,actuator,ssl
+      - name: oxbloom-test with the amqp feature
+        run: cargo test -p oxbloom-test --features amqp
+      - name: The tree holds no ring or OpenSSL crate
+        run: |
+          crates=$(cargo tree --workspace --all-features --prefix none | awk '{print $1}' | sort -u | grep -Ex 'ring|openssl|openssl-sys' || true)
+          if [ -n "$crates" ]; then
+            echo "unexpected crates in the tree:"
+            echo "$crates"
+            exit 1
+          fi
       - name: oxbloom-redis with all features
         run: cargo test -p oxbloom-redis --all-features
       - name: oxbloom-redis builds with each feature

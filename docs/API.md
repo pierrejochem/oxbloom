@@ -14,11 +14,11 @@ Only what is implemented and tested is documented as available. Anything else is
 | `oxbloom-di` | Singleton dependency injection: traits, collections, lifecycle, lazy beans, bean factories, profiles, conditions and groups | `ContainerBuilder`, `Container`, `Resolver`, `Component`, `Configuration`, `Lifecycle`, `ShutdownReport`, `DestroyFailure`, `Inject`, `BeanFn`, `TryBeanFn`, `DiError`, `ErrorSource`, `Environment`, `ConditionContext`, `ConditionOutcome`, `Conditions`, `ConditionReport`, `ConditionRecord` |
 | `oxbloom-config` | Typed config: TOML + imports, profiles, env and CLI sources, placeholders, origins | `Config`, `ConfigBuilder`, `Secret`, `ConfigError`, `Origin`, `DataSize`, `ConfigWarning` |
 | `oxbloom-security` | Filter-chain security, JWT resource server, password login with HTTP Basic, sessions, form login, remember-me, method security, OAuth2 and OpenID Connect login | `HttpSecurity`, `PasswordEncoder`, `Argon2PasswordEncoder`, `DelegatingPasswordEncoder`, `UserDetails`, `UserDetailsService`, `InMemoryUserDetailsService`, `DaoAuthenticationProvider`, `SecurityFilterChain`, `JwtDecoderBuilder`, `JwksSource`, `Authentication`, `jwt_decoder_from_config`, `jwks_ssl_bundle`, `Session`, `SessionFilter`, `SessionStore`, `CookieSessionBackend`, `FormLogin`, `FormLoginConfig`, `is_safe_redirect_target`, `ReqwestJwksFetcher` with `with_tls` and `with_client` (feature `jwks`), `OAuth2Login`, `OAuth2Settings`, `ClientRegistration`, `ProviderConfig` and `ClientAuthentication` (feature `oauth2`) |
-| `oxbloom-boot` | Application entry point: lifecycle events, runners, services, signals, exit codes, banner, failure analysis, auto-configuration and the conditions report | `OxbloomApplication`, `OxbloomApplicationBuilder`, `ApplicationArguments`, `RunListener`, `ApplicationRunner`, `CommandLineRunner`, `Service`, `ExitCodeGenerator`, `ShutdownHandle`, `StartupError`, `StartupPhase`, `ServiceError`, `RunnerError`, `ExitStatus`, `Banner`, `FailureAnalysis`, `FailureAnalyzer`, `AutoConfiguration`, `AutoConfigurations`, `ConfigRef`, `auto_configuration`, `Conditions`, `Configuration`, `PropertyMetadata`, `boot_properties`, `WebServer`, `BindError`, `WebServerAutoConfiguration` and `RequestLogAutoConfiguration` (feature `web`), `RedisAutoConfiguration` (feature `redis`), `CacheAutoConfiguration` (feature `cache`), `auto_configurations` (feature `security` or `web`), `JwtDecoderAutoConfiguration`, `PasswordEncoderAutoConfiguration`, `SecurityAutoConfiguration` and `SecurityCustomizer` (feature `security`), `WebServer::with_ssl` and `SslAutoConfiguration` (feature `ssl`), `ActuatorAutoConfiguration` (feature `actuator`), `TasksAutoConfiguration`, `RetryAutoConfiguration` and `SchedulerService` (feature `tasks`), `OxbloomApplicationBuilder::logging` (feature `logging`), `async_trait` |
+| `oxbloom-boot` | Application entry point: lifecycle events, runners, services, signals, exit codes, banner, failure analysis, auto-configuration and the conditions report | `OxbloomApplication`, `OxbloomApplicationBuilder`, `ApplicationArguments`, `RunListener`, `ApplicationRunner`, `CommandLineRunner`, `Service`, `ExitCodeGenerator`, `ShutdownHandle`, `StartupError`, `StartupPhase`, `ServiceError`, `RunnerError`, `ExitStatus`, `Banner`, `FailureAnalysis`, `FailureAnalyzer`, `AutoConfiguration`, `AutoConfigurations`, `ConfigRef`, `auto_configuration`, `Conditions`, `Configuration`, `PropertyMetadata`, `boot_properties`, `WebServer`, `BindError`, `WebServerAutoConfiguration` and `RequestLogAutoConfiguration` (feature `web`), `RedisAutoConfiguration` (feature `redis`), `CacheAutoConfiguration` (feature `cache`), `AmqpAutoConfiguration` (feature `amqp`), `auto_configurations` (feature `security` or `web`), `JwtDecoderAutoConfiguration`, `PasswordEncoderAutoConfiguration`, `SecurityAutoConfiguration` and `SecurityCustomizer` (feature `security`), `WebServer::with_ssl` and `SslAutoConfiguration` (feature `ssl`), `ActuatorAutoConfiguration` (feature `actuator`), `TasksAutoConfiguration`, `RetryAutoConfiguration` and `SchedulerService` (feature `tasks`), `OxbloomApplicationBuilder::logging` (feature `logging`), `async_trait` |
 | `oxbloom-logging` | `tracing` subscriber from the `logging.*` keys: levels, groups, console format and color, rotating file output, JSON lines, runtime change | `Level`, `ParseLevelError`, `ConsoleFormat`, `ConsoleColor`, `FileRotation`, `FileFormat`, `JsonField`, `LoggingError`, `LoggingSystem`, `PROPERTIES` |
-| `oxbloom-test` | Test support (dev-dependency): run an application context through the real boot lifecycle, captured output, temporary config directories, controllable clocks, a test client and whole applications on port 0 | `ContextRunner`, `ContextView`, `FailureView`, `Captured`, `Log`, `TempConfigDir`, `FixedClock`, `ManualClock`, `TestClient`, `TestResponse`, `TestApp` and `RunningApp` (feature `web`), `TestClient::connect_tls` and `RunningApp::client_tls` (feature `tls`), `MockHttpClient` and `MockResponse` (feature `http-client`), `FakeProvider`, `FakeUser`, `Fault` and `TokenRequest` (feature `oauth2`), `TestRedis` (feature `redis`) |
+| `oxbloom-test` | Test support (dev-dependency): run an application context through the real boot lifecycle, captured output, temporary config directories, controllable clocks, a test client and whole applications on port 0 | `ContextRunner`, `ContextView`, `FailureView`, `Captured`, `Log`, `TempConfigDir`, `FixedClock`, `ManualClock`, `TestClient`, `TestResponse`, `TestApp` and `RunningApp` (feature `web`), `TestClient::connect_tls` and `RunningApp::client_tls` (feature `tls`), `MockHttpClient` and `MockResponse` (feature `http-client`), `FakeProvider`, `FakeUser`, `Fault` and `TokenRequest` (feature `oauth2`), `TestRedis` (feature `redis`), `TestRabbit` (feature `amqp`) |
 | `oxbloom-ssl` | Named SSL bundles from the `ssl.*` keys (PEM and PKCS#12), reloaded when their files change, with certificate validity warnings | `SslBundles`, `SslBundle`, `SslError`, `CertValidity`, `ReloadTask`, `PROPERTIES` |
-| `oxbloom-actuator` | Operational endpoints: availability state, health indicators, build and platform info, runtime log levels, a certificate validity indicator | `Availability`, `Liveness`, `Readiness`, `Status`, `Health`, `HealthIndicator`, `HealthRunner`, `BuildInfo`, `build_info!`, `build::emit`, `Platform`, `Info`, `InfoContributor`, `ActuatorSettings`, `ActuatorController` (feature `web`), `SslHealthIndicator` (feature `ssl`), `RedisHealthIndicator` (feature `redis`); the metrics endpoints (feature `metrics`) |
+| `oxbloom-actuator` | Operational endpoints: availability state, health indicators, build and platform info, runtime log levels, a certificate validity indicator | `Availability`, `Liveness`, `Readiness`, `Status`, `Health`, `HealthIndicator`, `HealthRunner`, `BuildInfo`, `build_info!`, `build::emit`, `Platform`, `Info`, `InfoContributor`, `ActuatorSettings`, `ActuatorController` (feature `web`), `SslHealthIndicator` (feature `ssl`), `RedisHealthIndicator` (feature `redis`), `RabbitHealthIndicator` (feature `amqp`); the metrics endpoints (feature `metrics`) |
 | `oxbloom-tasks` | Task scheduling and retry: fixed-rate, fixed-delay and cron triggers with zones, the `Scheduler`, `RetryPolicy` with backoff and jitter, and the `#[scheduling]`, `#[scheduled]` and `#[retryable]` macros | `Trigger`, `CronExpr`, `Zone`, `TriggerError`, `parse_duration`, `Task`, `Scheduling`, `Outcome`, `TaskError`, `BoxFuture`, `RunFn`, `Scheduler`, `SchedulerConfig`, `TaskStatus`, `TasksSettings`, `RetryPolicy`, `Backoff`, `Jitter`, `RetryDefaults`, `RetryError`, `defaults`, `set_defaults`, `reset_defaults`, `scheduling`, `scheduled`, `retryable` |
 | `oxbloom-http-client` | Outbound HTTP: the `HttpClient` trait, requests and responses, a `reqwest` client with safe defaults, retry for idempotent requests, interceptors, the `http.client.*` settings | `HttpClient`, `Request`, `Response`, `Body`, `HttpClientError`, `Interceptor`, `InterceptedClient`, `ClientBuilder` and `ReqwestClient` (feature `reqwest`), `RetryingClient` (feature `retry`), `HttpClientSettings` (feature `config`) |
 | `oxbloom-data` | Pooled SQL on `sqlx` for PostgreSQL, MySQL and SQLite: the `data.*` settings, lazy pools in a `DataSources` registry, explicit transactions with savepoints and per-driver options, retry after serialization failures, fixed error text | `DataSources`, `DataSettings`, `SourceSettings`, `Driver`, `SslMode`, `TlsMaterial`, `DataError`, `SourceError`, `transaction`, `TransactionOptions`, `Isolation`, `TransactionError`, `TransactionDatabase`, `RetryableError`, `transaction_with_retry` (feature `retry`), `PROPERTIES`, `sqlx` |
@@ -26,6 +26,7 @@ Only what is implemented and tested is documented as available. Anything else is
 | `oxbloom-validation` | Validation: the `Validate` trait and `#[derive(Validate)]` with the rules `length`, `range`, `pattern`, `email`, `required`, `custom` and `nested`, a bounded collector and errors that never hold the input value | `Validate`, `Validator`, `Limits`, `FieldError`, `ValidationErrors`, `CustomError`, `HasLength`, `PATTERN_MAX_INPUT`, `REGEX_SIZE_LIMIT` |
 | `oxbloom-redis` | Redis: the `redis.*` settings, a reconnecting connection that bounds every command, TLS from SSL bundles and, with the feature `session`, a session store | `RedisSettings`, `RedisClient`, `RedisConnection`, `RedisError`, `TlsMaterial`, `PROPERTIES`, `redis`, `RedisSessionStore` (feature `session`) |
 | `oxbloom-cache` | Cache abstraction: named caches with a time to live, stores in memory and (feature `redis`) in Redis, and the attributes `#[cacheable]` and `#[cache_evict]` | `CacheManager`, `Cache`, `CacheStore`, `MemoryStore`, `NoopStore`, `RedisStore`, `CacheSettings`, `CacheType`, `CacheOverride`, `CacheError`, `PROPERTIES`, `cacheable`, `cache_evict` |
+| `oxbloom-messaging` | AMQP messaging with RabbitMQ (feature `amqp`): a publisher with confirms, listeners with recovery and dead-letter queues | `AmqpSettings`, `RabbitTemplate`, `ListenerContainer`, `Listener`, `Delivery`, `HandlerError`, `AmqpListeners`, `AmqpError`, `TlsMaterial`, `check_settings`, `check_connection`, `PROPERTIES`, `amqp_listeners`, `amqp_listener` |
 | `oxbloom-cli` | `oxbloom` binary: project generator | `new`, `list` |
 | `examples/todos` | A CRUD REST API on the web, security and logging stack (controller with `#[post]`, `#[get]`, `#[put]`, `#[patch]`, `#[delete]`, a thread-safe in-memory store, `Json<T>` for its answers, `Request::json_valid` (feature `validation` of `oxbloom-web`) for its bodies, `tracing` events at the target `todos`, a scheduled cleanup task) | `cargo run -p todos -- --server.port=0` or `make run-todos` |
 | `examples/hello` | A small application that uses the current features (configuration and beans, trait injection, lifecycle, runners, listeners, exit codes, security and `WebServer` auto-configured through a `SecurityCustomizer` and a `dyn Controller`, a custom failure analyzer, an auto-configuration with a user override) | `cargo run -p hello -- --server.port=0` |
@@ -45,7 +46,7 @@ SSL bundle errors. `oxbloom-web/tls` adds `App::serve_tls`. `oxbloom-ssl/di` imp
 `oxbloom_di::Lifecycle` for `SslBundles`. `oxbloom-boot/actuator` (it turns `web` on) enables `oxbloom-actuator/web` and adds
 `ActuatorAutoConfiguration`; with `logging` or `ssl` it also enables `oxbloom-actuator/logging` or
 `oxbloom-actuator/ssl`. `oxbloom-boot/metrics` (it turns `actuator` on) enables `oxbloom-actuator/metrics` and `oxbloom-observability/web` and adds `MetricsAutoConfiguration`, and `oxbloom-actuator/metrics` (it turns `web` on) adds `ActuatorController::with_metrics`; `oxbloom-observability/web` adds `MetricsFilter`; `oxbloom-observability/tracing` (it turns `web` on and adds `tokio` with only `rt`) adds `TraceContext`, `TracingFilter` and `TracingSettings`, and `oxbloom-observability/http-client` (it turns `tracing` on) adds `TracePropagation`; `oxbloom-observability/otlp` (it turns `http-client` on and adds `serde_json`, `http` and the `sync` and `time` features of `tokio`) adds `OtlpExporter` and makes `OtlpSettings` read the `management.tracing.otlp` keys; `oxbloom-boot/otlp` (it turns on `tracing`, `http-client` and `oxbloom-observability/otlp`) adds `OtlpExporterService` and the exporter wiring of `TracingAutoConfiguration`; `oxbloom-boot/tracing` (it turns `web` on) enables `oxbloom-observability/tracing` and `oxbloom-actuator?/tracing` and adds `TracingAutoConfiguration`, and `oxbloom-actuator/tracing` accepts the `management.tracing` keys; `oxbloom-boot/tasks` adds `oxbloom-tasks`, `TasksAutoConfiguration`, `RetryAutoConfiguration` and
-`SchedulerService`; the macros `#[scheduling]`, `#[scheduled]` and `#[retryable]` have no feature flag. `oxbloom-http-client/json` (default) adds `Body::Json`; `reqwest` (default) adds `ClientBuilder` and `ReqwestClient`; `retry` adds `RetryingClient` and `oxbloom-tasks`; `config` (it implies `reqwest` and `retry`) adds `HttpClientSettings`. `oxbloom-boot/http-client` enables `oxbloom-http-client/config` and adds `HttpClientAutoConfiguration` and a built-in analyzer for invalid `http.client` configuration; `oxbloom-test/http-client` adds `MockHttpClient` and `MockResponse`. `oxbloom-data/postgres`, `mysql` and `sqlite` turn on the `sqlx` driver and rustls with `aws-lc-rs` and the platform roots; `oxbloom-data/retry` adds `transaction_with_retry` and does not change `transaction`. `oxbloom-boot/data-postgres`, `data-mysql` and `data-sqlite` enable `oxbloom-data` with that driver and `retry` and add `DataAutoConfiguration`, `DataService`, the default pool bean and a built-in analyzer for invalid `data` configuration; with `actuator` they enable `oxbloom-actuator/data` (`DataHealthIndicator`). `oxbloom-test/data` adds `TestDatabase` over SQLite (it turns on `oxbloom-boot/data-sqlite`); `data-postgres` and `data-mysql` add the server-backed databases. `oxbloom-redis/ssl` adds `TlsMaterial::from_bundle` and `oxbloom-redis/session` adds `RedisSessionStore`. `oxbloom-boot/redis` adds `RedisAutoConfiguration` and two failure analyzers, and with `actuator` enables `oxbloom-actuator/redis` (`RedisHealthIndicator`); `oxbloom-boot/session-redis` (it turns `redis` and `security` on) registers the Redis session store; `oxbloom-test/redis` adds `TestRedis` and turns on `oxbloom-boot/session-redis`. `oxbloom-cache/redis` adds `RedisStore`; `oxbloom-boot/cache` adds `CacheAutoConfiguration` with the memory and no-op stores, and `oxbloom-boot/cache-redis` (it turns `cache` and `redis` on) adds the Redis store. `oxbloom-web/validation` (off by default; it turns on `json`) adds `Request::json_valid` and `impl From<ValidationErrors> for HttpError`; `oxbloom-validation` has no features. `oxbloom-test/tls` adds `TestClient::connect_tls` and
+`SchedulerService`; the macros `#[scheduling]`, `#[scheduled]` and `#[retryable]` have no feature flag. `oxbloom-http-client/json` (default) adds `Body::Json`; `reqwest` (default) adds `ClientBuilder` and `ReqwestClient`; `retry` adds `RetryingClient` and `oxbloom-tasks`; `config` (it implies `reqwest` and `retry`) adds `HttpClientSettings`. `oxbloom-boot/http-client` enables `oxbloom-http-client/config` and adds `HttpClientAutoConfiguration` and a built-in analyzer for invalid `http.client` configuration; `oxbloom-test/http-client` adds `MockHttpClient` and `MockResponse`. `oxbloom-data/postgres`, `mysql` and `sqlite` turn on the `sqlx` driver and rustls with `aws-lc-rs` and the platform roots; `oxbloom-data/retry` adds `transaction_with_retry` and does not change `transaction`. `oxbloom-boot/data-postgres`, `data-mysql` and `data-sqlite` enable `oxbloom-data` with that driver and `retry` and add `DataAutoConfiguration`, `DataService`, the default pool bean and a built-in analyzer for invalid `data` configuration; with `actuator` they enable `oxbloom-actuator/data` (`DataHealthIndicator`). `oxbloom-test/data` adds `TestDatabase` over SQLite (it turns on `oxbloom-boot/data-sqlite`); `data-postgres` and `data-mysql` add the server-backed databases. `oxbloom-redis/ssl` adds `TlsMaterial::from_bundle` and `oxbloom-redis/session` adds `RedisSessionStore`. `oxbloom-boot/redis` adds `RedisAutoConfiguration` and two failure analyzers, and with `actuator` enables `oxbloom-actuator/redis` (`RedisHealthIndicator`); `oxbloom-boot/session-redis` (it turns `redis` and `security` on) registers the Redis session store; `oxbloom-test/redis` adds `TestRedis` and turns on `oxbloom-boot/session-redis`. `oxbloom-cache/redis` adds `RedisStore`; `oxbloom-boot/cache` adds `CacheAutoConfiguration` with the memory and no-op stores, and `oxbloom-boot/cache-redis` (it turns `cache` and `redis` on) adds the Redis store. `oxbloom-messaging/amqp` adds the whole crate and `oxbloom-messaging/ssl` `TlsMaterial::from_bundle`; `oxbloom-boot/amqp` adds `AmqpAutoConfiguration` and two failure analyzers, and with `actuator` enables `oxbloom-actuator/amqp` (`RabbitHealthIndicator`); `oxbloom-test/amqp` adds `TestRabbit` and turns on `oxbloom-boot/amqp`. `oxbloom-web/validation` (off by default; it turns on `json`) adds `Request::json_valid` and `impl From<ValidationErrors> for HttpError`; `oxbloom-validation` has no features. `oxbloom-test/tls` adds `TestClient::connect_tls` and
 `RunningApp::client_tls`. With either
 feature, `oxbloom_boot::auto_configurations()` lists the auto-configurations of the enabled
 features. `oxbloom-boot` always enables `oxbloom-config/di`.
@@ -7950,6 +7951,148 @@ async fn delete(&self, id: u64) -> Result<(), std::io::Error> {
 }
 ```
 
+### 4.21 `oxbloom-messaging`
+
+AMQP messaging with RabbitMQ (module M6a, feature `amqp`). The guide chapter is [AMQP messaging](guide/35-amqp.md#amqp-messaging) and the decisions are in [ADR 0104](adr/0104-amqp.md). No error and no `Debug` output holds the URL or a message body.
+
+#### `AmqpSettings::from_config`, `PROPERTIES`
+
+The `amqp.*` keys. `amqp.url` is required.
+
+```rust
+use oxbloom_config::Config;
+use oxbloom_messaging::amqp::{AmqpSettings, PROPERTIES};
+
+let config = Config::from_str("[amqp]\nurl = \"amqp://broker\"\nprefetch = 50")?;
+assert_eq!(AmqpSettings::from_config(&config)?.prefetch, 50);
+assert!(AmqpSettings::from_config(&Config::from_str("")?).is_err());
+assert!(PROPERTIES.iter().any(|p| p.0 == "amqp.url"));
+```
+
+#### `check_settings`, `check_connection`, `TlsMaterial`, `AmqpError`
+
+`check_settings` finds, without I/O, what would make every connection fail: a bad URL, or an SSL bundle that does not fit it. `check_connection` connects and closes again. `TlsMaterial::default()` trusts the platform roots; `TlsMaterial::from_bundle` (feature `ssl`) trusts the bundle's store instead. Every `AmqpError` has fixed text.
+
+```rust
+use oxbloom_config::Config;
+use oxbloom_messaging::amqp::{AmqpError, AmqpSettings, TlsMaterial, check_connection, check_settings};
+
+let settings = AmqpSettings::from_config(&Config::from_str("[amqp]\nurl = \"http://broker\"")?)?;
+assert_eq!(check_settings(&settings, &TlsMaterial::default()), Err(AmqpError::InvalidUrl));
+assert_eq!(check_connection(&settings, &TlsMaterial::default()).await, Err(AmqpError::InvalidUrl));
+// With feature `ssl`:
+let material = TlsMaterial::from_bundle(&bundles.get("mq")?)?;
+```
+
+#### `RabbitTemplate`: `new`, `publish`, `publish_to`, `check`, `close`
+
+Publishes JSON and returns after the broker confirmed. After `AmqpError::Timeout` the message may have arrived.
+
+```rust
+use oxbloom_messaging::amqp::{RabbitTemplate, TlsMaterial};
+
+let template = RabbitTemplate::new(settings, TlsMaterial::default());
+template.check().await?;                                        // connects
+template.publish("orders", &("apple", 3)).await?;               // to the queue `orders`
+template.publish_to("events", "order.placed", &42).await?;      // to an exchange
+template.close().await;
+```
+
+#### `Listener`, `Delivery`, `HandlerError`
+
+A queue and its handler, for listeners written without the attributes. `Ok` acknowledges; an error or a panic dead-letters.
+
+```rust
+use oxbloom_messaging::amqp::{Delivery, HandlerError, Listener};
+
+let listener = Listener::new("Audit::on_event", "audit", |delivery: Delivery| async move {
+    println!("{} {}", delivery.exchange(), delivery.routing_key());
+    if delivery.redelivered() || delivery.header("tenant").is_none() {
+        return Err(HandlerError::Failed("not accepted".to_owned()));
+    }
+    std::str::from_utf8(delivery.body()).map(drop).map_err(|_| HandlerError::Decode)
+})
+.concurrency(4)
+.binding("events", "order.*");
+assert_eq!(listener.queue(), "audit");
+
+// For the test of a handler.
+assert_eq!(Delivery::new(b"42".to_vec()).body(), b"42");
+```
+
+#### `ListenerContainer`: `new`, `declare`, `start`, `stop`, `is_subscribed`
+
+Runs listeners and recovers their connection. `new` refuses two listeners on one queue.
+
+```rust
+use oxbloom_messaging::amqp::{ListenerContainer, TlsMaterial};
+
+let container = ListenerContainer::new(settings, TlsMaterial::default(), vec![listener])?;
+container.declare().await?;    // queues exist, nothing consumes yet
+container.start().await?;
+assert!(container.is_subscribed());
+container.stop().await;
+```
+
+#### `AmqpListeners`, `#[amqp_listeners]`, `#[amqp_listener(..)]`
+
+`#[amqp_listeners]` on an `impl` block implements `AmqpListeners`. The keys are `queue` (required), `concurrency`, and `exchange` with `routing_key`. A method is `async`, takes `&self`, the message by value and optionally a `Delivery`, and returns `Result<(), E>` with `E: Display`.
+
+```rust
+use std::sync::Arc;
+use oxbloom_messaging::amqp::{AmqpListeners, Delivery};
+use oxbloom_messaging::{amqp_listener, amqp_listeners};
+
+struct Orders;
+
+#[amqp_listeners]
+impl Orders {
+    #[amqp_listener(queue = "orders", concurrency = 4)]
+    async fn on_order(&self, id: u64, delivery: Delivery) -> Result<(), String> {
+        if id == 0 {
+            return Err("no such order".to_string());
+        }
+        Ok(())
+    }
+}
+
+assert_eq!(Arc::new(Orders).amqp_listeners()[0].queue(), "orders");
+```
+
+#### `AmqpAutoConfiguration` (`oxbloom-boot`, feature `amqp`)
+
+Registers `AmqpSettings`, `RabbitTemplate` and, with a `dyn AmqpListeners` bean, `ListenerContainer` when the `amqp` table exists.
+
+```rust
+use oxbloom_boot::{AmqpAutoConfiguration, OxbloomApplication};
+
+let builder = OxbloomApplication::builder().auto_configuration::<AmqpAutoConfiguration>();
+```
+
+#### `RabbitHealthIndicator::new` (`oxbloom-actuator`, feature `amqp`)
+
+The health component `rabbit`; boot registers it. `Up` when the publisher is connected and the listeners are subscribed.
+
+```rust
+use std::sync::Arc;
+use oxbloom_actuator::RabbitHealthIndicator;
+
+let indicator = RabbitHealthIndicator::new(Arc::new(template), Some(Arc::new(container)));
+```
+
+#### `TestRabbit` (`oxbloom-test`, feature `amqp`)
+
+`from_env` reads `OXBLOOM_TEST_AMQP_URL`; `queue` gives a unique name, `config_snippet` the `[amqp]` section, `close` deletes the queues.
+
+```rust
+use oxbloom_test::TestRabbit;
+
+let broker = TestRabbit::from_env();
+let queue = broker.queue("orders");
+let toml = broker.config_snippet();
+broker.close().await;
+```
+
 ## 5. Recipe: a complete small service
 
 A configured greeting, a controller with an injected bean, and a web server started through
@@ -8042,7 +8185,7 @@ Compile-fail tests use `trybuild` (`tests/ui/*.rs` with `.stderr` snapshots). Re
 
 ## Not implemented
 
-RP-initiated logout and OAuth2 provider presets, the OAuth2 device code grant, token exchange, token revocation and a persistent token store, login rate limiting, SQL session stores, a per-user session limit with the Redis store, `#[cache_put]`, single flight and metrics for caches, a two-level cache, HTTP response caching, Redis cluster, Sentinel and publish/subscribe, database user stores, jobs and queue, tracing and OpenTelemetry export (M2b), React integration, `oxbloom-ai`, `oxbloom add`, MVC web style. In
+RP-initiated logout and OAuth2 provider presets, the OAuth2 device code grant, token exchange, token revocation and a persistent token store, login rate limiting, SQL session stores, a per-user session limit with the Redis store, `#[cache_put]`, single flight and metrics for caches, a two-level cache, HTTP response caching, Redis cluster, Sentinel and publish/subscribe, database user stores, the `queue` and `worker` layer and jobs, Kafka, AMQP request and reply, transactions and streams, tracing and OpenTelemetry export (M2b), React integration, `oxbloom-ai`, `oxbloom add`, MVC web style. In
 boot: analysis of failures after startup, a report format other than text. In DI: transient and request scopes,
 injection of single configuration properties, qualifiers by name, async lifecycle hooks and
 automatic shutdown on drop. For conditions and auto-configuration: condition options on
