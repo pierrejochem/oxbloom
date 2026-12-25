@@ -3,7 +3,8 @@
 //! `oxbloom_di`, and `#[auto_configuration]`, used through `oxbloom_boot`), scheduled tasks and
 //! retry (`#[scheduling]`, `#[scheduled]` and `#[retryable]`, used through `oxbloom_tasks`), and
 //! method security (`#[method_security]` with `#[pre_authorize]`, `#[post_authorize]`,
-//! `#[pre_filter]` and `#[post_filter]`, used through `oxbloom_security`), and the derive
+//! `#[pre_filter]` and `#[post_filter]`, used through `oxbloom_security`), caching
+//! (`#[cacheable]` and `#[cache_evict]`, used through `oxbloom_cache`), and the derive
 //! `#[derive(Validate)]`, used through `oxbloom_validation`.
 //!
 //! Controllers:
@@ -15,6 +16,7 @@
 //! Handler signature: `async fn name(&self, req: Request) -> impl IntoResponse`.
 
 mod auto_configuration;
+mod cache;
 mod component;
 mod configuration;
 mod method_security;
@@ -1068,6 +1070,121 @@ pub fn retryable(args: TokenStream, input: TokenStream) -> TokenStream {
     retryable::expand(args.into(), input.into()).into()
 }
 
+/// Returns the cached value of an `async` method and skips its body, or runs the body and caches
+/// its `Ok` value.
+///
+/// Both arguments are required:
+///
+/// - `cache = self.users`: an expression for the `oxbloom_cache::Cache`;
+/// - `key = id`: an expression over `self` and the parameters, evaluated before the body. It may
+///   name a parameter that the body moves or changes, also as a part of a tuple.
+///
+/// The key must name everything the value depends on, because every caller with the same key gets
+/// the same value. That includes the caller: a body that reads
+/// `SecurityContext::current()`, or calls a secured method, is skipped on a hit, with its checks.
+///
+/// The method must return `Result<T, E>`, written out, where `T` can be serialized and
+/// deserialized. An `Err` is not cached. A failing cache is logged and the body runs. `return`
+/// and `?` work as in any other method. The future of the method is `Send` when the body, `T` and
+/// `E` are. Use it through `oxbloom_cache::cacheable`; the generated code refers to the
+/// `oxbloom_cache` crate by that name, so the dependency must not be renamed in `Cargo.toml`.
+///
+/// # With method security
+///
+/// On a method with an attribute of `#[method_security]`, in any order, the cache is inside the
+/// checks: every rule runs on every call, hits included, and the stored value is the one before
+/// `#[post_filter]`. What cannot keep that is a compile error:
+///
+/// - an attribute that `#[method_security]` cannot recognize: one written through `cfg_attr`, a
+///   renamed import or a path other than `oxbloom_cache::cacheable`;
+/// - with `#[pre_filter]`, a `key` that is not the filtered parameter or a tuple with it.
+///
+/// # Examples
+///
+/// ```
+/// use std::sync::Arc;
+/// use oxbloom_cache::{Cache, CacheManager, CacheSettings, MemoryStore, cacheable};
+///
+/// struct Users {
+///     users: Cache,
+/// }
+///
+/// impl Users {
+///     #[cacheable(cache = self.users, key = id)]
+///     async fn name(&self, id: u64, from: &str) -> Result<String, std::io::Error> {
+///         Ok(format!("user {id} from {from}"))
+///     }
+/// }
+///
+/// # #[tokio::main(flavor = "current_thread")]
+/// # async fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let manager = CacheManager::new(Arc::new(MemoryStore::new(100)), &CacheSettings::default());
+/// let users = Users { users: manager.cache("users")? };
+/// assert_eq!(users.name(1, "the database").await?, "user 1 from the database");
+/// // The body does not run again. `from` is not in the key, so it makes no difference.
+/// assert_eq!(users.name(1, "nowhere").await?, "user 1 from the database");
+/// # Ok(())
+/// # }
+/// ```
+#[proc_macro_attribute]
+pub fn cacheable(args: TokenStream, input: TokenStream) -> TokenStream {
+    cache::expand(cache::Kind::Cacheable, args.into(), input.into()).into()
+}
+
+/// Removes an entry of a cache, or all of them, after the body of an `async` method finished.
+///
+/// The arguments are `cache = self.users`, an expression for the `oxbloom_cache::Cache`, and
+/// either `key = id`, an expression evaluated before the body, or `all_entries`. A method can
+/// have several of these attributes, but not together with `#[cacheable]`.
+///
+/// The eviction happens after `Ok` and after `Err`, because a failed method may have written part
+/// of its change. A failing cache is logged, and the result of the method stays as it is. When
+/// the future is dropped or the body panics, nothing is evicted. The method must return
+/// `Result<T, E>`, written out. Its future is `Send` when the body, `T` and `E` are. Use it
+/// through `oxbloom_cache::cache_evict`; the dependency must not be renamed in `Cargo.toml`.
+///
+/// On a method secured by `#[method_security]` the eviction is inside the checks, so a caller
+/// denied by `#[pre_authorize]` evicts nothing. Together with `#[post_authorize]`, whose denial
+/// comes after the body, it is a compile error, as is an attribute that `#[method_security]`
+/// cannot recognize (see `#[cacheable]`).
+///
+/// # Examples
+///
+/// ```
+/// use std::sync::Arc;
+/// use oxbloom_cache::{Cache, CacheManager, CacheSettings, MemoryStore, cache_evict};
+///
+/// struct Users {
+///     users: Cache,
+///     lists: Cache,
+/// }
+///
+/// impl Users {
+///     #[cache_evict(cache = self.users, key = id)]
+///     #[cache_evict(cache = self.lists, all_entries)]
+///     async fn delete(&self, id: u64) -> Result<(), std::io::Error> {
+///         // Delete the row here.
+///         Ok(())
+///     }
+/// }
+///
+/// # #[tokio::main(flavor = "current_thread")]
+/// # async fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let manager = CacheManager::new(Arc::new(MemoryStore::new(100)), &CacheSettings::default());
+/// let users = Users { users: manager.cache("users")?, lists: manager.cache("lists")? };
+/// users.users.put(&1, "ann").await?;
+/// users.lists.put("all", &["ann"]).await?;
+/// users.delete(1).await?;
+/// assert_eq!(users.users.get::<String>(&1).await?, None);
+/// assert_eq!(users.lists.get::<Vec<String>>("all").await?, None);
+/// # Ok(())
+/// # }
+/// ```
+#[proc_macro_attribute]
+pub fn cache_evict(args: TokenStream, input: TokenStream) -> TokenStream {
+    cache::expand(cache::Kind::CacheEvict, args.into(), input.into()).into()
+}
+
 /// Checks the caller's `Authentication` around a method body. Put it on an inherent `impl`
 /// block and give each secured method one or more of these attributes:
 ///
@@ -1140,6 +1257,9 @@ pub fn retryable(args: TokenStream, input: TokenStream) -> TokenStream {
 /// `custom` argument that is not a parameter of the method, `returned` outside
 /// `#[post_authorize]`, an `arg` that is not a by-value `Vec<T>` parameter, and a method whose
 /// return type is visibly not a `Result` are compile errors.
+///
+/// The attributes `#[cacheable]` and `#[cache_evict]` of `oxbloom_cache` on a secured method run
+/// inside the checks, in any order of the attributes: see `#[cacheable]` for the rules.
 ///
 /// # Examples
 ///

@@ -1,0 +1,5 @@
+error: unknown argument of #[cacheable]; write `#[cacheable(cache = self.users, key = id)]`
+ --> tests/ui/unknown_argument.rs:8:47
+  |
+8 |     #[cacheable(cache = self.users, key = id, ttl = 5)]
+  |                                               ^^^

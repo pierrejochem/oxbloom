@@ -1,0 +1,5 @@
+error: the method `user` has #[cacheable], so it must return `Result<T, E>`
+ --> tests/ui/not_a_result.rs:9:38
+  |
+9 |     async fn user(&self, id: u64) -> Option<u64> {
+  |                                      ^^^^^^^^^^^

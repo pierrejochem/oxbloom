@@ -1,0 +1,5 @@
+error: the method `user` has #[cacheable], so it must be `async`
+  --> tests/ui/secured_not_async.rs:12:5
+   |
+12 |     fn user(&self, id: u64) -> Result<u64, AccessDenied> {
+   |     ^^

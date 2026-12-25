@@ -1,0 +1,5 @@
+error: the method `user` has #[cacheable], so its return type must be written out: the body moves into an `async` block of that type, which cannot be `impl Trait`
+ --> tests/ui/impl_trait.rs:9:38
+  |
+9 |     async fn user(&self, id: u64) -> Result<impl Copy, String> {
+  |                                      ^^^^^^^^^^^^^^^^^^^^^^^^^

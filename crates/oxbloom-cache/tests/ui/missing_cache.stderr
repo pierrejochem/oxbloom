@@ -1,0 +1,7 @@
+error: #[cacheable] needs `cache`, e.g. `#[cacheable(cache = self.users, key = id)]`
+ --> tests/ui/missing_cache.rs:8:5
+  |
+8 |     #[cacheable(key = id)]
+  |     ^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the attribute macro `cacheable` (in Nightly builds, run with -Z macro-backtrace for more info)

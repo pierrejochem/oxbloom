@@ -1,0 +1,7 @@
+error: #[method_security] secured the method `user` without seeing this attribute, so the cache would be outside the authorization checks; write it directly on the method as `#[cacheable(..)]` or `#[oxbloom_cache::cacheable(..)]`, without `cfg_attr` and without a renamed import
+  --> tests/ui/secured_cfg_attr.rs:11:23
+   |
+11 |     #[cfg_attr(all(), cacheable(cache = self.users, key = id))]
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: this error originates in the attribute macro `cacheable` (in Nightly builds, run with -Z macro-backtrace for more info)

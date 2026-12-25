@@ -275,7 +275,7 @@ pub(crate) fn expand(args: TokenStream2, input: TokenStream2) -> TokenStream2 {
     // The statements go straight into the async block: nesting the method's braces there
     // would trip rustc's `unused_braces` on a one-line body.
     let stmts = &item.block.stmts;
-    let pin = output_pin(&item.sig.output);
+    let pin = output_pin(&item.sig.output, &quote!(::oxbloom_tasks::__private::never));
     let span = method.span();
     let body = quote_spanned! {span=>
         ::oxbloom_tasks::__private::retry_call(
@@ -305,8 +305,9 @@ pub(crate) fn expand(args: TokenStream2, input: TokenStream2) -> TokenStream2 {
 /// `return` of a block fixes its output type, and this one is never taken. It calls a generic
 /// function instead of diverging, so neither `unreachable_code` nor Clippy's
 /// `diverging_sub_expression` fires in the user's crate. A return type that
-/// contains `impl Trait` cannot be named in a `let`, so it gets no statement.
-fn output_pin(output: &ReturnType) -> TokenStream2 {
+/// contains `impl Trait` cannot be named in a `let`, so it gets no statement. `never` is the path
+/// of that function; `#[cacheable]` and `#[cache_evict]` pass their own.
+pub(crate) fn output_pin(output: &ReturnType, never: &TokenStream2) -> TokenStream2 {
     let ReturnType::Type(_, ty) = output else {
         return TokenStream2::new();
     };
@@ -315,13 +316,13 @@ fn output_pin(output: &ReturnType) -> TokenStream2 {
     }
     quote! {
         if false {
-            return ::oxbloom_tasks::__private::never::<#ty>();
+            return #never::<#ty>();
         }
     }
 }
 
 /// Whether the tokens contain the keyword `impl`, also inside groups.
-fn contains_impl(tokens: TokenStream2) -> bool {
+pub(crate) fn contains_impl(tokens: TokenStream2) -> bool {
     tokens.into_iter().any(|token| match token {
         proc_macro2::TokenTree::Ident(ident) => ident == "impl",
         proc_macro2::TokenTree::Group(group) => contains_impl(group.stream()),
@@ -409,7 +410,7 @@ fn is_ref_self(ty: &Type) -> bool {
 
 /// Whether `ty` is a path ending in `Result<..>`: `Result<T, E>`, or an alias such as
 /// `io::Result<T>`. That the error is `Display` is checked by the compiler.
-fn is_result(ty: &Type) -> bool {
+pub(crate) fn is_result(ty: &Type) -> bool {
     match ty {
         Type::Path(p) if p.qself.is_none() => p.path.segments.last().is_some_and(|last| {
             last.ident == "Result"

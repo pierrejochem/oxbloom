@@ -13,6 +13,8 @@ use syn::{
     Token, Type, token,
 };
 
+use crate::cache;
+
 /// The method attributes `#[method_security]` handles.
 const ATTRIBUTES: [&str; 4] = [
     "pre_authorize",
@@ -631,26 +633,23 @@ impl MethodAttributes {
         }
         Ok(found)
     }
-
-    fn is_empty(&self) -> bool {
-        self.pre_authorize.is_none()
-            && self.post_authorize.is_none()
-            && self.pre_filter.is_none()
-            && self.post_filter.is_none()
-    }
 }
 
-/// Rewrites one method. The order of execution is `pre_filter`, `pre_authorize`, the body,
+/// Rewrites one method. Its cache attributes are applied to the body first, so the cache is inside
+/// every check: a hit skips none, an unfiltered value is stored, and a denied caller evicts
+/// nothing (see [`cache`]). The order of execution is `pre_filter`, `pre_authorize`, the body,
 /// `post_authorize` and `post_filter`. Without a post attribute the body stays as written and
 /// the context is read and dropped in its own block before it. With a post attribute the body
 /// is wrapped (a closure for a synchronous method, an `async` block for an `async` one, both of
 /// the declared return type), so `return` and `?` in the body leave only the body and the post
 /// checks still run.
 fn secure_method(type_name: &str, f: &mut ImplItemFn) -> syn::Result<()> {
-    let attrs = MethodAttributes::take(f)?;
-    if attrs.is_empty() {
+    if !f.attrs.iter().any(|attr| attribute_name(attr).is_some()) {
         return Ok(());
     }
+    // Before the checks below, so a rejected method keeps none of them either.
+    let cache_attributes = cache::take(f);
+    let attrs = MethodAttributes::take(f)?;
     let params = Parameters::of(f);
     let pre_authorize = match &attrs.pre_authorize {
         Some(attr) => {
@@ -689,8 +688,15 @@ fn secure_method(type_name: &str, f: &mut ImplItemFn) -> syn::Result<()> {
         None => None,
     };
 
+    let security = cache::Security {
+        filtered: pre_filter.as_ref().map(|(_, arg, _)| arg),
+        post_authorize: post_authorize.is_some(),
+    };
+    cache::rewrite_secured(cache_attributes, &security, f)?;
+
     let local = |name: &str| Ident::new(name, Span::mixed_site());
-    let context = local("__oxbloom_context");
+    // Its name is the marker of a secured body, so every branch below must contain it.
+    let context = local(cache::SECURED);
     let auth = local("__auth");
     let element = local("__element");
     let method = format!("{type_name}::{}", f.sig.ident);

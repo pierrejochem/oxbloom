@@ -1926,11 +1926,15 @@ dependencies = [
  "async-trait",
  "moka",
  "oxbloom-config",
+ "oxbloom-macros",
  "oxbloom-redis",
+ "oxbloom-security",
+ "oxbloom-web",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
+ "trybuild",
 ]
 
 [[package]]
@@ -2024,6 +2028,7 @@ version = "0.1.0"
 dependencies = [
  "http",
  "oxbloom-boot",
+ "oxbloom-cache",
  "oxbloom-core",
  "oxbloom-di",
  "oxbloom-security",

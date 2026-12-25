@@ -1,0 +1,5 @@
+error: the method `user` cannot have both #[cache_evict] and #[post_authorize]: a denied caller must not evict, but the body has already run when the rule is checked; use #[pre_authorize]
+  --> tests/ui/post_authorize_and_evict.rs:11:5
+   |
+11 |     #[cache_evict(cache = self.users, key = id)]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

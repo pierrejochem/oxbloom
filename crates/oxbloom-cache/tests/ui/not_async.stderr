@@ -1,0 +1,5 @@
+error: the method `user` has #[cacheable], so it must be `async`
+ --> tests/ui/not_async.rs:9:5
+  |
+9 |     fn user(&self, id: u64) -> Result<u64, String> {
+  |     ^^

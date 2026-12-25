@@ -1,0 +1,5 @@
+error: #[cache_evict] takes `key` or `all_entries`, not both
+ --> tests/ui/key_and_all_entries.rs:8:49
+  |
+8 |     #[cache_evict(cache = self.users, key = id, all_entries)]
+  |                                                 ^^^^^^^^^^^

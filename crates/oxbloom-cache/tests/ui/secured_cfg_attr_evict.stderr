@@ -1,0 +1,7 @@
+error: #[method_security] secured the method `user` without seeing this attribute, so the cache would be outside the authorization checks; write it directly on the method as `#[cache_evict(..)]` or `#[oxbloom_cache::cache_evict(..)]`, without `cfg_attr` and without a renamed import
+  --> tests/ui/secured_cfg_attr_evict.rs:10:23
+   |
+10 |     #[cfg_attr(all(), cache_evict(cache = self.users, key = id))]
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: this error originates in the attribute macro `cache_evict` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -1,0 +1,7 @@
+error: #[pre_authorize] is only valid inside a #[method_security] impl
+  --> tests/ui/secured_hidden_rule.rs:10:23
+   |
+10 |     #[cfg_attr(all(), pre_authorize(role = "ADMIN"))]
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: this error originates in the attribute macro `pre_authorize` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -6,6 +6,9 @@
 //! [`CacheSettings`] reads the `cache.*` keys. No key and no value appears in a log, an error or
 //! `Debug` output of this crate.
 //!
+//! The attributes [`cacheable`](macro@cacheable) and [`cache_evict`](macro@cache_evict) put a
+//! cache around an `async` method.
+//!
 //! # Examples
 //!
 //! ```
@@ -29,6 +32,7 @@
 
 mod cache;
 mod error;
+mod macro_support;
 mod manager;
 mod memory;
 #[cfg(feature = "redis")]
@@ -40,7 +44,14 @@ pub use cache::Cache;
 pub use error::CacheError;
 pub use manager::CacheManager;
 pub use memory::MemoryStore;
+pub use oxbloom_macros::{cache_evict, cacheable};
 #[cfg(feature = "redis")]
 pub use redis::RedisStore;
 pub use settings::{CacheOverride, CacheSettings, CacheType, PROPERTIES};
 pub use store::{CacheStore, NoopStore};
+
+/// Support for the code `#[cacheable]` and `#[cache_evict]` generate; not a stable API.
+#[doc(hidden)]
+pub mod __private {
+    pub use crate::macro_support::{Eviction, Load, never};
+}

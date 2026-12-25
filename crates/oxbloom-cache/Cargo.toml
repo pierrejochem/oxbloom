@@ -18,6 +18,8 @@ async-trait = "0.1.92"
 moka = { version = "0.12", default-features = false, features = ["future"] }
 # The `cache.*` keys.
 oxbloom-config = { version = "0.1.0", path = "../oxbloom-config" }
+# `#[cacheable]` and `#[cache_evict]`; the generated code names `::oxbloom_cache`.
+oxbloom-macros = { version = "0.1.0", path = "../oxbloom-macros" }
 # `RedisConnection`, which bounds each command, and the re-export of the `redis` crate.
 oxbloom-redis = { version = "0.1.0", path = "../oxbloom-redis", optional = true }
 serde = { version = "1.0.229", features = ["derive"] }
@@ -27,4 +29,9 @@ serde_json = "1.0"
 tracing = "0.1.44"
 
 [dev-dependencies]
+# The attributes together with `#[method_security]` and `#[controller]` in `tests/security.rs`.
+oxbloom-security = { path = "../oxbloom-security" }
+oxbloom-web = { path = "../oxbloom-web" }
 tokio = { version = "1.54.1", features = ["macros", "rt", "time"] }
+# Compile-fail tests of the attributes in `tests/attributes_ui.rs`.
+trybuild = "1.0.122"

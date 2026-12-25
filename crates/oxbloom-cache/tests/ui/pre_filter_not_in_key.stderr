@@ -1,0 +1,5 @@
+error: `ids` is filtered for each caller by #[pre_filter], so the key must hold it, or one caller would get the value of another; write `key = ids` or a tuple with `ids` as a part
+  --> tests/ui/pre_filter_not_in_key.rs:15:43
+   |
+15 |     #[cacheable(cache = self.users, key = ids.len())]
+   |                                           ^^^^^^^^^

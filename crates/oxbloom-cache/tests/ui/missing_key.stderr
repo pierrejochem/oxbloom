@@ -1,0 +1,7 @@
+error: #[cache_evict] needs `key`, because there is no default key; e.g. `#[cache_evict(cache = self.users, key = id)]` or `#[cache_evict(cache = self.users, all_entries)]`
+ --> tests/ui/missing_key.rs:8:5
+  |
+8 |     #[cache_evict(cache = self.users)]
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the attribute macro `cache_evict` (in Nightly builds, run with -Z macro-backtrace for more info)

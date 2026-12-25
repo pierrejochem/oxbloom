@@ -160,7 +160,12 @@ impl Cache {
         key: &K,
     ) -> impl Future<Output = Result<(), CacheError>> + use<'a, K> {
         let key = encode_key(key);
-        async move { self.store.remove(&self.name, &key?).await }
+        async move { self.remove(key).await }
+    }
+
+    /// [`evict`](Self::evict) with a serialized key, or the error of serializing it.
+    pub(crate) async fn remove(&self, key: Result<String, CacheError>) -> Result<(), CacheError> {
+        self.store.remove(&self.name, &key?).await
     }
 
     /// Removes every entry of this cache.
@@ -224,48 +229,58 @@ impl Cache {
         T: Serialize + DeserializeOwned,
         F: Future<Output = Result<T, E>>,
     {
-        let key = encode_key(key);
-        async move {
-            // `None` when the value must not be stored: no key, or a failed lookup.
-            let key = match key {
-                Ok(key) => match self.store.get(&self.name, &key).await {
-                    Ok(bytes) => {
-                        if let Some(value) = bytes.and_then(|bytes| self.decode(&bytes)) {
-                            return Ok(value);
-                        }
-                        Some(key)
+        self.load(encode_key(key), loader)
+    }
+
+    /// [`get_or_load`](Self::get_or_load) with a serialized key, or the error of serializing it.
+    pub(crate) async fn load<T, E, F>(
+        &self,
+        key: Result<String, CacheError>,
+        loader: F,
+    ) -> Result<T, E>
+    where
+        T: Serialize + DeserializeOwned,
+        F: Future<Output = Result<T, E>>,
+    {
+        // `None` when the value must not be stored: no key, or a failed lookup.
+        let key = match key {
+            Ok(key) => match self.store.get(&self.name, &key).await {
+                Ok(bytes) => {
+                    if let Some(value) = bytes.and_then(|bytes| self.decode(&bytes)) {
+                        return Ok(value);
                     }
-                    Err(_) => {
-                        tracing::warn!(cache = %self.name, "the cache lookup failed");
-                        None
-                    }
-                },
+                    Some(key)
+                }
                 Err(_) => {
-                    tracing::warn!(cache = %self.name, "the cache key could not be serialized");
+                    tracing::warn!(cache = %self.name, "the cache lookup failed");
                     None
                 }
-            };
-            let value = loader.await?;
-            if let Some(key) = key {
-                // Encoded before the await, so the future needs no `T: Sync`.
-                match encode_value(&value) {
-                    Ok(bytes) => {
-                        if self
-                            .store
-                            .put(&self.name, &key, bytes, self.ttl)
-                            .await
-                            .is_err()
-                        {
-                            tracing::warn!(cache = %self.name, "the value could not be cached");
-                        }
-                    }
-                    Err(_) => {
-                        tracing::warn!(cache = %self.name, "the value could not be serialized");
+            },
+            Err(_) => {
+                tracing::warn!(cache = %self.name, "the cache key could not be serialized");
+                None
+            }
+        };
+        let value = loader.await?;
+        if let Some(key) = key {
+            // Encoded before the await, so the future needs no `T: Sync`.
+            match encode_value(&value) {
+                Ok(bytes) => {
+                    if self
+                        .store
+                        .put(&self.name, &key, bytes, self.ttl)
+                        .await
+                        .is_err()
+                    {
+                        tracing::warn!(cache = %self.name, "the value could not be cached");
                     }
                 }
+                Err(_) => {
+                    tracing::warn!(cache = %self.name, "the value could not be serialized");
+                }
             }
-            Ok(value)
         }
+        Ok(value)
     }
 
     fn decode<T: DeserializeOwned>(&self, bytes: &[u8]) -> Option<T> {
@@ -287,7 +302,7 @@ impl fmt::Debug for Cache {
 }
 
 // The `serde_json` error can quote the data, so it is dropped.
-fn encode_key(key: &(impl Serialize + ?Sized)) -> Result<String, CacheError> {
+pub(crate) fn encode_key(key: &(impl Serialize + ?Sized)) -> Result<String, CacheError> {
     serde_json::to_string(key).map_err(|_| CacheError::Key)
 }
 

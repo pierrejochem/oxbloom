@@ -1,0 +1,7 @@
+error: the method `user` can have a single #[cacheable], or any number of #[cache_evict] without one, because a hit would skip the eviction
+ --> tests/ui/cacheable_and_evict.rs:8:5
+  |
+8 |     #[cacheable(cache = self.users, key = id)]
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the attribute macro `cacheable` (in Nightly builds, run with -Z macro-backtrace for more info)
