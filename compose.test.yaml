@@ -1,4 +1,4 @@
-# Throwaway Postgres and MySQL servers for the database conformance tests (`make test-db`).
+# Throwaway Postgres, MySQL and Redis servers for the conformance tests (`make test-db`).
 # The ports are bound to the loopback interface only and the credentials are not secret; the
 # data lives in tmpfs, so it is gone when the services stop.
 services:
@@ -30,3 +30,14 @@ services:
       interval: 2s
       timeout: 3s
       retries: 60
+  redis:
+    image: redis:8
+    ports:
+      - "127.0.0.1:56379:6379"
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

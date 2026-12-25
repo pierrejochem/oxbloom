@@ -36,6 +36,9 @@ data = ["dep:oxbloom-data", "oxbloom-data/sqlite", "oxbloom-data/migrate", "oxbl
 # `TestDatabase::postgres` and `TestDatabase::mysql`; `url` rewrites the database of the server URL.
 data-postgres = ["data", "oxbloom-data/postgres", "oxbloom-boot/data-postgres", "dep:url"]
 data-mysql = ["data", "oxbloom-data/mysql", "oxbloom-boot/data-mysql", "dep:url"]
+# `TestRedis`; `oxbloom-boot/session-redis` lets `ContextRunner` and `TestApp` run
+# `RedisAutoConfiguration` with its session store on the `config_snippet`.
+redis = ["dep:oxbloom-redis", "oxbloom-boot/session-redis"]
 
 [dependencies]
 # The ES256 key pair of `FakeProvider` (feature `oauth2`); `aws-lc-sys` only, no `ring`.
@@ -55,6 +58,7 @@ oxbloom-core = { version = "0.1.0", path = "../oxbloom-core" }
 oxbloom-data = { version = "0.1.0", path = "../oxbloom-data", optional = true }
 oxbloom-di = { version = "0.1.0", path = "../oxbloom-di" }
 oxbloom-http-client = { version = "0.1.0", path = "../oxbloom-http-client", default-features = false, features = ["json"], optional = true }
+oxbloom-redis = { version = "0.1.0", path = "../oxbloom-redis", optional = true }
 oxbloom-security = { version = "0.1.0", path = "../oxbloom-security", optional = true }
 # `default-features = false` has no effect while boot's `web` feature, which `web` forwards,
 # turns the defaults of `oxbloom-web` on.

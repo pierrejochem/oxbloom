@@ -530,7 +530,8 @@ async fn auto_configurations_order_by_feature() {
     // `MetricsAutoConfiguration` and `tracing` adds `TracingAutoConfiguration`, which run before
     // both; `tasks` adds `TasksAutoConfiguration`
     // and `RetryAutoConfiguration`; `http-client` adds `HttpClientAutoConfiguration`; `oauth2`
-    // adds `OAuth2ClientAutoConfiguration`; any `data-*` feature adds `DataAutoConfiguration`.
+    // adds `OAuth2ClientAutoConfiguration`; any `data-*` feature adds `DataAutoConfiguration`;
+    // `redis` adds `RedisAutoConfiguration`.
     let ssl = usize::from(cfg!(feature = "ssl"));
     let actuator = usize::from(cfg!(feature = "actuator"));
     let metrics = usize::from(cfg!(feature = "metrics"));
@@ -543,10 +544,11 @@ async fn auto_configurations_order_by_feature() {
         feature = "data-mysql",
         feature = "data-sqlite"
     )));
+    let redis = usize::from(cfg!(feature = "redis"));
     // `security` has four auto-configurations and `web` two.
     assert_eq!(
         auto_configurations().len(),
-        6 + ssl + actuator + metrics + tracing + tasks + http_client + oauth2 + data
+        6 + ssl + actuator + metrics + tracing + tasks + http_client + oauth2 + data + redis
     );
     #[allow(unused_mut)]
     let mut after = vec![ConfigRef::of::<SecurityAutoConfiguration>()];

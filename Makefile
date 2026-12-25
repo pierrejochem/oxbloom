@@ -6,9 +6,9 @@
 #   make test-hello                       test one example
 #   make build-hello                      build one example
 #   make check-examples                   build and test every example
-#   make test-db                          run the database and migration conformance tests against
-#                                         Postgres and MySQL in containers (docker compose, docker-compose
-#                                         or podman compose)
+#   make test-db                          run the database, migration and Redis conformance tests
+#                                         against Postgres, MySQL and Redis in containers (docker
+#                                         compose, docker-compose or podman compose)
 #
 # The cargo target directory comes from ~/.cargo/config.toml; do not override it here.
 
@@ -51,7 +51,7 @@ test-%:
 check-examples:
 	@for e in $(EXAMPLES); do cargo build -p $$e && cargo test -p $$e || exit 1; done
 
-# The database conformance tests need real servers. The compose tool is whichever of
+# The database and Redis conformance tests need real servers. The compose tool is whichever of
 # `docker compose`, `docker-compose` and `podman compose` exists. The services always stop
 # again, also when the tests fail, and the exit code is the one of the tests.
 COMPOSE_FILE := compose.test.yaml
@@ -69,9 +69,10 @@ test-db:
 		for i in $$(seq 1 90); do \
 			if $$compose -f $(COMPOSE_FILE) ps 2>/dev/null | grep -q starting; then sleep 2; else break; fi; \
 		done; \
-		if $$compose -f $(COMPOSE_FILE) ps | grep -q unhealthy; then echo "a test database did not become healthy"; exit 1; fi; \
+		if $$compose -f $(COMPOSE_FILE) ps | grep -q unhealthy; then echo "a test server did not become healthy"; exit 1; fi; \
 	fi; \
 	OXBLOOM_TEST_POSTGRES_URL=postgres://oxbloom:oxbloom@127.0.0.1:55432/postgres \
 	OXBLOOM_TEST_MYSQL_URL=mysql://root:oxbloom@127.0.0.1:53306/mysql \
-	cargo test --workspace --all-features --no-fail-fast -- --ignored data_conformance data_migrate_conformance; \
+	OXBLOOM_TEST_REDIS_URL=redis://127.0.0.1:56379/0 \
+	cargo test --workspace --all-features --no-fail-fast -- --ignored data_conformance data_migrate_conformance redis_conformance; \
 	status=$$?; exit $$status

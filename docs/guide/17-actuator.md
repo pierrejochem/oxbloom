@@ -45,6 +45,8 @@ With `management.health.show-details = "always"` the answer lists every indicato
 
 The overall status is the worst status of the indicators, in the order `DOWN`, `OUT_OF_SERVICE`, `UNKNOWN`, `UP`. With no indicator at all it is `UP`. With the default `never`, `/health` never shows components, details or error text.
 
+With the boot feature `redis`, an application with a Redis connection has the indicator `redis`, see [Redis](33-redis.md#health).
+
 The info answer has an object `build` with `name`, `version`, `git_sha`, `git_branch` and `build_time` (seconds since the Unix epoch, as a string), a string `platform` that is `kubernetes` when the environment variable `KUBERNETES_SERVICE_HOST` is set and `none` otherwise, and then the entries of every contributor. A build fact that is not known is left out.
 
 ```text

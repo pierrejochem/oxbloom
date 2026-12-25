@@ -1,14 +1,13 @@
 //! `TestDatabase`: a throwaway database for a test.
 
 use std::fmt;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use std::path::Path;
 
 use oxbloom_data::migrate::{self, MigrateError};
 use oxbloom_data::sqlx::{self, Connection, SqliteConnection, SqlitePool};
 use oxbloom_data::{DataError, DataSettings, DataSources};
+
+use crate::names::{toml_basic_string, unique_suffix};
 
 #[cfg(feature = "data-mysql")]
 use oxbloom_data::sqlx::MySqlPool;
@@ -21,32 +20,6 @@ const POSTGRES_ENV: &str = "OXBLOOM_TEST_POSTGRES_URL";
 /// The environment variable with the URL of the MySQL server for `TestDatabase::mysql`.
 #[cfg(feature = "data-mysql")]
 const MYSQL_ENV: &str = "OXBLOOM_TEST_MYSQL_URL";
-
-/// A name part that is unique in this process and, with the clock and the process id, across
-/// processes: the process id, the nanoseconds of the clock and a counter, in hex, separated by `_`.
-fn unique_suffix() -> String {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let count = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    format!("{:x}_{:x}_{:x}", std::process::id(), nanos, count)
-}
-
-/// The text as a TOML basic string, with the quotes: `\` and `"` escaped.
-fn toml_basic_string(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 2);
-    out.push('"');
-    for c in text.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
 
 /// The line printed when a test database could not be dropped; the reason is a fixed text, so
 /// neither a URL nor a driver message ends up in it.
@@ -858,24 +831,6 @@ enum Closer {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn toml_basic_string_escapes_backslash_and_quote() {
-        let url = "sqlite:file:a\\b\"c?mode=memory";
-        let quoted = toml_basic_string(url);
-        assert_eq!(quoted, "\"sqlite:file:a\\\\b\\\"c?mode=memory\"");
-        let config = oxbloom_config::Config::from_str(&format!("url = {quoted}")).unwrap();
-        assert_eq!(config.get::<String>("url").unwrap(), url);
-    }
-
-    #[test]
-    fn the_unique_suffix_separates_its_parts_and_never_repeats() {
-        let a = unique_suffix();
-        let b = unique_suffix();
-        assert_ne!(a, b);
-        assert_eq!(a.matches('_').count(), 2);
-        assert!(a.bytes().all(|c| c.is_ascii_hexdigit() || c == b'_'));
-    }
 
     #[test]
     fn files_are_written_with_sqlx_names() {

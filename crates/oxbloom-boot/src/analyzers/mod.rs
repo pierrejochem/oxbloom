@@ -17,6 +17,8 @@ mod http_client;
 mod logging;
 #[cfg(feature = "web")]
 mod port;
+#[cfg(feature = "redis")]
+mod redis;
 #[cfg(feature = "security")]
 mod security;
 #[cfg(feature = "ssl")]
@@ -60,5 +62,23 @@ pub(crate) fn builtin() -> Vec<Arc<dyn FailureAnalyzer>> {
         analyzers.push(Arc::new(data::DataUnreachableAnalyzer));
         analyzers.push(Arc::new(data::DataMigrationAnalyzer));
     }
+    #[cfg(feature = "redis")]
+    {
+        analyzers.push(Arc::new(redis::RedisConfigAnalyzer));
+        analyzers.push(Arc::new(redis::RedisUnreachableAnalyzer));
+    }
     analyzers
+}
+
+/// The key name of an `unknown field `name`, ...` message, when it is a plain key name.
+#[cfg(any(feature = "oauth2", feature = "redis"))]
+fn unknown_field(message: &str) -> Option<&str> {
+    let rest = message.strip_prefix("unknown field `")?;
+    let name = &rest[..rest.find('`')?];
+    let plain = !name.is_empty()
+        && name.len() <= 64
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    plain.then_some(name)
 }

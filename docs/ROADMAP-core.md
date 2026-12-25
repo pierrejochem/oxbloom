@@ -1188,7 +1188,7 @@ Delivered:
 - `examples/todos`: the three body types derive `Validate` and the handlers use `json_valid`.
 - Errors never hold an input value, the length of an input or a map key; map values are reported by sorted position. Work is bounded: errors, depth, path bytes, pattern input and regex size.
 - CI: `cargo test -p oxbloom-validation`, `cargo test -p oxbloom-web --features validation`, `cargo test -p oxbloom-web --no-default-features --features validation`, and a check that the trees of `oxbloom-validation` and of `oxbloom-web` with the feature `validation` hold no `ring`.
-- Docs: ADR 0101, the guide chapter `docs/guide/32-validation.md` (the roadmap chapter is now `33-roadmap.md`), and updates to the status, errors and JSON chapters, `docs/API.md`, `README.md` and `AGENT.md`.
+- Docs: ADR 0101, the guide chapter `docs/guide/32-validation.md` (the roadmap chapter moved behind it), and updates to the status, errors and JSON chapters, `docs/API.md`, `README.md` and `AGENT.md`.
 
 Not in M4: configuration binding and validation of settings (`#[config_properties]` and a `Validate` hook in `oxbloom-config`; a later slice can map each `FieldError` to a `ConfigError`), a helper for query strings, path parameters and form bodies, localized or configurable messages, validation groups, asynchronous rules, rules for `Secret<T>`, URL, UUID, date and credit card rules, `contains`, `must_match` across fields (the container `custom` covers it) and full RFC 5322 email syntax.
 
@@ -1245,6 +1245,24 @@ Deferred minors from the C10b reviews:
 - Testcontainers integration (via `testcontainers-rs`) feeding connection details into the context; docker-compose detection for local development.
 - Needs the database and queue crates to exist; schedule after them.
 
+## M5a: Redis and the Redis session store (done on 2026-12-24)
+
+Delivered on branch `m5a-redis`:
+
+- The crate `oxbloom-redis`: the `redis.*` keys, `RedisClient`, `RedisConnection`, `RedisError` with fixed text, TLS from SSL bundles (feature `ssl`) and `RedisSessionStore` (feature `session`).
+- `oxbloom-boot` features `redis` and `session-redis`: `RedisAutoConfiguration`, the startup check, two failure analyzers and, with `actuator`, `RedisHealthIndicator`.
+- `TestRedis` in `oxbloom-test` (feature `redis`), a `redis:8` service in `compose.test.yaml` and the `redis_conformance_*` tests in `make test-db`, TLS through a local proxy included.
+- Docs: ADR 0102, the guide chapter `docs/guide/33-redis.md`, and updates to the status, sessions and roadmap chapters, `docs/API.md`, `README.md` and `AGENT.md`.
+
+Limits and open items: no per-user session limit or `SessionRegistry` with the Redis store; no cluster, Sentinel or publish/subscribe; the cache abstraction is M5b. With `redis` 1.8.5 an unreadable platform CA file fails every `rediss://` connection. The probe `PING` after a refused command shares the `command-timeout` of that command, so a late server error can surface as a timeout. The store copies the session values once for each write.
+
+Gate numbers (measured by the controller on `f4918dd`):
+- `cargo test --workspace --all-features`: 5083 passed, 0 failed, 82 ignored (4988 and 64 after M4).
+- Boot feature matrix (`cargo test -p oxbloom-boot --no-default-features`): none 566, `data-sqlite` 596, `data-sqlite,data-migrate` 614, `metrics` 591, `metrics,security` 591, `tracing` 576, `tracing,security` 576, `otlp` 591, `otlp,security` 591, `session-redis` 588, `session-redis,actuator` 603; `--all-features` 784; each with 0 failed and 1 ignored. `--all-features --test ui` passes.
+- `make check-examples` 80. `make test-db` 74 passed, 0 failed, the Redis conformance tests included.
+- Clippy with `-D warnings`, the format check, the `redis` feature builds and `cargo doc --workspace --all-features --no-deps` pass. No `ring` crate is in the all-features tree. With `RUSTDOCFLAGS="-D warnings"` the docs still fail on three older links (`oxbloom-security/src/jwks.rs:427`, `oxbloom-config/src/config.rs:448` and `:479`).
+- Stack probes: boot needs 238 KB without features and with `tracing`, and 239 KB with all features; each value passes and one KB less overflows.
+
 ## Recommended order
 
 1. **C2 Configuration v2.** Smallest dependencies, fixes open defects, and every other slice reads config.
@@ -1255,7 +1273,7 @@ Deferred minors from the C10b reviews:
 6. **C4 Conditions and auto-configuration** (C4a, the mechanism, and C4b, auto-configuring the existing wiring with property metadata, done).
 7. **C10 Test support** (C10a, the context runner and clock, and C10b, `TestApp`, `TestClient` and slicing, done).
 8. **C7 SSL bundles** (done) and **C8 Availability, info and health** (done), **C9a Tasks and scheduling** (done) and **C9b Retry** (done).
-9. Security Slice 8 (method security, done) and 9 (the HTTP client and module M1, OAuth2 login and the OAuth2 client, done). M2a (metrics, `oxbloom-observability`) and M2b1 (tracing) are done on 2026-12-23, M2b2 (OpenTelemetry export, OTLP) is done on 2026-12-23 as well. M3a (the data core, `oxbloom-data`) and M3b (migrations) are done; M4 (validation, `oxbloom-validation`) is done on 2026-12-23; next candidates, on the user's request: M5 (Redis and cache), `oxbloom-ai`, jobs and the rest of `IDEA.md`.
+9. Security Slice 8 (method security, done) and 9 (the HTTP client and module M1, OAuth2 login and the OAuth2 client, done). M2a (metrics, `oxbloom-observability`) and M2b1 (tracing) are done on 2026-12-23, M2b2 (OpenTelemetry export, OTLP) is done on 2026-12-23 as well. M3a (the data core, `oxbloom-data`) and M3b (migrations) are done; M4 (validation, `oxbloom-validation`) is done on 2026-12-23; next candidates, on the user's request: M5b (the cache; M5a, Redis and its session store, is done on 2026-12-24), `oxbloom-ai`, jobs and the rest of `IDEA.md`.
 10. **C11 Service connections** after the database and queue crates exist.
 
 ## Open questions for the design steps

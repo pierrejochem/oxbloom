@@ -30,8 +30,9 @@ use crate::metadata::PropertyMetadata;
 /// The backend follows `security.session.store`:
 ///
 /// - `memory` (the default): a server-side store. The application's `dyn SessionStore` bean,
-///   when there is one, is used (this is how other stores plug in); otherwise an
-///   `InMemorySessionStore` with the configured limits.
+///   when there is one, is used (this is how other stores plug in; with the feature
+///   `session-redis` and a `redis` section, `RedisAutoConfiguration` registers one); otherwise
+///   an `InMemorySessionStore` with the configured limits.
 /// - `cookie`: the stateless `CookieSessionBackend`, keyed by `security.session.secret` and
 ///   `security.session.old-secrets`. A `dyn SessionStore` bean is ignored.
 ///
@@ -206,8 +207,8 @@ static SESSION: [PropertyMetadata; 12] = [
         None,
         "The most sessions one user may hold; at least 1. A login evicts the user's sessions \
          with the oldest last use until the new one fits. Needs form login and a store that \
-         can list the sessions of a user (the in-memory store); with the cookie store the \
-         startup fails. Unset means no limit.",
+         can list the sessions of a user (the in-memory store); with the cookie store or the \
+         Redis store (feature `session-redis`) the startup fails. Unset means no limit.",
     ),
     PropertyMetadata::new(
         "security.session.old-secrets",
@@ -254,7 +255,8 @@ static SESSION: [PropertyMetadata; 12] = [
         "String",
         Some("memory"),
         "Where sessions live: `memory` (a server-side store: the application's `SessionStore` \
-         bean, or the in-memory one) or `cookie` (encrypted in the cookie, needs `secret`). The \
-         session filter is registered only when the `security.session` table exists.",
+         bean, else the Redis one with the feature `session-redis` and a `redis` section, else \
+         the in-memory one) or `cookie` (encrypted in the cookie, needs `secret`). The session \
+         filter is registered only when the `security.session` table exists.",
     ),
 ];
