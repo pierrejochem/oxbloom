@@ -1256,7 +1256,12 @@ Delivered on branch `m5a-redis`:
 
 Limits and open items: no per-user session limit or `SessionRegistry` with the Redis store; no cluster, Sentinel or publish/subscribe; the cache abstraction is M5b. With `redis` 1.8.5 an unreadable platform CA file fails every `rediss://` connection. The probe `PING` after a refused command shares the `command-timeout` of that command, so a late server error can surface as a timeout. The store copies the session values once for each write.
 
-Gate numbers: to be filled by the controller.
+Gate numbers (measured by the controller on `f4918dd`):
+- `cargo test --workspace --all-features`: 5083 passed, 0 failed, 82 ignored (4988 and 64 after M4).
+- Boot feature matrix (`cargo test -p oxbloom-boot --no-default-features`): none 566, `data-sqlite` 596, `data-sqlite,data-migrate` 614, `metrics` 591, `metrics,security` 591, `tracing` 576, `tracing,security` 576, `otlp` 591, `otlp,security` 591, `session-redis` 588, `session-redis,actuator` 603; `--all-features` 784; each with 0 failed and 1 ignored. `--all-features --test ui` passes.
+- `make check-examples` 80. `make test-db` 74 passed, 0 failed, the Redis conformance tests included.
+- Clippy with `-D warnings`, the format check, the `redis` feature builds and `cargo doc --workspace --all-features --no-deps` pass. No `ring` crate is in the all-features tree. With `RUSTDOCFLAGS="-D warnings"` the docs still fail on three older links (`oxbloom-security/src/jwks.rs:427`, `oxbloom-config/src/config.rs:448` and `:479`).
+- Stack probes: boot needs 238 KB without features and with `tracing`, and 239 KB with all features; each value passes and one KB less overflows.
 
 ## Recommended order
 
