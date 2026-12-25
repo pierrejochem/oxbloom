@@ -672,3 +672,57 @@ mod conformance {
         .expect("the handler was not aborted");
     }
 }
+
+/// The listeners and the scheduler share the highest phase and order. The listeners come last
+/// at start, so they stop first, also when the actuator moves this auto-configuration forward.
+#[cfg(all(feature = "actuator", feature = "tasks"))]
+#[tokio::test]
+async fn the_listeners_start_after_every_other_service() {
+    use std::sync::Mutex;
+
+    use oxbloom_boot::{RunListener, Service, auto_configurations};
+    use oxbloom_di::Container;
+    use oxbloom_tasks::{Scheduling, scheduling};
+
+    struct Reports;
+
+    #[scheduling]
+    impl Reports {
+        #[scheduled(fixed_rate = "1h", name = "boot-amqp-refresh")]
+        async fn refresh(&self) {}
+    }
+
+    /// The service names in start order.
+    #[derive(Clone, Default)]
+    struct Names(Arc<Mutex<Vec<&'static str>>>);
+    impl RunListener for Names {
+        fn context_ready(&self, container: &Container) {
+            let mut services = container.get_all::<dyn Service>().unwrap();
+            services.sort_by_key(|s| s.phase());
+            *self.0.lock().unwrap() = services.iter().map(|s| s.name()).collect();
+        }
+    }
+
+    let names = Names::default();
+    let builder = OxbloomApplication::builder()
+        .with_config(Config::from_str(&lazy()).unwrap())
+        .banner(Banner::off())
+        .output(std::io::sink())
+        .listener(names.clone())
+        .auto_configurations(auto_configurations())
+        .exclude::<oxbloom_boot::WebServerAutoConfiguration>()
+        .configure(orders)
+        .configure(health::hello)
+        .configure(|b| {
+            b.instance(Reports)
+                .provides(|r: Arc<Reports>| -> Arc<dyn Scheduling> { r })
+        });
+    builder.shutdown_handle().trigger();
+    tokio::time::timeout(Duration::from_secs(10), builder.run())
+        .await
+        .expect("the run did not end")
+        .expect("the run failed");
+    let names = names.0.lock().unwrap();
+    assert!(names.contains(&"TaskScheduler"), "{names:?}");
+    assert_eq!(names.last(), Some(&"AmqpListeners"), "{names:?}");
+}
