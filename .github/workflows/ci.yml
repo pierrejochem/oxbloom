@@ -148,7 +148,8 @@ jobs:
         run: cargo test -p oxbloom-test --features amqp
       - name: The tree holds no ring or OpenSSL crate
         run: |
-          crates=$(cargo tree --workspace --all-features --prefix none | awk '{print $1}' | sort -u | grep -Ex 'ring|openssl|openssl-sys' || true)
+          tree=$(cargo tree --workspace --all-features --prefix none)
+          crates=$(echo "$tree" | awk '{print $1}' | sort -u | grep -Ex 'ring|openssl|openssl-sys' || true)
           if [ -n "$crates" ]; then
             echo "unexpected crates in the tree:"
             echo "$crates"

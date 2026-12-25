@@ -46,7 +46,10 @@ const FAR_FUTURE: Duration = Duration::from_secs(60 * 60 * 24 * 365 * 30);
 ///
 /// With `amqp.declare`, a message whose handler fails goes to the queue `<queue>.dlq`. On a
 /// queue whose name ends in `.dlq` it is put back after a second. Without `amqp.declare` the
-/// broker's setup decides, and a queue without a dead-letter rule drops it.
+/// broker's setup decides, and a queue without a dead-letter rule drops it. A `.dlq` queue is
+/// then still given the message back, but the broker drops it at the queue's delivery limit
+/// (20 by default for a quorum queue) unless `x-delivery-limit` is -1 or the queue has a
+/// dead-letter rule.
 ///
 /// Dropping the container aborts the handlers. Events use the target `oxbloom::amqp`; neither
 /// they nor the `Debug` output contain the URL or a message.

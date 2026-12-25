@@ -44,7 +44,7 @@ Messages are JSON, persistent, with the content type `application/json`. A call 
 | `Connect`, `InvalidUrl`, `Tls`, `BundleWithoutTls` | No connection could be made. |
 | `Serialize` | The value cannot be written as JSON. |
 
-A publish to a queue that nobody declared yet is `Unroutable`. This happens with a queue of another application that never started. An application declares the queues of its own listeners before its runners, so a runner can publish to them on a first deployment.
+A publish to a queue that nobody declared yet is `Unroutable`. This happens with a queue of another application that never started. With `amqp.declare` on and the broker reachable, an application declares the queues of its own listeners before its runners, so a runner can publish to them on a first deployment.
 
 ## Listeners
 
@@ -112,11 +112,11 @@ async fn failed(&self, order: Order) -> Result<(), OrderError> {
 }
 ```
 
-`.dlq` queues have **no delivery limit**, so that a message is not dropped there. RabbitMQ advises against queues without a limit, so watch their length.
+A `.dlq` queue that Oxbloom declares has **no delivery limit**, so that a message is not dropped there. RabbitMQ advises against queues without a limit, so watch their length.
 
 A queue or exchange that already exists with other arguments is refused by the broker. Remove it by hand, or set `amqp.declare = false`. With `connect-on-startup = true` this fails the startup; found later, it is logged, health stays `DOWN` and it is tried again.
 
-With `amqp.declare = false` nothing is declared and the broker's setup decides what happens to a rejected message. **Without a dead-letter rule a failed message is dropped.**
+With `amqp.declare = false` nothing is declared and the broker's setup decides what happens to a rejected message. **Without a dead-letter rule a failed message is dropped.** A listener on a `.dlq` queue still puts a failed message back. Set the `x-delivery-limit` of that queue to `-1`, or the broker drops the message when it reaches the limit (unless the queue has a dead-letter rule).
 
 ## Startup and shutdown
 
@@ -136,7 +136,7 @@ The application's [shutdown timeout](05-application-lifecycle.md) (30 seconds by
 | `amqp.publish-timeout` | `5s` | A whole publish, the confirmation included. |
 | `amqp.heartbeat` | `30s` | The AMQP heartbeat, 1 to 65535 seconds. |
 | `amqp.connect-on-startup` | `true` | Whether an unreachable broker fails the startup. |
-| `amqp.prefetch` | `10` | Unacknowledged messages per consumer, at least `concurrency`. |
+| `amqp.prefetch` | `10` | Unacknowledged messages per consumer; raised to `concurrency` when lower. |
 | `amqp.shutdown-timeout` | `20s` | How long shutdown waits for running handlers. |
 | `amqp.declare` | `true` | Whether queues, exchanges and bindings are declared. |
 
