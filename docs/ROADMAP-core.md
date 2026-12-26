@@ -1320,6 +1320,13 @@ Delivered on branch `m6b-jobs`:
 
 Limits and open items: no scheduled or caller-delayed jobs, no status or result of a job, no delays per job type, no job API for dead jobs, and Oxbloom deletes no wait queue.
 
+Gate numbers (measured by the controller on `51500bc`):
+- `cargo test --workspace --all-features`: 5322 passed, 0 failed, 132 ignored (5280 and 115 after M6a). `cargo test --workspace`: 4555 passed, 0 failed, 46 ignored, on a second run; the first stopped while compiling with `Disk quota exceeded` on `/tmp`.
+- Boot feature matrix: no default features 566, `web` 566, `logging` 586, `security` 566, `ssl` 566, `amqp,actuator,ssl` 603, `session-redis,actuator` 603, `cache-redis` 601, `--all-features` 822; each with 0 failed.
+- `oxbloom-messaging` with all features 107 passed, 37 ignored; `oxbloom-test` with `amqp` 88 passed, 1 ignored. `make check-examples` 80 passed. `make test-db` 124 passed, 0 failed, with RabbitMQ 4.
+- Clippy with `-D warnings`, the format check, the feature builds and `cargo doc --workspace --all-features --no-deps` pass. No `ring` or OpenSSL crate is in the all-features tree.
+- Stack probes: boot passes at 238 KB without features and 239 KB with all features. One KB less was not tried this time.
+
 ## Recommended order
 
 1. **C2 Configuration v2.** Smallest dependencies, fixes open defects, and every other slice reads config.
