@@ -23,7 +23,8 @@ pub enum KafkaError {
     Tls,
     /// An SSL bundle is set and `kafka.tls` is not.
     BundleWithoutTls,
-    /// The cluster could not be reached, or it refused the TLS or SASL handshake.
+    /// The cluster could not be reached, or it refused the TLS or SASL handshake. From a
+    /// publish, the record may still have reached the cluster.
     Connect,
     /// No confirmation arrived within the time limit. A published record may still have
     /// reached the cluster.

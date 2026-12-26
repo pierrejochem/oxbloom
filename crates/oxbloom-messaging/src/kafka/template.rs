@@ -24,8 +24,10 @@ const MAX_MESSAGE_TIMEOUT_MS: u128 = i32::MAX as u128;
 #[derive(Clone)]
 struct Handle {
     producer: FutureProducer<LogContext>,
-    /// A broker refused the TLS or SASL handshake, and nothing was confirmed since.
+    /// A broker refused the TLS or SASL handshake since the last successful check.
     refused: Arc<AtomicBool>,
+    /// The cluster has confirmed a record of this producer.
+    confirmed: Arc<AtomicBool>,
 }
 
 /// Publishes JSON records and waits until the cluster has confirmed them.
@@ -87,9 +89,9 @@ impl KafkaTemplate {
     /// Publishes `message` as JSON to `topic`, without a key, and returns after the cluster
     /// has confirmed it.
     ///
-    /// The whole call is limited by `publish-timeout`. After [`KafkaError::Timeout`], and when
-    /// the returned future is dropped, the record may still arrive: publishing it again can
-    /// store it twice.
+    /// The whole call is limited by `publish-timeout`. After [`KafkaError::Timeout`] or
+    /// [`KafkaError::Connect`], and when the returned future is dropped, the record may still
+    /// arrive: publishing it again can store it twice.
     ///
     /// # Errors
     ///
@@ -100,8 +102,10 @@ impl KafkaTemplate {
     /// - [`KafkaError::TooLarge`] when the client or the cluster does not take the size.
     /// - [`KafkaError::Timeout`] when no confirmation arrives in time, an unreachable cluster
     ///   included.
-    /// - [`KafkaError::Connect`] when a broker refuses the TLS or SASL handshake, and when the
-    ///   client cannot be built without `tls`.
+    /// - [`KafkaError::Connect`] when no confirmation arrives in time, a broker has refused the
+    ///   TLS or SASL handshake and the producer has had no confirmation yet; and when the
+    ///   client cannot be built without `tls`. Another broker may have taken the record, so it
+    ///   may still have arrived.
     /// - [`KafkaError::Tls`] and [`KafkaError::BundleWithoutTls`] as in
     ///   [`check_connection`](super::check_connection).
     /// - [`KafkaError::Publish`] for every other failure.
@@ -168,7 +172,9 @@ impl KafkaTemplate {
     /// # }
     /// ```
     pub async fn check(&self) -> Result<(), KafkaError> {
-        let producer = self.handle().await?.producer;
+        let Handle {
+            producer, refused, ..
+        } = self.handle().await?;
         let timeout = self.settings.connect_timeout;
         // Asking blocks.
         tokio::task::spawn_blocking(move || {
@@ -176,7 +182,9 @@ impl KafkaTemplate {
             answer.map(drop).map_err(|_| KafkaError::Connect)
         })
         .await
-        .map_err(|_| KafkaError::Connect)?
+        .map_err(|_| KafkaError::Connect)??;
+        refused.store(false, Ordering::Relaxed);
+        Ok(())
     }
 
     /// Waits for the records that are still on their way, at most `publish-timeout`, and
@@ -213,17 +221,17 @@ impl KafkaTemplate {
         headers: OwnedHeaders,
     ) -> Result<(), KafkaError> {
         let timeout = self.settings.publish_timeout;
-        let mut refused = None;
+        let mut used = None;
         let sent = tokio::time::timeout(timeout, async {
             let handle = self.handle().await?;
-            refused = Some(handle.refused.clone());
+            used = Some((handle.refused.clone(), handle.confirmed.clone()));
             let mut record = FutureRecord::<[u8], [u8]>::to(topic).headers(headers);
             record.key = key;
             record.payload = payload;
             // The time is only for a full queue.
             match handle.producer.send(record, timeout).await {
                 Ok(_) => {
-                    handle.refused.store(false, Ordering::Relaxed);
+                    handle.confirmed.store(true, Ordering::Relaxed);
                     Ok(())
                 }
                 Err((error, _)) => Err(publish_error(&error)),
@@ -232,9 +240,12 @@ impl KafkaTemplate {
         .await
         .unwrap_or(Err(KafkaError::Timeout));
         match sent {
-            // A refused handshake shows only as records that never leave.
+            // A refused handshake shows only as records that never leave. After a first
+            // confirmation records can leave, and only `Timeout` says that they may arrive.
             Err(KafkaError::Timeout)
-                if refused.is_some_and(|flag| flag.load(Ordering::Relaxed)) =>
+                if used.is_some_and(|(refused, confirmed)| {
+                    refused.load(Ordering::Relaxed) && !confirmed.load(Ordering::Relaxed)
+                }) =>
             {
                 Err(KafkaError::Connect)
             }
@@ -295,7 +306,11 @@ impl KafkaTemplate {
         })
         .await
         .map_err(|_| KafkaError::Connect)??;
-        let handle = Handle { producer, refused };
+        let handle = Handle {
+            producer,
+            refused,
+            confirmed: Arc::default(),
+        };
         *current = Some(handle.clone());
         Ok(handle)
     }
@@ -322,7 +337,47 @@ impl fmt::Debug for KafkaTemplate {
 
 #[cfg(test)]
 mod tests {
+    use oxbloom_config::Config;
+
     use super::*;
+
+    fn template(servers: &str) -> KafkaTemplate {
+        let toml = format!("[kafka]\nbootstrap-servers = \"{servers}\"");
+        let config = Config::from_str(&toml).unwrap();
+        let settings = KafkaSettings::from_config(&config).unwrap();
+        KafkaTemplate::new(settings, TlsMaterial::default())
+    }
+
+    /// The result of a publish that times out, by a producer that saw a refused handshake.
+    async fn timed_out_after_a_refusal(confirmed: bool) -> Result<(), KafkaError> {
+        let mut template = template("127.0.0.1:1");
+        template.settings.publish_timeout = Duration::from_millis(300);
+        let handle = template.handle().await.unwrap();
+        handle.refused.store(true, Ordering::Relaxed);
+        handle.confirmed.store(confirmed, Ordering::Relaxed);
+        template.publish("orders", &1).await
+    }
+
+    #[tokio::test]
+    async fn a_refusal_is_connect_only_before_the_first_confirmation() {
+        let before = timed_out_after_a_refusal(false).await;
+        assert_eq!(before, Err(KafkaError::Connect));
+        // The record may have been sent, which only `Timeout` says.
+        let after = timed_out_after_a_refusal(true).await;
+        assert_eq!(after, Err(KafkaError::Timeout));
+    }
+
+    #[tokio::test]
+    #[ignore = "needs a Kafka cluster: OXBLOOM_TEST_KAFKA_SERVERS"]
+    async fn kafka_conformance_a_successful_check_forgets_a_refusal() {
+        let servers = std::env::var("OXBLOOM_TEST_KAFKA_SERVERS")
+            .expect("OXBLOOM_TEST_KAFKA_SERVERS is not set");
+        let template = template(&servers);
+        let handle = template.handle().await.unwrap();
+        handle.refused.store(true, Ordering::Relaxed);
+        assert_eq!(template.check().await, Ok(()));
+        assert!(!handle.refused.load(Ordering::Relaxed));
+    }
 
     #[test]
     fn client_errors_become_their_variants() {
