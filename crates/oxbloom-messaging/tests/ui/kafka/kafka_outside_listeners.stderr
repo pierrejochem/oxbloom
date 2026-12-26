@@ -1,0 +1,7 @@
+error: #[kafka_listener] is only valid on methods inside a #[kafka_listeners] impl block
+ --> tests/ui/kafka/kafka_outside_listeners.rs:6:5
+  |
+6 |     #[kafka_listener(topic = "orders")]
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the attribute macro `kafka_listener` (in Nightly builds, run with -Z macro-backtrace for more info)

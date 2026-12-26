@@ -11,7 +11,7 @@ default = []
 amqp = ["dep:futures-core", "dep:lapin", "dep:oxbloom-config", "dep:oxbloom-macros", "dep:serde", "dep:serde_json", "dep:tcp-stream", "dep:tokio", "dep:tracing"]
 # Kafka on `rdkafka`, which builds `librdkafka` and OpenSSL from source (ADR 0106). The only
 # feature of the workspace that brings OpenSSL.
-kafka = ["dep:oxbloom-config", "dep:rdkafka", "dep:serde", "dep:serde_json", "dep:tokio", "dep:tracing"]
+kafka = ["dep:oxbloom-config", "dep:oxbloom-macros", "dep:rdkafka", "dep:serde", "dep:serde_json", "dep:tokio", "dep:tracing"]
 # `TlsMaterial::from_bundle`: the trust roots and client identity of an `oxbloom-ssl` bundle,
 # for the key `amqp.ssl-bundle`. It turns on no client: combine it with `amqp` or `kafka`.
 ssl = ["dep:oxbloom-ssl"]
@@ -27,8 +27,8 @@ lapin = { version = "4.13.1", default-features = false, features = ["tokio", "ru
 # The `amqp.*` and `kafka.*` keys: the lenient `Config` reading and `Secret` for the URL and
 # the SASL password.
 oxbloom-config = { version = "0.1.0", path = "../oxbloom-config", optional = true }
-# `#[amqp_listeners]`, `#[job_handlers]` and `#[derive(Job)]`; the generated
-# code names `::oxbloom_messaging`.
+# `#[amqp_listeners]`, `#[job_handlers]`, `#[derive(Job)]` and `#[kafka_listeners]`; the
+# generated code names `::oxbloom_messaging`.
 oxbloom-macros = { version = "0.1.0", path = "../oxbloom-macros", optional = true }
 oxbloom-observability = { version = "0.1.0", path = "../oxbloom-observability", optional = true }
 oxbloom-ssl = { version = "0.1.0", path = "../oxbloom-ssl", optional = true }

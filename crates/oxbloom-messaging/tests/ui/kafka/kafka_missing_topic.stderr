@@ -1,0 +1,5 @@
+error: the listener `on_order` has no topic; add `topic = ".."`
+ --> tests/ui/kafka/kafka_missing_topic.rs:7:5
+  |
+7 |     #[kafka_listener(concurrency = 2)]
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

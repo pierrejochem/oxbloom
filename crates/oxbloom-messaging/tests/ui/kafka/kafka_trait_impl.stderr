@@ -1,0 +1,5 @@
+error: #[kafka_listeners] requires an inherent impl such as `impl Orders { .. }`, not a trait impl
+  --> tests/ui/kafka/kafka_trait_impl.rs:10:6
+   |
+10 | impl Handles for Orders {
+   |      ^^^^^^^

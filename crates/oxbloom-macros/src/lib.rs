@@ -5,7 +5,8 @@
 //! method security (`#[method_security]` with `#[pre_authorize]`, `#[post_authorize]`,
 //! `#[pre_filter]` and `#[post_filter]`, used through `oxbloom_security`), AMQP listeners
 //! (`#[amqp_listeners]` and `#[amqp_listener]`, used through `oxbloom_messaging`), job handlers
-//! (`#[job_handlers]` and `#[job_handler]`, used through `oxbloom_messaging`), caching
+//! (`#[job_handlers]` and `#[job_handler]`, used through `oxbloom_messaging`), Kafka listeners
+//! (`#[kafka_listeners]` and `#[kafka_listener]`, used through `oxbloom_messaging`), caching
 //! (`#[cacheable]` and `#[cache_evict]`, used through `oxbloom_cache`), and the derives
 //! `#[derive(Validate)]`, used through `oxbloom_validation`, and `#[derive(Job)]`, used
 //! through `oxbloom_messaging::jobs`.
@@ -25,6 +26,8 @@ mod component;
 mod configuration;
 mod job;
 mod job_handlers;
+mod kafka;
+mod listeners;
 mod method_security;
 mod options;
 mod retryable;
@@ -1040,6 +1043,55 @@ pub fn amqp_listener(_args: TokenStream, input: TokenStream) -> TokenStream {
     let error = Error::new(
         proc_macro2::Span::call_site(),
         "#[amqp_listener] is only valid on methods inside an #[amqp_listeners] impl block",
+    )
+    .into_compile_error();
+    // The item stays, so the misplaced attribute is the only error.
+    quote! { #error #input }.into()
+}
+
+/// Turns the `#[kafka_listener]` methods of an inherent `impl` block into Kafka listeners.
+///
+/// It adds `impl oxbloom_messaging::kafka::KafkaListeners for Type`, whose
+/// `fn kafka_listeners(self: Arc<Self>) -> Vec<Listener>` returns one listener per
+/// `#[kafka_listener]` method, in declaration order; each calls the method on the shared
+/// instance. Methods without the marker are left alone. Use it through
+/// `oxbloom_messaging::kafka_listeners`, where the example is; the generated code refers to the
+/// `oxbloom_messaging` crate by that name, so the dependency must not be renamed in
+/// `Cargo.toml`.
+///
+/// `#[kafka_listener(..)]` keys:
+///
+/// - `topic = "orders"`: the topic, required;
+/// - `concurrency = 3`: how many consumers of the group the listener has, each running one
+///   record at a time, a whole number from 1; default 1. `kafka::Listener::concurrency` tells
+///   the limit.
+///
+/// A method is `async`, takes `&self`, the message by value (any `serde::de::DeserializeOwned`,
+/// read from the body as JSON) and optionally, second, the `kafka::Record` by value, and
+/// returns `Result<(), E>` where `E: Display`. The listener is named `Type::method`. A body
+/// that does not decode, a missing one included, gives `HandlerError::Decode` without calling
+/// the method; an `Err` gives `HandlerError::Failed` with `E`'s `to_string()`, which is logged,
+/// so it must not contain a secret or the message.
+///
+/// Trait impls, a missing `topic`, unknown or repeated keys, methods of another shape and
+/// `#[kafka_listener]` outside a `#[kafka_listeners]` impl are compile errors.
+#[proc_macro_attribute]
+pub fn kafka_listeners(args: TokenStream, input: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(input as ItemImpl);
+    kafka::expand(args.into(), item)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+/// Marks a method of a `#[kafka_listeners]` impl as the listener of a topic; see
+/// [`macro@kafka_listeners`] for the keys. Anywhere else it is a compile error.
+#[proc_macro_attribute]
+pub fn kafka_listener(_args: TokenStream, input: TokenStream) -> TokenStream {
+    let input = TokenStream2::from(input);
+    // The call site of an attribute macro is the attribute itself.
+    let error = Error::new(
+        proc_macro2::Span::call_site(),
+        "#[kafka_listener] is only valid on methods inside a #[kafka_listeners] impl block",
     )
     .into_compile_error();
     // The item stays, so the misplaced attribute is the only error.

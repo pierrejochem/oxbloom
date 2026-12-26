@@ -1,0 +1,5 @@
+error: unknown key on the listener `on_order`; the keys are `topic` and `concurrency`
+ --> tests/ui/kafka/kafka_unknown_key.rs:7:40
+  |
+7 |     #[kafka_listener(topic = "orders", queue = "q")]
+  |                                        ^^^^^

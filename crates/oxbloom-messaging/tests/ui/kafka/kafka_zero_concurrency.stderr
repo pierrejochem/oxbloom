@@ -1,0 +1,5 @@
+error: `concurrency` on the listener `on_order` takes a whole number of at least 1, e.g. `concurrency = 4`
+ --> tests/ui/kafka/kafka_zero_concurrency.rs:7:54
+  |
+7 |     #[kafka_listener(topic = "orders", concurrency = 0)]
+  |                                                      ^

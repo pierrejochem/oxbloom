@@ -1,0 +1,5 @@
+error: the listener `on_order` takes at most the message and a `Record` besides `&self`
+ --> tests/ui/kafka/kafka_third_argument.rs:8:93
+  |
+8 |     async fn on_order(&self, _order: u32, _record: oxbloom_messaging::kafka::Record, _more: u32) -> Result<(), String> {
+  |                                                                                             ^^^
