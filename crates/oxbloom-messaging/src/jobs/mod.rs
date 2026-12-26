@@ -8,6 +8,7 @@ pub(crate) mod retry;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+pub use crate::amqp::declare::wait_queue_name;
 pub use enqueue::Jobs;
 pub use oxbloom_macros::Job;
 

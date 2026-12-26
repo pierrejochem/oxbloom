@@ -94,7 +94,18 @@ impl Topology {
 
 /// The name of the queue on which a failed job of `queue` waits for `delay`. The delay is in
 /// the name, so another setting never clashes with a queue that exists.
-pub(crate) fn wait_queue_name(queue: &str, delay: Duration) -> String {
+///
+/// # Examples
+///
+/// ```
+/// use std::time::Duration;
+///
+/// use oxbloom_messaging::jobs::wait_queue_name;
+///
+/// let name = wait_queue_name("mail", Duration::from_secs(10));
+/// assert_eq!(name, "mail.retry.10000");
+/// ```
+pub fn wait_queue_name(queue: &str, delay: Duration) -> String {
     format!("{queue}.retry.{}", delay.as_millis())
 }
 

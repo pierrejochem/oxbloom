@@ -7,6 +7,7 @@ use std::time::Duration;
 use lapin::options::QueueDeleteOptions;
 use lapin::types::ShortString;
 use lapin::{Connection, ConnectionProperties};
+use oxbloom_messaging::jobs::wait_queue_name;
 
 use crate::names::{toml_basic_string, unique_suffix};
 
@@ -19,8 +20,8 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Queue names for one test on the RabbitMQ broker whose URL is in `OXBLOOM_TEST_AMQP_URL`.
 ///
 /// `make test-db` starts such a broker. Tests share it: each queue has a unique name, and
-/// [`close`](TestRabbit::close) deletes only the queues that [`queue`](TestRabbit::queue) named,
-/// with their dead-letter queues. The URL can hold a password, so neither `Debug` nor any
+/// [`close`](TestRabbit::close) deletes only the queues that [`queue`](TestRabbit::queue) and
+/// [`job_queue`](TestRabbit::job_queue) named, with their dead-letter and wait queues. The URL can hold a password, so neither `Debug` nor any
 /// message of this type shows it.
 ///
 /// Call `close` at the end of a test, after the listeners have stopped. There is no cleanup on
@@ -118,6 +119,28 @@ impl TestRabbit {
         queue
     }
 
+    /// A new queue name as of [`queue`](TestRabbit::queue), for jobs that are retried after
+    /// `delays`. It declares nothing; [`close`](TestRabbit::close) deletes the queue,
+    /// `<queue>.dlq` and the wait queue of each delay, which
+    /// [`wait_queue_name`](oxbloom_messaging::jobs::wait_queue_name) names.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// // Needs a broker: run `make test-db` or set OXBLOOM_TEST_AMQP_URL.
+    /// use std::time::Duration;
+    ///
+    /// let broker = oxbloom_test::TestRabbit::from_env();
+    /// let queue = broker.job_queue("mail", &[Duration::from_secs(10)]);
+    /// assert!(queue.ends_with(".mail"));
+    /// ```
+    pub fn job_queue(&self, name: &str, delays: &[Duration]) -> String {
+        let queue = self.queue(name);
+        self.queues()
+            .extend(delays.iter().map(|delay| wait_queue_name(&queue, *delay)));
+        queue
+    }
+
     /// An `[amqp]` section for [`ContextRunner::config_str`](crate::ContextRunner::config_str)
     /// with the URL of the broker. Plain `amqp` keys and further tables can follow it. It holds
     /// the URL, so do not print it.
@@ -134,8 +157,9 @@ impl TestRabbit {
         format!("[amqp]\nurl = {}\n", toml_basic_string(&self.url))
     }
 
-    /// Deletes every queue that [`queue`](TestRabbit::queue) named and its `<queue>.dlq`, within
-    /// ten seconds; one that does not exist is no failure. A failure is reported on stderr with
+    /// Deletes every queue that [`queue`](TestRabbit::queue) and
+    /// [`job_queue`](TestRabbit::job_queue) named, its `<queue>.dlq` and the wait queues of its
+    /// delays, within ten seconds; one that does not exist is no failure. A failure is reported on stderr with
     /// a fixed text and the queue names, never with the URL.
     ///
     /// # Examples
@@ -266,11 +290,15 @@ mod tests {
         let broker = TestRabbit::from_env();
         let url = broker.url.clone();
         let queues = [broker.queue("orders"), broker.queue("audit")];
-        // What a listener declares: the queue and its dead-letter queue.
-        let names: Vec<String> = queues
+        let jobs = broker.job_queue("mail", &[Duration::from_secs(10)]);
+        // What a listener declares: the queue and its dead-letter queue. For jobs there is a
+        // wait queue as well.
+        let mut names: Vec<String> = queues
             .iter()
+            .chain([&jobs])
             .flat_map(|queue| [queue.clone(), format!("{queue}.dlq")])
             .collect();
+        names.push(format!("{jobs}.retry.10000"));
         let connection = Connection::connect(&url, ConnectionProperties::default())
             .await
             .expect("the broker");
