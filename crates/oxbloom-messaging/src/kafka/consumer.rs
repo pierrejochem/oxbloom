@@ -1,0 +1,725 @@
+//! [`Member`], one consumer of the group: a thread that polls, runs the handlers one after
+//! another and stores the offsets of the records that are done.
+//!
+//! Only this thread touches the consumer. The rebalance callback runs inside its polls, and it
+//! may wait for a handler, which is why no Tokio thread polls. `librdkafka` commits the stored
+//! offsets every second, before a revoked partition is given up and when the consumer closes.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::ops::Bound;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use rdkafka::ClientConfig;
+use rdkafka::TopicPartitionList;
+use rdkafka::client::ClientContext;
+use rdkafka::config::RDKafkaLogLevel;
+use rdkafka::consumer::{BaseConsumer, CommitMode, Consumer, ConsumerContext, Rebalance};
+use rdkafka::error::{KafkaError as ClientError, KafkaResult, RDKafkaErrorCode};
+use rdkafka::message::BorrowedMessage;
+use tokio::runtime::Handle;
+use tokio::task::{AbortHandle, JoinSet};
+
+use super::client::{LogContext, client_config};
+use super::container::{FIRST_DELAY, MAX_DELAY, Shared, Subscription, TARGET};
+use super::{HandlerError, Record};
+
+/// How long the thread waits for a record or a handler before it looks at everything else: a
+/// stop, a rebalance, the poll interval.
+const TICK: Duration = Duration::from_millis(100);
+
+/// How many events are served in a tick while a handler runs. A poll serves one event.
+const EVENTS_PER_TICK: usize = 20;
+
+/// A partition whose queue has reached one of these is paused at the next tick, and flows again
+/// when half of it is left. A pause makes `librdkafka` drop what it has fetched ahead, and after
+/// one it can take a second until it fetches again, so a pause for every handler would hold up
+/// each record that follows.
+const MAX_QUEUED: usize = 500;
+const MAX_QUEUED_BYTES: usize = 1024 * 1024;
+
+/// `librdkafka`'s defaults.
+const SESSION_TIMEOUT: Duration = Duration::from_secs(45);
+const POLL_INTERVAL: Duration = Duration::from_secs(300);
+
+/// The longest `max.poll.interval.ms` that `librdkafka` takes.
+const MAX_POLL_INTERVAL: Duration = Duration::from_secs(86400);
+
+type GroupConsumer = BaseConsumer<Member>;
+
+/// One consumer of a listener. It is also the context of its `librdkafka` client; a clone
+/// shares the state.
+#[derive(Clone)]
+pub(super) struct Member {
+    shared: Arc<Shared>,
+    subscription: Arc<Subscription>,
+    /// Whether the consumer is in the group.
+    joined: Arc<AtomicBool>,
+    runtime: Handle,
+    log: Arc<LogContext>,
+    /// Locked only by the thread of this consumer, so never while it polls: the rebalance
+    /// callback locks it too.
+    state: Arc<Mutex<State>>,
+}
+
+#[derive(Default)]
+struct State {
+    /// The assigned partitions.
+    partitions: BTreeMap<i32, Partition>,
+    /// The partition whose record ran last.
+    last: Option<i32>,
+    /// The one handler that runs.
+    running: Option<Running>,
+}
+
+#[derive(Default)]
+struct Partition {
+    /// The records that are fetched and wait.
+    queue: VecDeque<Record>,
+    /// The size of the queue.
+    bytes: usize,
+    /// A record of the partition failed. Nothing after it may run, and it stays paused.
+    held: bool,
+    /// Whether `librdkafka` was told to fetch no more of it.
+    paused: bool,
+}
+
+struct Running {
+    record: Record,
+    /// Closed without an outcome when the task was aborted or its runtime is gone.
+    outcome: mpsc::Receiver<Outcome>,
+    task: AbortHandle,
+    /// The partition was given up. The result counts for nothing.
+    abandoned: bool,
+}
+
+enum Outcome {
+    Returned(Result<(), HandlerError>),
+    Panicked,
+}
+
+impl State {
+    /// Takes the next record to run. The partitions take turns.
+    fn next(&mut self) -> Option<Record> {
+        let after = self.last.map_or(Bound::Unbounded, Bound::Excluded);
+        let until = self.last.map_or(Bound::Unbounded, Bound::Included);
+        let turns = self
+            .partitions
+            .range((after, Bound::Unbounded))
+            .chain(self.partitions.range((Bound::Unbounded, until)));
+        let (&number, _) = turns
+            .into_iter()
+            .find(|(_, partition)| !partition.held && !partition.queue.is_empty())?;
+        self.last = Some(number);
+        let partition = self.partitions.get_mut(&number)?;
+        let record = partition.queue.pop_front()?;
+        partition.bytes -= size(&record);
+        Some(record)
+    }
+
+    fn push(&mut self, record: Record) {
+        // A record of a partition that is no longer assigned belongs to another consumer.
+        if let Some(partition) = self.partitions.get_mut(&record.partition()) {
+            partition.bytes += size(&record);
+            partition.queue.push_back(record);
+        }
+    }
+}
+
+impl Partition {
+    /// Whether it should be paused now.
+    fn pauses(&self) -> bool {
+        // Paused, it stays so until half of the queue is left.
+        let part = if self.paused { 2 } else { 1 };
+        self.held || self.queue.len() >= MAX_QUEUED / part || self.bytes >= MAX_QUEUED_BYTES / part
+    }
+}
+
+fn size(record: &Record) -> usize {
+    record.body().len() + record.key().map_or(0, <[u8]>::len)
+}
+
+impl Member {
+    pub(super) fn new(
+        shared: Arc<Shared>,
+        subscription: Arc<Subscription>,
+        joined: Arc<AtomicBool>,
+        runtime: Handle,
+    ) -> Self {
+        Self {
+            log: Arc::new(LogContext::new(&shared.settings)),
+            shared,
+            subscription,
+            joined,
+            runtime,
+            state: Arc::default(),
+        }
+    }
+
+    /// Consumes until the container stops. A consumer that fails is built again.
+    pub(super) fn run(self) {
+        let listener = self.subscription.name.as_str();
+        let mut delay = FIRST_DELAY;
+        while !self.shared.stops() {
+            let since = Instant::now();
+            let failure = match self.connect() {
+                Ok(consumer) => {
+                    let failure = self.consume(&consumer).err();
+                    match failure {
+                        None => self.drain(Some(&consumer)),
+                        // Nothing can be committed, so there is nothing to wait for.
+                        Some(_) => self.abandon(),
+                    }
+                    // Commits what is stored and leaves the group.
+                    drop(consumer);
+                    self.reset();
+                    failure
+                }
+                Err(error) => Some(error),
+            };
+            let Some(error) = failure else { return };
+            tracing::error!(
+                target: TARGET,
+                listener,
+                code = ?error.rdkafka_error_code(),
+                "the Kafka consumer failed and is built again"
+            );
+            // A consumer that fails at once again and again must not reset the pause.
+            if since.elapsed() >= MAX_DELAY {
+                delay = FIRST_DELAY;
+            }
+            let until = Instant::now() + delay;
+            while !self.shared.stops() && Instant::now() < until {
+                std::thread::sleep(TICK);
+            }
+            delay = (delay * 2).min(MAX_DELAY);
+        }
+        // Stopped between two consumers: a handler of the last one can still run.
+        self.drain(None);
+    }
+
+    fn connect(&self) -> KafkaResult<GroupConsumer> {
+        let consumer: GroupConsumer = self.config().create_with_context(self.clone())?;
+        consumer.subscribe(&[&self.subscription.topic])?;
+        Ok(consumer)
+    }
+
+    /// The properties of the consumer. As with [`client_config`], never log or print them.
+    fn config(&self) -> ClientConfig {
+        let settings = &self.shared.settings;
+        // A rebalance may wait for a handler, and nothing is polled meanwhile.
+        let waiting = settings.shutdown_timeout.saturating_add(POLL_INTERVAL);
+        let interval = self.shared.max_poll_interval.get().copied();
+        let interval = interval.unwrap_or(waiting).min(MAX_POLL_INTERVAL);
+        let mut config = client_config(settings, &self.shared.tls);
+        config
+            .set("group.id", settings.group_id.as_deref().unwrap_or_default())
+            .set("allow.auto.create.topics", "false")
+            .set("auto.offset.reset", "earliest")
+            // Commits only what `store_offset` has stored.
+            .set("enable.auto.commit", "true")
+            .set("enable.auto.offset.store", "false")
+            .set("auto.commit.interval.ms", "1000")
+            // A rebalance takes from a consumer only the partitions that move, so only their
+            // handlers are waited for.
+            .set("partition.assignment.strategy", "cooperative-sticky")
+            .set("max.poll.interval.ms", interval.as_millis().to_string())
+            .set(
+                "session.timeout.ms",
+                interval.min(SESSION_TIMEOUT).as_millis().to_string(),
+            )
+            // Bounds how long a topic or partition that appears stays unnoticed. The default
+            // is five minutes.
+            .set("topic.metadata.refresh.interval.ms", "30000");
+        config
+    }
+
+    /// The loop. It returns `Ok` when the container stops, and the error that ended the
+    /// consumer otherwise.
+    fn consume(&self, consumer: &GroupConsumer) -> KafkaResult<()> {
+        let mut served = Instant::now();
+        while !self.shared.stops() {
+            self.run_next();
+            if self.wait(Some(consumer), TICK) {
+                // The queue can keep handlers running without an end; polling goes on.
+                if served.elapsed() >= TICK {
+                    self.serve(consumer)?;
+                    served = Instant::now();
+                }
+            } else {
+                self.fetch(consumer)?;
+                served = Instant::now();
+            }
+        }
+        Ok(())
+    }
+
+    /// Starts the handler of the next record that waits, unless one runs. An abandoned one
+    /// counts: the concurrency limits all of them.
+    fn run_next(&self) {
+        let mut state = self.state();
+        if state.running.is_some() {
+            return;
+        }
+        let Some(record) = state.next() else { return };
+        let (sender, outcome) = mpsc::channel();
+        let handler = self.subscription.handler.clone();
+        let argument = record.clone();
+        let task = self.runtime.spawn(async move {
+            // A task of its own contains a panic. The set aborts it together with this one.
+            let mut run = JoinSet::new();
+            run.spawn(async move { handler(argument).await });
+            let outcome = match run.join_next().await {
+                Some(Ok(result)) => Outcome::Returned(result),
+                Some(Err(error)) if error.is_panic() => Outcome::Panicked,
+                Some(Err(_)) | None => return,
+            };
+            let _ = sender.send(outcome);
+        });
+        state.running = Some(Running {
+            record,
+            outcome,
+            task: task.abort_handle(),
+            abandoned: false,
+        });
+    }
+
+    /// Waits for the running handler, up to `timeout`, and settles its record. False when none
+    /// runs.
+    fn wait(&self, consumer: Option<&GroupConsumer>, timeout: Duration) -> bool {
+        let mut state = self.state();
+        let Some(running) = state.running.take() else {
+            return false;
+        };
+        let outcome = match running.outcome.recv_timeout(timeout) {
+            Ok(outcome) => Some(outcome),
+            Err(RecvTimeoutError::Disconnected) => None,
+            Err(RecvTimeoutError::Timeout) => {
+                state.running = Some(running);
+                return true;
+            }
+        };
+        self.settle(consumer, &mut state, &running, outcome);
+        true
+    }
+
+    /// Stores the offset of a record that is done. Another one holds its partition.
+    fn settle(
+        &self,
+        consumer: Option<&GroupConsumer>,
+        state: &mut State,
+        running: &Running,
+        outcome: Option<Outcome>,
+    ) {
+        let listener = self.subscription.name.as_str();
+        let record = &running.record;
+        let (topic, partition, offset) = (record.topic(), record.partition(), record.offset());
+        match outcome {
+            Some(Outcome::Returned(Ok(()))) => {
+                if let Some(consumer) = consumer.filter(|_| !running.abandoned) {
+                    // It commits the offset after this one. It fails when the partition was
+                    // lost, and the record then comes again.
+                    if consumer.store_offset(topic, partition, offset).is_err() {
+                        tracing::warn!(
+                            target: TARGET,
+                            listener, topic, partition, offset,
+                            "the offset of a Kafka record could not be stored; it runs again"
+                        );
+                    }
+                }
+                return;
+            }
+            Some(Outcome::Returned(Err(error))) => tracing::error!(
+                target: TARGET,
+                listener, topic, partition, offset,
+                error = %error,
+                "Kafka listener failed"
+            ),
+            // The panic message can quote the body, so it is not logged here.
+            Some(Outcome::Panicked) => tracing::error!(
+                target: TARGET,
+                listener, topic, partition, offset,
+                "Kafka listener panicked"
+            ),
+            None => tracing::warn!(
+                target: TARGET,
+                listener, topic, partition, offset,
+                "a Kafka handler ended without a result"
+            ),
+        }
+        if running.abandoned {
+            return;
+        }
+        if let Some(partition) = state.partitions.get_mut(&partition) {
+            partition.held = true;
+        }
+    }
+
+    /// Pauses the partitions that have enough queued or are held, and resumes the others.
+    /// It comes before every poll, which could otherwise queue records without a limit.
+    fn regulate(&self, consumer: &GroupConsumer) {
+        let mut state = self.state();
+        for (number, partition) in &mut state.partitions {
+            let pauses = partition.pauses();
+            if pauses != partition.paused {
+                let mut list = TopicPartitionList::new();
+                list.add_partition(&self.subscription.topic, *number);
+                let done = if pauses {
+                    consumer.pause(&list)
+                } else {
+                    consumer.resume(&list)
+                };
+                // Tried again before the next poll otherwise.
+                if done.is_ok() {
+                    partition.paused = pauses;
+                }
+            }
+        }
+    }
+
+    /// Waits a tick for a record and takes over what is fetched with it.
+    fn fetch(&self, consumer: &GroupConsumer) -> KafkaResult<()> {
+        self.regulate(consumer);
+        let (mut records, mut bytes) = (0, 0);
+        let mut polled = consumer.poll(TICK);
+        while let Some(result) = polled {
+            bytes += self.take(result)?;
+            records += 1;
+            if records >= MAX_QUEUED || bytes >= MAX_QUEUED_BYTES || self.shared.stops() {
+                break;
+            }
+            polled = consumer.poll(Duration::ZERO);
+        }
+        Ok(())
+    }
+
+    /// Serves the events that wait and queues a few records, while a handler runs.
+    fn serve(&self, consumer: &GroupConsumer) -> KafkaResult<()> {
+        self.regulate(consumer);
+        for _ in 0..EVENTS_PER_TICK {
+            // `None` can be an event that was served, so it is no sign of the end.
+            if let Some(result) = consumer.poll(Duration::ZERO) {
+                self.take(result)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Queues a polled record and returns its size. Only a fatal error is one here:
+    /// `librdkafka` recovers from the others, and the context has logged them.
+    fn take(&self, polled: KafkaResult<BorrowedMessage<'_>>) -> KafkaResult<usize> {
+        match polled {
+            Ok(message) => {
+                let record = Record::from_message(message.detach());
+                let size = size(&record);
+                self.state().push(record);
+                Ok(size)
+            }
+            Err(error @ ClientError::MessageConsumptionFatal(_)) => Err(error),
+            Err(_) => Ok(0),
+        }
+    }
+
+    /// Waits for the running handler until the deadline of the stop, then aborts it.
+    fn drain(&self, consumer: Option<&GroupConsumer>) {
+        if let Some(consumer) = consumer {
+            // Should the process end before the consumer is closed.
+            let _ = consumer.commit_consumer_state(CommitMode::Async);
+        }
+        while self.wait(consumer, self.left(TICK)) {
+            if self.left(TICK).is_zero() {
+                break;
+            }
+            if let Some(consumer) = consumer {
+                let _ = self.serve(consumer);
+            }
+        }
+        if let Some(running) = self.state().running.take() {
+            running.task.abort();
+            tracing::warn!(
+                target: TARGET,
+                listener = self.subscription.name.as_str(),
+                topic = running.record.topic(),
+                partition = running.record.partition(),
+                offset = running.record.offset(),
+                "Kafka handler aborted at shutdown; its record runs again"
+            );
+        }
+    }
+
+    /// What is left of `timeout` when the container stops.
+    fn left(&self, timeout: Duration) -> Duration {
+        match self.shared.stop_deadline() {
+            Some(deadline) => timeout.min(deadline.saturating_duration_since(Instant::now())),
+            None => timeout,
+        }
+    }
+
+    /// Gives up the running handler: it finishes, and its result counts for nothing.
+    fn abandon(&self) {
+        if let Some(running) = &mut self.state().running {
+            running.abandoned = true;
+        }
+    }
+
+    /// Forgets the partitions of a consumer that is gone. A handler that still runs stays.
+    fn reset(&self) {
+        self.joined.store(false, Ordering::SeqCst);
+        self.abandon();
+        self.state().partitions.clear();
+    }
+
+    fn assigned(&self, consumer: &GroupConsumer, list: &TopicPartitionList) {
+        let mut state = self.state();
+        for element in list.elements() {
+            state
+                .partitions
+                .insert(element.partition(), Partition::default());
+        }
+        // `librdkafka` keeps the pause of a partition that was given up and comes back.
+        let _ = consumer.resume(list);
+        tracing::info!(
+            target: TARGET,
+            listener = self.subscription.name.as_str(),
+            topic = self.subscription.topic.as_str(),
+            partitions = state.partitions.len(),
+            "Kafka listener joined the group"
+        );
+        self.joined.store(true, Ordering::SeqCst);
+    }
+
+    /// Settles the running handler of a partition that `list` takes away, then forgets those
+    /// partitions. `librdkafka` commits the stored offsets before it gives them up.
+    fn revoked(&self, consumer: &GroupConsumer, list: &TopicPartitionList) {
+        self.joined.store(false, Ordering::SeqCst);
+        let numbers: Vec<_> = list.elements().iter().map(|e| e.partition()).collect();
+        let affected = || {
+            let state = self.state();
+            let running = state.running.as_ref();
+            running.is_some_and(|r| !r.abandoned && numbers.contains(&r.record.partition()))
+        };
+        // Nothing of a lost partition can be committed, so its handler is not waited for.
+        if !consumer.assignment_lost() {
+            let since = Instant::now();
+            let limit = self.shared.settings.shutdown_timeout;
+            while affected() {
+                let left = self.left(limit.saturating_sub(since.elapsed()));
+                self.wait(Some(consumer), left.min(TICK));
+                if left.is_zero() {
+                    break;
+                }
+            }
+        }
+        if affected() {
+            self.abandon();
+            tracing::warn!(
+                target: TARGET,
+                listener = self.subscription.name.as_str(),
+                topic = self.subscription.topic.as_str(),
+                "a Kafka partition moves while its handler runs; the record runs again elsewhere"
+            );
+        }
+        let mut state = self.state();
+        for number in &numbers {
+            state.partitions.remove(number);
+        }
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl ClientContext for Member {
+    fn log(&self, level: RDKafkaLogLevel, facility: &str, message: &str) {
+        self.log.log(level, facility, message);
+    }
+
+    fn error(&self, error: ClientError, reason: &str) {
+        self.log.error(error, reason);
+    }
+}
+
+impl ConsumerContext for Member {
+    fn pre_rebalance(&self, consumer: &GroupConsumer, rebalance: &Rebalance<'_>) {
+        if let Rebalance::Revoke(list) = rebalance {
+            self.revoked(consumer, list);
+        }
+    }
+
+    fn post_rebalance(&self, consumer: &GroupConsumer, rebalance: &Rebalance<'_>) {
+        if let Rebalance::Assign(list) = rebalance {
+            self.assigned(consumer, list);
+        }
+    }
+
+    fn commit_callback(&self, result: KafkaResult<()>, _: &TopicPartitionList) {
+        let Err(error) = result else { return };
+        let code = error.rdkafka_error_code();
+        if code != Some(RDKafkaErrorCode::NoOffset) {
+            tracing::warn!(
+                target: TARGET,
+                listener = self.subscription.name.as_str(),
+                topic = self.subscription.topic.as_str(),
+                ?code,
+                "Kafka offsets could not be committed; their records can run again"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use oxbloom_config::Config;
+    use rdkafka::Timestamp;
+    use rdkafka::message::OwnedMessage;
+
+    use super::*;
+    use crate::kafka::{KafkaSettings, TlsMaterial};
+
+    fn record(partition: i32, offset: i64) -> Record {
+        let (time, topic) = (Timestamp::NotAvailable, "orders".to_owned());
+        let body = Some(vec![0; 10]);
+        Record::from_message(OwnedMessage::new(
+            body, None, topic, time, partition, offset, None,
+        ))
+    }
+
+    fn state(partitions: &[i32]) -> State {
+        let partitions = partitions.iter().map(|p| (*p, Partition::default()));
+        State {
+            partitions: partitions.collect(),
+            ..State::default()
+        }
+    }
+
+    fn order(state: &mut State) -> Vec<(i32, i64)> {
+        std::iter::from_fn(|| state.next())
+            .map(|record| (record.partition(), record.offset()))
+            .collect()
+    }
+
+    #[test]
+    fn partitions_take_turns_and_a_held_one_waits_alone() {
+        let mut state = state(&[0, 1, 2]);
+        for partition in 0..3 {
+            for offset in 0..2 {
+                state.push(record(partition, offset));
+            }
+        }
+        // Not assigned, so it is another consumer's.
+        state.push(record(3, 0));
+        state.partitions.get_mut(&1).unwrap().held = true;
+        assert_eq!(order(&mut state), [(0, 0), (2, 0), (0, 1), (2, 1)]);
+        state.partitions.get_mut(&1).unwrap().held = false;
+        assert_eq!(order(&mut state), [(1, 0), (1, 1)]);
+        assert!(state.partitions.values().all(|p| p.bytes == 0));
+    }
+
+    #[test]
+    fn a_partition_pauses_when_full_and_until_it_is_half_empty() {
+        let mut state = state(&[0]);
+        for offset in 0..MAX_QUEUED as i64 {
+            assert!(!state.partitions[&0].pauses());
+            state.push(record(0, offset));
+        }
+        assert!(state.partitions[&0].pauses());
+        state.partitions.get_mut(&0).unwrap().paused = true;
+        while state.partitions[&0].pauses() {
+            state.next().unwrap();
+        }
+        assert_eq!(state.partitions[&0].queue.len(), MAX_QUEUED / 2 - 1);
+        state.partitions.get_mut(&0).unwrap().held = true;
+        assert!(state.partitions[&0].pauses());
+    }
+
+    /// A member of a cluster that is not there, with `orders` partitions 0 and 1 and a handler
+    /// that runs for `run`.
+    fn member(run: Duration) -> (Member, GroupConsumer) {
+        let toml = "[kafka]\nbootstrap-servers = \"127.0.0.1:1\"\ngroup-id = \"g\"\n\
+                    shutdown-timeout = \"300ms\"";
+        let settings = KafkaSettings::from_config(&Config::from_str(toml).unwrap()).unwrap();
+        let subscription = Subscription {
+            name: "Test::on_record".to_owned(),
+            topic: "orders".to_owned(),
+            handler: Arc::new(move |_| {
+                Box::pin(async move {
+                    tokio::time::sleep(run).await;
+                    Err(HandlerError::Decode)
+                })
+            }),
+        };
+        let shared = Arc::new(Shared::new(settings, TlsMaterial::default(), Vec::new()));
+        let runtime = Handle::current();
+        let member = Member::new(shared, Arc::new(subscription), Arc::default(), runtime);
+        let consumer = member.connect().unwrap();
+        *member.state() = state(&[0, 1]);
+        member.state().push(record(0, 5));
+        member.run_next();
+        (member, consumer)
+    }
+
+    fn list(partition: i32) -> TopicPartitionList {
+        let mut list = TopicPartitionList::new();
+        list.add_partition("orders", partition);
+        list
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_revoke_waits_for_the_handler_of_its_partition_up_to_the_limit() {
+        let (member, consumer) = member(Duration::from_secs(1));
+        tokio::task::spawn_blocking(move || {
+            // The handler is of another partition.
+            let started = Instant::now();
+            member.revoked(&consumer, &list(1));
+            assert!(started.elapsed() < Duration::from_millis(100));
+            assert!(!member.state().running.as_ref().unwrap().abandoned);
+
+            let started = Instant::now();
+            member.revoked(&consumer, &list(0));
+            let took = started.elapsed();
+            assert!(took >= Duration::from_millis(300), "{took:?}");
+            assert!(took < Duration::from_millis(900), "{took:?}");
+            assert!(member.state().running.as_ref().unwrap().abandoned);
+            assert!(member.state().partitions.is_empty());
+
+            // The partition comes back while the abandoned handler runs: its record does not
+            // run at the same time, and the late failure does not hold it.
+            member.state().partitions = state(&[0]).partitions;
+            member.state().push(record(0, 5));
+            member.run_next();
+            assert_eq!(member.state().partitions[&0].queue.len(), 1);
+            while member.wait(Some(&consumer), TICK) {}
+            assert!(!member.state().partitions[&0].held);
+            member.run_next();
+            assert!(member.state().running.is_some());
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_revoke_takes_the_result_of_a_handler_that_ends_in_time() {
+        let (member, consumer) = member(Duration::from_millis(100));
+        tokio::task::spawn_blocking(move || {
+            let started = Instant::now();
+            member.revoked(&consumer, &list(0));
+            assert!(started.elapsed() < Duration::from_millis(290));
+            assert!(member.state().running.is_none());
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn librdkafka_takes_the_limits_of_the_settings() {
+        let (member, _consumer) = member(Duration::ZERO);
+        let config = member.config();
+        assert_eq!(config.get("max.poll.interval.ms"), Some("300300"));
+        assert_eq!(config.get("session.timeout.ms"), Some("45000"));
+        assert_eq!(config.get("enable.auto.offset.store"), Some("false"));
+        assert_eq!(config.get("auto.offset.reset"), Some("earliest"));
+    }
+}

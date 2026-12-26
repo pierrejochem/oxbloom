@@ -10,11 +10,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rdkafka::ClientConfig;
-use rdkafka::admin::{AdminClient, AdminOptions, NewTopic, TopicReplication};
+use rdkafka::admin::{AdminClient, AdminOptions, NewTopic, ResourceSpecifier, TopicReplication};
 use rdkafka::client::DefaultClientContext;
 use rdkafka::consumer::{BaseConsumer, Consumer};
 use rdkafka::message::{Message, OwnedMessage};
+use rdkafka::producer::{FutureProducer, FutureRecord};
 use rdkafka::{Offset, TopicPartitionList};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::task::JoinSet;
 
 /// How long the cluster gets for one request of a test.
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -80,6 +83,15 @@ impl Topic {
         Self { name, partitions }
     }
 
+    /// Publishes `body` to `partition`.
+    pub async fn publish_to(&self, partition: i32, body: &str) {
+        let producer: FutureProducer = config().create().unwrap();
+        let record = FutureRecord::<(), _>::to(&self.name)
+            .partition(partition)
+            .payload(body);
+        producer.send(record, TIMEOUT).await.unwrap();
+    }
+
     /// Every record of the topic, partition by partition.
     pub fn records(&self) -> Vec<OwnedMessage> {
         let consumer = reader();
@@ -119,4 +131,65 @@ impl Topic {
 pub fn topic_exists(name: &str) -> bool {
     let metadata = reader().fetch_metadata(None, TIMEOUT).unwrap();
     metadata.topics().iter().any(|topic| topic.name() == name)
+}
+
+/// How many partitions the topic `name` has.
+pub fn partitions(name: &str) -> usize {
+    let metadata = reader().fetch_metadata(Some(name), TIMEOUT).unwrap();
+    metadata.topics()[0].partitions().len()
+}
+
+/// The value of `key` in the configuration of the topic `name`.
+pub async fn topic_config(name: &str, key: &str) -> String {
+    let described = admin()
+        .describe_configs([&ResourceSpecifier::Topic(name)], &AdminOptions::new())
+        .await
+        .unwrap()
+        .remove(0)
+        .unwrap();
+    described.get(key).unwrap().value.clone().unwrap()
+}
+
+/// Deletes topics that the tested code created.
+pub async fn delete_topics(names: &[String]) {
+    let names: Vec<_> = names.iter().map(String::as_str).collect();
+    let _ = admin().delete_topics(&names, &AdminOptions::new()).await;
+}
+
+/// The address that the listener `PROXIED` of the test cluster gives its clients, and behind
+/// it a proxy to that listener. While it is cut, the cluster is away for those clients.
+pub struct Proxy {
+    /// Accepts, and holds the connections; dropping it ends them.
+    running: JoinSet<()>,
+}
+
+impl Proxy {
+    pub const ADDRESS: &str = "127.0.0.1:59096";
+    const LISTENER: &str = "127.0.0.1:59095";
+
+    pub async fn start() -> Self {
+        let mut proxy = Self {
+            running: JoinSet::new(),
+        };
+        proxy.resume().await;
+        proxy
+    }
+
+    /// Ends every connection and refuses new ones.
+    pub async fn cut(&mut self) {
+        self.running.shutdown().await;
+    }
+
+    pub async fn resume(&mut self) {
+        let listener = TcpListener::bind(Self::ADDRESS).await.unwrap();
+        self.running.spawn(async move {
+            let mut connections = JoinSet::new();
+            while let Ok((mut client, _)) = listener.accept().await {
+                connections.spawn(async move {
+                    let mut broker = TcpStream::connect(Self::LISTENER).await.unwrap();
+                    let _ = tokio::io::copy_bidirectional(&mut client, &mut broker).await;
+                });
+            }
+        });
+    }
 }

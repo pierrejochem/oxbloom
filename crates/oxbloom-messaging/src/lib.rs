@@ -21,6 +21,9 @@ pub mod jobs;
 #[cfg(feature = "kafka")]
 pub mod kafka;
 
+#[cfg(any(feature = "amqp", feature = "kafka"))]
+mod handler;
+
 #[cfg(feature = "amqp")]
 mod macro_support;
 

@@ -6,7 +6,8 @@ use std::fmt::Display;
 
 use serde::de::DeserializeOwned;
 
-use crate::amqp::{Delivery, HandlerError, Listener};
+use crate::amqp::{Delivery, Listener};
+use crate::handler::HandlerError;
 
 /// The message of a delivery, read from its body as JSON. The decoder's error is dropped,
 /// because it can quote the body.

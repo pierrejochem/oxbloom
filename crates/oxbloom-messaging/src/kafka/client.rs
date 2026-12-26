@@ -261,6 +261,14 @@ pub(crate) fn creation_error(tls: bool) -> KafkaError {
     }
 }
 
+/// Serves the queued log lines of a client without a group, which would be lost with it.
+pub(crate) fn serve_log(consumer: &BaseConsumer<LogContext>) {
+    // A poll serves one event and returns `None` for it, so `None` is no sign of the end.
+    for _ in 0..MAX_QUEUED_EVENTS {
+        let _ = consumer.poll(Duration::ZERO);
+    }
+}
+
 /// Asks the cluster of `settings` for its metadata: whether it is reachable and accepts the
 /// credentials and the TLS configuration.
 ///
@@ -306,11 +314,7 @@ pub async fn check_connection(
             .create_with_context(context)
             .map_err(|_| creation_error(encrypted))?;
         let answer = consumer.fetch_metadata(None, timeout);
-        // Serves the queued log lines of the attempt, which the destroyed client would lose.
-        // A poll serves one event and returns `None` for it, so `None` is no sign of the end.
-        for _ in 0..MAX_QUEUED_EVENTS {
-            let _ = consumer.poll(Duration::ZERO);
-        }
+        serve_log(&consumer);
         answer.map(drop).map_err(|_| KafkaError::Connect)
     })
     .await
