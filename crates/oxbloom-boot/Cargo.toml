@@ -21,7 +21,7 @@ ssl = ["web", "dep:oxbloom-ssl", "oxbloom-ssl/di", "oxbloom-web/tls", "dep:tokio
 actuator = ["web", "dep:oxbloom-actuator", "oxbloom-actuator/web"]
 # `MetricsAutoConfiguration`: the `oxbloom-observability` registry, the request timer filter and
 # the actuator endpoints `/metrics`, `/metrics/{name}` and `/prometheus`.
-metrics = ["actuator", "dep:oxbloom-observability", "oxbloom-observability/web", "oxbloom-actuator/metrics"]
+metrics = ["actuator", "dep:oxbloom-observability", "oxbloom-observability/web", "oxbloom-actuator/metrics", "oxbloom-messaging?/metrics"]
 # `TracingAutoConfiguration`: the filter that gives every HTTP request a W3C trace context.
 # `oxbloom-actuator?/tracing` lets the actuator settings accept the `management.tracing` keys.
 tracing = ["web", "dep:oxbloom-observability", "oxbloom-observability/tracing", "oxbloom-actuator?/tracing"]

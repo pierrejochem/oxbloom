@@ -12,6 +12,9 @@ amqp = ["dep:futures-core", "dep:lapin", "dep:oxbloom-config", "dep:oxbloom-macr
 # `TlsMaterial::from_bundle`: the trust roots and client identity of an `oxbloom-ssl` bundle,
 # for the key `amqp.ssl-bundle`.
 ssl = ["amqp", "dep:oxbloom-ssl", "dep:tcp-stream"]
+# `ListenerContainer::with_meters`: the counts and durations of jobs in an
+# `oxbloom-observability` registry.
+metrics = ["amqp", "dep:oxbloom-observability"]
 
 [dependencies]
 # The `Stream` trait, which a `lapin` consumer implements; `lapin` uses this crate as well.
@@ -23,6 +26,7 @@ oxbloom-config = { version = "0.1.0", path = "../oxbloom-config", optional = tru
 # `#[amqp_listeners]`, `#[job_handlers]` and `#[derive(Job)]`; the generated
 # code names `::oxbloom_messaging`.
 oxbloom-macros = { version = "0.1.0", path = "../oxbloom-macros", optional = true }
+oxbloom-observability = { version = "0.1.0", path = "../oxbloom-observability", optional = true }
 oxbloom-ssl = { version = "0.1.0", path = "../oxbloom-ssl", optional = true }
 serde = { version = "1.0.229", features = ["derive"], optional = true }
 # The bodies of published and received messages.

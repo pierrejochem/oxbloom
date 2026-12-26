@@ -25,6 +25,7 @@ mod container;
 pub(crate) mod declare;
 mod error;
 mod listener;
+mod meters;
 mod settings;
 mod template;
 

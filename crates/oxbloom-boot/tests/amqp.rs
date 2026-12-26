@@ -17,6 +17,7 @@ use oxbloom_messaging::amqp::{
     AmqpError, AmqpListeners, AmqpSettings, ListenerContainer, RabbitTemplate, TlsMaterial,
 };
 use oxbloom_messaging::amqp_listeners;
+use oxbloom_messaging::jobs::Jobs;
 use oxbloom_test::{Captured, ContextRunner, FailureView};
 
 /// The password of every URL of these tests; no report or output may contain it.
@@ -138,6 +139,34 @@ async fn the_applications_own_template_wins() {
         .run(|view| {
             // A second provider would make this ambiguous.
             assert!(view.get::<RabbitTemplate>().is_ok());
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn jobs_bean_exists_with_an_amqp_section() {
+    ContextRunner::new()
+        .config_str(lazy())
+        .auto_configuration::<AmqpAutoConfiguration>()
+        .run(|view| assert!(view.get::<Jobs>().is_ok()))
+        .await;
+}
+
+#[tokio::test]
+async fn the_applications_own_jobs_win() {
+    ContextRunner::new()
+        .config_str(lazy())
+        .auto_configuration::<AmqpAutoConfiguration>()
+        .configure(|b| {
+            b.bean(
+                |template: Arc<RabbitTemplate>, settings: Arc<AmqpSettings>| {
+                    Jobs::new(template, (*settings).clone(), TlsMaterial::default())
+                },
+            )
+        })
+        .run(|view| {
+            // A second provider would make this ambiguous.
+            assert!(view.get::<Jobs>().is_ok());
         })
         .await;
 }
@@ -562,6 +591,101 @@ mod conformance {
                     .ok();
             }
         }
+    }
+
+    /// A job type with a queue of its own in every run.
+    #[cfg(feature = "metrics")]
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct Counted;
+
+    #[cfg(feature = "metrics")]
+    impl oxbloom_messaging::jobs::Job for Counted {
+        fn queue() -> String {
+            static QUEUE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+            QUEUE.get_or_init(|| unique("counted")).clone()
+        }
+    }
+
+    #[cfg(feature = "metrics")]
+    struct Counting;
+
+    #[cfg(feature = "metrics")]
+    #[oxbloom_messaging::job_handlers]
+    impl Counting {
+        #[job_handler]
+        async fn run(&self, _job: Counted) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    /// Enqueues with the `Jobs` bean.
+    #[cfg(feature = "metrics")]
+    struct Enqueue(Arc<Jobs>);
+
+    #[cfg(feature = "metrics")]
+    #[oxbloom_boot::async_trait]
+    impl ApplicationRunner for Enqueue {
+        async fn run(&self, _args: &ApplicationArguments) -> Result<(), RunnerError> {
+            self.0.enqueue(&Counted).await.map_err(RunnerError::new)
+        }
+    }
+
+    #[cfg(feature = "metrics")]
+    #[derive(Clone, Default)]
+    struct Registry(Arc<Mutex<Option<Arc<oxbloom_observability::MeterRegistry>>>>);
+
+    #[cfg(feature = "metrics")]
+    impl RunListener for Registry {
+        fn context_ready(&self, container: &Container) {
+            *self.0.lock().unwrap() = container.get().ok();
+        }
+    }
+
+    #[cfg(feature = "metrics")]
+    #[tokio::test]
+    #[ignore = "needs a RabbitMQ broker: OXBLOOM_TEST_AMQP_URL"]
+    async fn amqp_conformance_boot_counts_jobs_in_the_applications_registry() {
+        use oxbloom_messaging::jobs::Job as _;
+
+        let registry = Registry::default();
+        let builder = application(&broker_toml(&broker_url()), Captured::new())
+            .auto_configuration::<oxbloom_boot::MetricsAutoConfiguration>()
+            .listener(registry.clone())
+            .configure(|b| {
+                b.instance(Counting)
+                    .provides(|c: Arc<Counting>| -> Arc<dyn AmqpListeners> { c })
+                    .bean(|jobs: Arc<Jobs>| Enqueue(jobs))
+                    .provides(|e: Arc<Enqueue>| -> Arc<dyn ApplicationRunner> { e })
+            });
+        let shutdown = builder.shutdown_handle();
+        let drive = async {
+            let queue = Counted::queue();
+            let tags = oxbloom_observability::Tags::of([
+                ("queue", queue.as_str()),
+                ("outcome", "success"),
+            ]);
+            let counted = async {
+                loop {
+                    let found = registry.0.lock().unwrap().clone();
+                    if let Some(registry) = found
+                        && registry
+                            .counter("oxbloom.jobs", tags.clone())
+                            .unwrap()
+                            .count()
+                            == 1
+                    {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            };
+            tokio::time::timeout(Duration::from_secs(10), counted)
+                .await
+                .expect("the job was not counted");
+            shutdown.trigger();
+        };
+        let (result, ()) = tokio::join!(builder.run(), drive);
+        result.expect("the run failed");
     }
 
     #[tokio::test]

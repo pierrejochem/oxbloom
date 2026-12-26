@@ -20,6 +20,7 @@ use tokio::time::Instant;
 use super::connection::connect;
 use super::declare::{Topology, answer, declare, is_dead_letter_queue, wait_queue_name};
 use super::listener::Handler;
+use super::meters::{Meters, Outcome};
 use super::{
     AmqpError, AmqpSettings, Delivery, HandlerError, Listener, RabbitTemplate, TlsMaterial,
 };
@@ -108,6 +109,9 @@ struct Shared {
     /// The handlers that run, also those of a lost connection. They hold no reference to this
     /// value, so dropping it aborts them.
     handlers: Mutex<JoinSet<()>>,
+    /// Set by [`ListenerContainer::with_meters`].
+    #[cfg(feature = "metrics")]
+    meters: std::sync::OnceLock<Arc<oxbloom_observability::MeterRegistry>>,
 }
 
 /// A listener with checked names.
@@ -226,9 +230,49 @@ impl ListenerContainer {
                 stopping: watch::Sender::new(None),
                 retries,
                 handlers: Mutex::default(),
+                #[cfg(feature = "metrics")]
+                meters: std::sync::OnceLock::new(),
             }),
             supervisor: tokio::sync::Mutex::default(),
         })
+    }
+
+    /// Records the jobs of the [`Listener::job`] listeners in `meters`: the counter
+    /// `oxbloom.jobs` with the tags `queue` and `outcome`, and the timer
+    /// `oxbloom.jobs.duration` with the tag `queue`, which times each run of a job.
+    ///
+    /// The outcomes are `success`; `retry`, a failed run whose job is on a wait queue; `dead`,
+    /// a failed last run; and `invalid`, a body that is not a job, for which nothing runs.
+    /// A job that comes again, as after a stop or a lost connection, is not counted until it is
+    /// settled. Other listeners record nothing. No tag holds a part of a message, and a meter
+    /// that the registry refuses is left out.
+    ///
+    /// Call it before [`start`](Self::start). The first registry stays.
+    ///
+    /// Available with the cargo feature `metrics`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use oxbloom_config::Config;
+    /// use oxbloom_messaging::amqp::{AmqpSettings, ListenerContainer, TlsMaterial};
+    /// use oxbloom_observability::MeterRegistry;
+    ///
+    /// let config = Config::from_str("[amqp]\nurl = \"amqp://localhost\"")?;
+    /// let settings = AmqpSettings::from_config(&config)?;
+    /// let registry = Arc::new(MeterRegistry::default());
+    /// let container = ListenerContainer::new(settings, TlsMaterial::default(), Vec::new())?
+    ///     .with_meters(registry.clone());
+    /// assert!(container.is_subscribed());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[cfg(feature = "metrics")]
+    #[must_use]
+    pub fn with_meters(self, meters: Arc<oxbloom_observability::MeterRegistry>) -> Self {
+        let _ = self.shared.meters.set(meters);
+        self
     }
 
     /// Declares the queues, exchanges and bindings of the listeners on a connection of its own,
@@ -383,6 +427,14 @@ impl fmt::Debug for ListenerContainer {
 }
 
 impl Shared {
+    /// The meters of the jobs.
+    fn meters(&self) -> Meters {
+        #[cfg(feature = "metrics")]
+        return Meters::new(self.meters.get().cloned());
+        #[cfg(not(feature = "metrics"))]
+        Meters::default()
+    }
+
     fn stops(&self) -> bool {
         self.stopping.borrow().is_some()
     }
@@ -568,7 +620,15 @@ async fn consume(
                 let mut handlers = shared.handlers();
                 // Forget the finished ones.
                 while handlers.try_join_next().is_some() {}
-                handlers.spawn(handle(subscription.clone(), delivery, permit, limit, signals));
+                let meters = shared.meters();
+                handlers.spawn(handle(
+                    subscription.clone(),
+                    delivery,
+                    permit,
+                    limit,
+                    signals,
+                    meters,
+                ));
             }
         }
     }
@@ -585,6 +645,7 @@ async fn handle(
     _permit: OwnedSemaphorePermit,
     limit: Duration,
     signals: Signals,
+    meters: Meters,
 ) {
     let acker = delivery.acker.clone();
     let message = Delivery::from_broker(delivery);
@@ -592,12 +653,33 @@ async fn handle(
     // The retry sends the body again. Another listener's message is not kept.
     let mut job = retry.map(|retry| (retry, message.clone()));
     let handler = subscription.handler.clone();
+    // The body is not a job, or not what another listener reads.
+    let mut invalid = false;
+    // Only jobs have meters.
+    let queue = retry.map(|_| subscription.topology.queue.as_str());
+    let settled = |outcome| {
+        if let Some(queue) = queue {
+            meters.settled(queue, outcome);
+        }
+    };
+    let started = Instant::now();
     // A task of its own contains a panic. The set aborts it together with this one.
     let mut run = JoinSet::new();
     run.spawn(async move { handler(message).await });
     let listener = subscription.name.as_str();
-    match run.join_next().await {
+    let result = run.join_next().await;
+    // A body that is not a job runs nothing, and an abandoned run has not ended.
+    let ran = match &result {
+        Some(Ok(result)) => *result != Err(HandlerError::Decode),
+        Some(Err(error)) => error.is_panic(),
+        None => false,
+    };
+    if let Some(queue) = queue.filter(|_| ran) {
+        meters.ran(queue, started.elapsed());
+    }
+    match result {
         Some(Ok(Ok(()))) => {
+            settled(Outcome::Success);
             // It fails when the connection is lost. The message then comes again.
             let _ = tokio::time::timeout(limit, acker.ack(BasicAckOptions::default())).await;
             return;
@@ -607,6 +689,7 @@ async fn handle(
             if error == HandlerError::Decode {
                 // Another run would read the same body.
                 job = None;
+                invalid = true;
             }
         }
         // The panic message can quote the body, so it is not logged here.
@@ -625,11 +708,17 @@ async fn handle(
                 Box::pin(retry.publish(&subscription, &message, attempt, &acker, signals)).await;
             // Only a job that the broker has on the wait queue may leave this one.
             if published {
+                settled(Outcome::Retry);
                 let _ = tokio::time::timeout(limit, acker.ack(BasicAckOptions::default())).await;
             }
             return;
         }
     }
+    settled(if invalid {
+        Outcome::Invalid
+    } else {
+        Outcome::Dead
+    });
     let requeue = subscription.dead_letter_queue;
     if requeue {
         tokio::time::sleep(REQUEUE_DELAY).await;

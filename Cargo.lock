@@ -2515,6 +2515,7 @@ dependencies = [
  "lapin",
  "oxbloom-config",
  "oxbloom-macros",
+ "oxbloom-observability",
  "oxbloom-ssl",
  "oxbloom-tasks",
  "rcgen",

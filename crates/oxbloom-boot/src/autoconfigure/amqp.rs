@@ -11,6 +11,9 @@ use oxbloom_messaging::amqp::{
     AmqpError, AmqpListeners, AmqpSettings, ListenerContainer, RabbitTemplate, TlsMaterial,
     check_settings,
 };
+use oxbloom_messaging::jobs::Jobs;
+#[cfg(feature = "metrics")]
+use oxbloom_observability::MeterRegistry;
 #[cfg(feature = "ssl")]
 use oxbloom_ssl::SslBundles;
 
@@ -40,6 +43,9 @@ const SSL_BUNDLE: &str = "amqp.ssl-bundle";
 ///   bundle of the `SslBundles` bean (feature `ssl`), which is read once; an unknown name fails
 ///   the build with an error on that key that lists the available bundle names. Without the
 ///   feature `ssl` a named bundle is an error on the same key;
+/// - a [`Jobs`], unless the application registered one, which enqueues background jobs with
+///   the `RabbitTemplate`. It declares the queues of a job type at its first use, so it does
+///   not connect before;
 /// - a `dyn Service` named `Amqp` in the lowest phase (`i32::MIN`). With
 ///   `amqp.connect-on-startup` (the default) it connects at start, and a broker that cannot be
 ///   reached fails the boot. At stop it closes the publisher, after the services of higher
@@ -48,6 +54,10 @@ const SSL_BUNDLE: &str = "amqp.ssl-bundle";
 /// - with a `dyn AmqpListeners` bean (an `#[amqp_listeners]` impl registered with `provides`):
 ///   - a [`ListenerContainer`] for the listeners of every such bean, unless the application
 ///     registered one. Two listeners on one queue fail the build;
+///     The `#[job_handlers]` impls are such beans, so their job handlers are listeners of it.
+///     With the feature `metrics` and a `MeterRegistry` bean, as of
+///     `MetricsAutoConfiguration`, the container counts and times the jobs there
+///     (`ListenerContainer::with_meters`);
 ///   - an [`ApplicationRunner`] with the lowest `order`, which declares the queues, exchanges
 ///     and bindings before the application's runners, so a runner can publish to them on a
 ///     first deployment (an application runner that also uses the order `i32::MIN` runs before
@@ -59,7 +69,8 @@ const SSL_BUNDLE: &str = "amqp.ssl-bundle";
 /// A [`ListenerContainer`] that the application registers gets the runner and the service too,
 /// and `amqp.connect-on-startup` decides for it as well whether a failed declaration stops the
 /// boot. The `dyn AmqpListeners` beans are then not collected: that container consumes only for
-/// the listeners it was built with.
+/// the listeners it was built with. It records job meters only when the application calls
+/// `with_meters` itself.
 ///
 /// At stop the listeners wait up to `amqp.shutdown-timeout` for their running handlers. All
 /// services share the application's
@@ -80,13 +91,14 @@ const SSL_BUNDLE: &str = "amqp.ssl-bundle";
 /// use oxbloom_config::Config;
 /// use oxbloom_di::Container;
 /// use oxbloom_messaging::amqp::RabbitTemplate;
+/// use oxbloom_messaging::jobs::Jobs;
 ///
 /// /// Whether the publisher exists when the context is ready.
 /// #[derive(Clone, Default)]
 /// struct Seen(Arc<Mutex<bool>>);
 /// impl RunListener for Seen {
 ///     fn context_ready(&self, c: &Container) {
-///         *self.0.lock().unwrap() = c.get::<RabbitTemplate>().is_ok();
+///         *self.0.lock().unwrap() = c.get::<RabbitTemplate>().is_ok() && c.get::<Jobs>().is_ok();
 ///     }
 /// }
 ///
@@ -126,6 +138,8 @@ impl Configuration for AmqpAutoConfiguration {
             .try_bean(amqp_tls)
             .bean(rabbit_template)
             .on_missing_bean::<RabbitTemplate>()
+            .bean(jobs)
+            .on_missing_bean::<Jobs>()
             .bean(template_service)
             // The lowest phase starts first and stops last; the order does the same within it.
             .order(i32::MIN)
@@ -152,11 +166,15 @@ impl AutoConfiguration for AmqpAutoConfiguration {
         Conditions::new().on_property("amqp")
     }
 
-    /// The `SslBundles` bean resolves `amqp.ssl-bundle`.
+    /// The `SslBundles` bean resolves `amqp.ssl-bundle`; the job meters need the
+    /// `MeterRegistry` bean.
     fn after() -> Vec<ConfigRef> {
         [
             #[cfg(feature = "ssl")]
             ConfigRef::of::<super::SslAutoConfiguration>(),
+            // The `MeterRegistry` of the job meters.
+            #[cfg(feature = "metrics")]
+            ConfigRef::of::<super::MetricsAutoConfiguration>(),
         ]
         .into()
     }
@@ -225,6 +243,11 @@ fn rabbit_template(settings: Arc<AmqpSettings>, tls: Arc<AmqpTls>) -> RabbitTemp
     RabbitTemplate::new((*settings).clone(), tls.0.clone())
 }
 
+/// Declarations have a connection of their own, on the broker of the `amqp` keys.
+fn jobs(template: Arc<RabbitTemplate>, settings: Arc<AmqpSettings>, tls: Arc<AmqpTls>) -> Jobs {
+    Jobs::new(template, (*settings).clone(), tls.0.clone())
+}
+
 fn template_service(template: Arc<RabbitTemplate>, settings: Arc<AmqpSettings>) -> TemplateService {
     TemplateService {
         template,
@@ -237,13 +260,20 @@ fn listener_container(
     settings: Arc<AmqpSettings>,
     tls: Arc<AmqpTls>,
     sources: Vec<Arc<dyn AmqpListeners>>,
+    #[cfg(feature = "metrics")] meters: Option<Arc<MeterRegistry>>,
 ) -> Result<ListenerContainer, DiError> {
     let listeners = sources
         .into_iter()
         .flat_map(|source| source.amqp_listeners())
         .collect();
-    ListenerContainer::new((*settings).clone(), tls.0.clone(), listeners)
-        .map_err(|error| DiError::creation_from::<ListenerContainer>(AmqpBuildError(error)))
+    let container = ListenerContainer::new((*settings).clone(), tls.0.clone(), listeners)
+        .map_err(|error| DiError::creation_from::<ListenerContainer>(AmqpBuildError(error)))?;
+    #[cfg(feature = "metrics")]
+    let container = match meters {
+        Some(meters) => container.with_meters(meters),
+        None => container,
+    };
+    Ok(container)
 }
 
 fn declare_runner(container: Arc<ListenerContainer>, settings: Arc<AmqpSettings>) -> DeclareRunner {
