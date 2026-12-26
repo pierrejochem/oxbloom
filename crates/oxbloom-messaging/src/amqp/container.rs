@@ -12,20 +12,24 @@ use lapin::options::{
     BasicAckOptions, BasicConsumeOptions, BasicNackOptions, BasicQosOptions, QueueDeclareOptions,
 };
 use lapin::types::FieldTable;
-use lapin::{Channel, Connection, Consumer};
+use lapin::{Acker, Channel, Connection, Consumer};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
 use super::connection::connect;
-use super::declare::{Topology, answer, declare, is_dead_letter_queue};
+use super::declare::{Topology, answer, declare, is_dead_letter_queue, wait_queue_name};
 use super::listener::Handler;
-use super::{AmqpError, AmqpSettings, Delivery, Listener, TlsMaterial};
+use super::{
+    AmqpError, AmqpSettings, Delivery, HandlerError, Listener, RabbitTemplate, TlsMaterial,
+};
+use crate::jobs::retry::{attempt_of, delay_for};
 
 /// The tracing target of every event of the container.
 const TARGET: &str = "oxbloom::amqp";
 
-/// The pause before the first attempt to connect again. It doubles up to [`MAX_DELAY`].
+/// The pause before the first attempt to connect again, or to publish a retry again. It doubles
+/// up to [`MAX_DELAY`].
 const FIRST_DELAY: Duration = Duration::from_millis(200);
 const MAX_DELAY: Duration = Duration::from_secs(30);
 
@@ -52,6 +56,15 @@ const FAR_FUTURE: Duration = Duration::from_secs(60 * 60 * 24 * 365 * 30);
 /// quorum queue), and the broker then drops the message, unless the queue has a dead-letter
 /// rule. A put-back by the listener did not count on RabbitMQ 4.4.2; other versions may
 /// differ. Set `x-delivery-limit` of such a queue to -1.
+///
+/// A job of a [`Listener::job`] that fails with attempts left goes to a wait queue instead,
+/// which gives it back after its delay. It is acknowledged only after the broker has confirmed
+/// that. When that publish fails, the container keeps the job and its place among the
+/// concurrent handlers, and publishes again after pauses that grow from 200 ms to 30 s, without
+/// another run. After [`stop`](Self::stop) or a lost connection the job comes again with the
+/// same attempt number. Without `amqp.declare` the wait queues must exist as
+/// `<queue>.retry.<milliseconds>`, and a queue without a dead-letter rule drops a job after its
+/// last attempt. The retries have a connection of their own, made for the first one.
 ///
 /// Dropping the container aborts the handlers. Events use the target `oxbloom::amqp`; neither
 /// they nor the `Debug` output contain the URL or a message.
@@ -90,6 +103,8 @@ struct Shared {
     subscribed: AtomicBool,
     /// The deadline of `stop`, once it was called.
     stopping: watch::Sender<Option<Instant>>,
+    /// Publishes the retries of the jobs.
+    retries: Arc<RabbitTemplate>,
     /// The handlers that run, also those of a lost connection. They hold no reference to this
     /// value, so dropping it aborts them.
     handlers: Mutex<JoinSet<()>>,
@@ -105,6 +120,25 @@ struct Subscription {
     /// One permit per handler that may run. It outlives a connection, so the limit also counts
     /// the handlers of a lost one.
     permits: Arc<Semaphore>,
+    /// For a listener of jobs.
+    retry: Option<Retry>,
+}
+
+/// How failed jobs run again.
+struct Retry {
+    /// The most runs of a job, at least 1.
+    attempts: u32,
+    /// Not empty when `attempts` is above 1.
+    delays: Vec<Duration>,
+    template: Arc<RabbitTemplate>,
+}
+
+/// What ends the wait of a job whose retry cannot be published.
+struct Signals {
+    /// The deadline of `stop`, once it was called.
+    stopping: watch::Receiver<Option<Instant>>,
+    /// Closed when the session that delivered the job ends; the broker then delivers it again.
+    session: watch::Receiver<()>,
 }
 
 /// One connection with every listener subscribed.
@@ -114,6 +148,8 @@ struct Session {
     _channels: Vec<Channel>,
     /// One task per listener, which ends when its consumer does.
     consumers: JoinSet<()>,
+    /// Dropping it tells the handlers that their messages come again.
+    _alive: watch::Sender<()>,
 }
 
 impl ListenerContainer {
@@ -127,6 +163,10 @@ impl ListenerContainer {
     /// - [`AmqpError::Declaration`] for an empty queue or exchange name, and for a queue,
     ///   exchange or routing key longer than 255 bytes, `<queue>.dlq` included when it is
     ///   declared.
+    /// - [`AmqpError::Declaration`] for a [`Listener::job`] whose queue name ends in `.dlq` or
+    ///   gives a `<queue>.dlq` or `<queue>.retry.<milliseconds>` longer than 255 bytes, for a
+    ///   retry delay outside 1 to 4294967295 milliseconds, and when jobs that are retried have
+    ///   no retry delay.
     ///
     /// # Examples
     ///
@@ -156,16 +196,22 @@ impl ListenerContainer {
         {
             return Err(AmqpError::DuplicateQueue);
         }
+        let retries = Arc::new(RabbitTemplate::new(settings.clone(), tls.clone()));
         let subscriptions = listeners
             .into_iter()
             .map(|listener| {
                 // `Listener` keeps the concurrency within `u16`.
                 let concurrency = u16::try_from(listener.concurrency).unwrap_or(u16::MAX);
                 Ok(Arc::new(Subscription {
-                    topology: Topology::new(&listener, settings.declare)?,
+                    topology: Topology::new(&listener, settings.declare, &settings.retry_delays)?,
                     prefetch: settings.prefetch.max(concurrency),
                     dead_letter_queue: is_dead_letter_queue(&listener.queue),
                     permits: Arc::new(Semaphore::new(usize::from(concurrency))),
+                    retry: listener.retry.map(|attempts| Retry {
+                        attempts,
+                        delays: settings.retry_delays.clone(),
+                        template: retries.clone(),
+                    }),
                     name: listener.name,
                     handler: listener.handler,
                 }))
@@ -178,6 +224,7 @@ impl ListenerContainer {
                 subscriptions,
                 subscribed: AtomicBool::new(false),
                 stopping: watch::Sender::new(None),
+                retries,
                 handlers: Mutex::default(),
             }),
             supervisor: tokio::sync::Mutex::default(),
@@ -269,7 +316,8 @@ impl ListenerContainer {
 
     /// Stops to consume, for good. It takes no new message, waits up to
     /// `amqp.shutdown-timeout` for the running handlers and their acknowledgements, aborts the
-    /// rest and closes the connection. The broker delivers again what was not acknowledged.
+    /// rest and closes the connection. The broker delivers again what was not acknowledged. A
+    /// failed job is still published for its retry, but not a second time when that fails.
     ///
     /// It returns within `amqp.shutdown-timeout`, also when the broker does not answer. A
     /// second call waits for the first. When the returned future is dropped, the handlers are
@@ -376,6 +424,7 @@ impl Shared {
             answer(limit, failed, exists).await?;
             channels.push(channel);
         }
+        let (alive, session) = watch::channel(());
         let mut subscribed = Vec::new();
         for (subscription, channel) in self.subscriptions.iter().zip(&channels) {
             let consumer = channel.basic_consume(
@@ -385,7 +434,12 @@ impl Shared {
                 FieldTable::default(),
             );
             let consumer = answer(limit, failed, consumer).await?;
-            subscribed.push(consume(self.clone(), subscription.clone(), consumer));
+            subscribed.push(consume(
+                self.clone(),
+                subscription.clone(),
+                consumer,
+                session.clone(),
+            ));
         }
         // No handler runs before every listener is subscribed, so a failed start runs none.
         let consumers = subscribed.into_iter().collect();
@@ -394,6 +448,7 @@ impl Shared {
             connection,
             _channels: channels,
             consumers,
+            _alive: alive,
         })
     }
 
@@ -443,7 +498,7 @@ async fn supervise(shared: Arc<Shared>, mut session: Option<Session>) {
             // Awaited, so that no old consumer starts a handler from here on, also not after
             // the shutdown below has taken the handlers.
             current.consumers.shutdown().await;
-            // Dropping it closes what is still open.
+            // Dropping it closes what is still open, and ends the retries it holds.
             session = None;
         }
         tokio::select! {
@@ -476,13 +531,19 @@ async fn supervise(shared: Arc<Shared>, mut session: Option<Session>) {
         let close = session.connection.close(200, "OK".into());
         let _ = tokio::time::timeout_at(deadline, close).await;
     }
+    let _ = tokio::time::timeout_at(deadline, shared.retries.close()).await;
     tracing::info!(target: TARGET, "AMQP listeners stopped");
 }
 
 /// Starts a handler for each message of `consumer`, in order, as permits allow. It returns when
 /// the consumer ends, which it also notices while every handler is busy. The messages that
 /// still wait then come again.
-async fn consume(shared: Arc<Shared>, subscription: Arc<Subscription>, mut consumer: Consumer) {
+async fn consume(
+    shared: Arc<Shared>,
+    subscription: Arc<Subscription>,
+    mut consumer: Consumer,
+    session: watch::Receiver<()>,
+) {
     // The prefetch limits its length.
     let mut waiting = VecDeque::new();
     loop {
@@ -500,10 +561,14 @@ async fn consume(shared: Arc<Shared>, subscription: Arc<Subscription>, mut consu
                     return;
                 };
                 let limit = shared.settings.connect_timeout;
+                let signals = Signals {
+                    stopping: shared.stopping.subscribe(),
+                    session: session.clone(),
+                };
                 let mut handlers = shared.handlers();
                 // Forget the finished ones.
                 while handlers.try_join_next().is_some() {}
-                handlers.spawn(handle(subscription.clone(), delivery, permit, limit));
+                handlers.spawn(handle(subscription.clone(), delivery, permit, limit, signals));
             }
         }
     }
@@ -519,9 +584,13 @@ async fn handle(
     delivery: lapin::message::Delivery,
     _permit: OwnedSemaphorePermit,
     limit: Duration,
+    signals: Signals,
 ) {
     let acker = delivery.acker.clone();
     let message = Delivery::from_broker(delivery);
+    let retry = subscription.retry.as_ref();
+    // The retry sends the body again. Another listener's message is not kept.
+    let mut job = retry.map(|retry| (retry, message.clone()));
     let handler = subscription.handler.clone();
     // A task of its own contains a panic. The set aborts it together with this one.
     let mut run = JoinSet::new();
@@ -535,6 +604,10 @@ async fn handle(
         }
         Some(Ok(Err(error))) => {
             tracing::error!(target: TARGET, listener, error = %error, "AMQP listener failed");
+            if error == HandlerError::Decode {
+                // Another run would read the same body.
+                job = None;
+            }
         }
         // The panic message can quote the body, so it is not logged here.
         Some(Err(error)) if error.is_panic() => {
@@ -542,6 +615,20 @@ async fn handle(
         }
         // Aborted: the message comes again.
         Some(Err(_)) | None => return,
+    }
+    if let Some((retry, message)) = job {
+        let attempt = attempt_of(message.headers());
+        if attempt < retry.attempts {
+            // Boxed: the future contains a connection attempt, which every handler's task would
+            // otherwise have room for.
+            let published =
+                Box::pin(retry.publish(&subscription, &message, attempt, &acker, signals)).await;
+            // Only a job that the broker has on the wait queue may leave this one.
+            if published {
+                let _ = tokio::time::timeout(limit, acker.ack(BasicAckOptions::default())).await;
+            }
+            return;
+        }
     }
     let requeue = subscription.dead_letter_queue;
     if requeue {
@@ -552,4 +639,54 @@ async fn handle(
         ..BasicNackOptions::default()
     };
     let _ = tokio::time::timeout(limit, acker.nack(options)).await;
+}
+
+impl Retry {
+    /// Puts the job of `message`, whose run `attempt` failed, on its wait queue. It repeats a
+    /// failed publish until one succeeds, and gives up with `false` when the container stops or
+    /// the broker takes the delivery back: the job then comes again, and a copy on the wait
+    /// queue would double it.
+    async fn publish(
+        &self,
+        subscription: &Subscription,
+        message: &Delivery,
+        attempt: u32,
+        acker: &Acker,
+        mut signals: Signals,
+    ) -> bool {
+        let delay = delay_for(&self.delays, attempt);
+        let queue = wait_queue_name(subscription.topology.queue.as_str(), delay);
+        let mut pause = FIRST_DELAY;
+        loop {
+            if acker.poisoned() {
+                return false;
+            }
+            // A stop does not cut this off: it is limited by `publish-timeout`, and by the
+            // deadline of the stop.
+            let published = tokio::select! {
+                biased;
+                _ = signals.session.changed() => return false,
+                published = self.template.publish_retry(&queue, message.body(), attempt + 1) => {
+                    published
+                }
+            };
+            let Err(error) = published else {
+                return true;
+            };
+            tracing::warn!(
+                target: TARGET,
+                listener = subscription.name.as_str(),
+                error = %error,
+                "the retry of a job could not be published; the job is kept"
+            );
+            tokio::select! {
+                biased;
+                _ = signals.session.changed() => return false,
+                // Also when the container is gone.
+                _ = signals.stopping.wait_for(Option::is_some) => return false,
+                () = tokio::time::sleep(pause) => {}
+            }
+            pause = (pause * 2).min(MAX_DELAY);
+        }
+    }
 }

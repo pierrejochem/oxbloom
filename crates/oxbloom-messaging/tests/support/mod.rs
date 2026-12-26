@@ -216,6 +216,11 @@ impl Broker {
 
     /// Declares the durable `queue` again; it panics when it has other arguments.
     pub async fn assert_arguments(&self, queue: &str, arguments: FieldTable) {
+        self.declare(queue, arguments).await;
+    }
+
+    /// Declares the durable `queue` with exactly these arguments.
+    pub async fn declare(&self, queue: &str, arguments: FieldTable) {
         let options = QueueDeclareOptions {
             durable: true,
             ..QueueDeclareOptions::default()

@@ -4,13 +4,14 @@ use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use lapin::options::{BasicPublishOptions, ConfirmSelectOptions};
-use lapin::types::ShortString;
+use lapin::types::{AMQPValue, FieldTable, ShortString};
 use lapin::{BasicProperties, Channel, Confirmation, Connection};
 use serde::Serialize;
 use tokio::sync::Semaphore;
 
 use super::connection::connect;
 use super::{AmqpError, AmqpSettings, TlsMaterial};
+use crate::jobs::retry::ATTEMPT_HEADER;
 
 /// How many publishes can wait for their confirmation at once.
 const CHANNELS: usize = 8;
@@ -144,12 +145,30 @@ impl RabbitTemplate {
         let exchange = ShortString::try_new(exchange).map_err(|_| AmqpError::Publish)?;
         let routing_key = ShortString::try_new(routing_key).map_err(|_| AmqpError::Publish)?;
         let body = serde_json::to_vec(message).map_err(|_| AmqpError::Serialize)?;
-        tokio::time::timeout(
-            self.settings.publish_timeout,
-            self.send(exchange, routing_key, &body),
-        )
-        .await
-        .map_err(|_| AmqpError::Timeout)?
+        self.send_in_time(exchange, routing_key, &body, BasicProperties::default())
+            .await
+    }
+
+    /// Publishes `body`, the JSON of a job, to `queue` for the run number `attempt`, with the
+    /// guarantees and the time limit of [`publish`](Self::publish).
+    ///
+    /// Its only header is the attempt. With the headers that the broker adds to a dead-lettered
+    /// message, it would drop a job that fails often as a cycle.
+    pub(crate) async fn publish_retry(
+        &self,
+        queue: &str,
+        body: &[u8],
+        attempt: u32,
+    ) -> Result<(), AmqpError> {
+        let queue = ShortString::try_new(queue).map_err(|_| AmqpError::Publish)?;
+        let mut headers = FieldTable::default();
+        headers.insert(
+            ATTEMPT_HEADER.into(),
+            AMQPValue::LongLongInt(attempt.into()),
+        );
+        let properties = BasicProperties::default().with_headers(headers);
+        self.send_in_time(ShortString::default(), queue, body, properties)
+            .await
     }
 
     /// Connects when there is no open connection, within `connect-timeout`.
@@ -206,14 +225,31 @@ impl RabbitTemplate {
         .await;
     }
 
-    /// One publish on a channel of its own. The channel returns to the idle ones only after a
-    /// confirmation; on an error, or when this future is dropped, it is dropped and so closed.
-    /// A returned message therefore never reaches a later publish.
+    /// [`send`](Self::send) within `publish-timeout`.
+    async fn send_in_time(
+        &self,
+        exchange: ShortString,
+        routing_key: ShortString,
+        body: &[u8],
+        properties: BasicProperties,
+    ) -> Result<(), AmqpError> {
+        tokio::time::timeout(
+            self.settings.publish_timeout,
+            self.send(exchange, routing_key, body, properties),
+        )
+        .await
+        .map_err(|_| AmqpError::Timeout)?
+    }
+
+    /// One publish of persistent JSON on a channel of its own. The channel returns to the idle
+    /// ones only after a confirmation; on an error, or when this future is dropped, it is
+    /// dropped and so closed. A returned message therefore never reaches a later publish.
     async fn send(
         &self,
         exchange: ShortString,
         routing_key: ShortString,
         body: &[u8],
+        properties: BasicProperties,
     ) -> Result<(), AmqpError> {
         // The semaphore is never closed.
         let _permit = self
@@ -226,7 +262,7 @@ impl RabbitTemplate {
             mandatory: true,
             ..BasicPublishOptions::default()
         };
-        let properties = BasicProperties::default()
+        let properties = properties
             .with_delivery_mode(PERSISTENT)
             .with_content_type("application/json".into());
         let confirmation = channel

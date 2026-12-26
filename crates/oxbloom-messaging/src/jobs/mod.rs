@@ -1,7 +1,9 @@
-//! Typed background jobs on AMQP: a job is a value of a type that implements [`Job`], and
-//! [`Jobs`] enqueues it.
+//! Typed background jobs on AMQP: a job is a value of a type that implements [`Job`],
+//! [`Jobs`] enqueues it, and a [`Listener::job`](crate::amqp::Listener::job) runs it, again
+//! after a delay when it fails.
 
 mod enqueue;
+pub(crate) mod retry;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -105,8 +107,6 @@ pub struct JobContext {
 }
 
 impl JobContext {
-    // Only the tests build one until the job handlers do.
-    #[allow(dead_code)]
     pub(crate) fn new(attempt: u32, attempts: u32) -> Self {
         Self { attempt, attempts }
     }

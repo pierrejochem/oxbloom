@@ -26,11 +26,32 @@ impl Topology {
     /// Checks the names of `listener`: `lapin` panics on one longer than 255 bytes, and the
     /// broker invents a name for a queue without one and binds nothing to the default
     /// exchange. The name of the dead-letter queue counts only when it is `declared`.
-    pub(crate) fn new(listener: &Listener, declared: bool) -> Result<Self, AmqpError> {
+    ///
+    /// For jobs, `job` checks the queue names as well, `declared` or not: a retry is published
+    /// to them. Jobs that are retried need one of the `delays`.
+    pub(crate) fn new(
+        listener: &Listener,
+        declared: bool,
+        delays: &[Duration],
+    ) -> Result<Self, AmqpError> {
         let name = |name: &str| ShortString::try_new(name).map_err(|_| AmqpError::Declaration);
         let exchange = listener.binding.as_ref().map(|(exchange, _)| exchange);
         if listener.queue.is_empty() || exchange.is_some_and(String::is_empty) {
             return Err(AmqpError::Declaration);
+        }
+        let binding = match &listener.binding {
+            Some((exchange, routing_key)) => Some((name(exchange)?, name(routing_key)?)),
+            None => None,
+        };
+        if let Some(attempts) = listener.retry {
+            if attempts > 1 && delays.is_empty() {
+                return Err(AmqpError::Declaration);
+            }
+            let topology = Self::job(&listener.queue, delays)?;
+            return Ok(Self {
+                binding,
+                ..topology
+            });
         }
         Ok(Self {
             queue: name(&listener.queue)?,
@@ -39,10 +60,7 @@ impl Topology {
             } else {
                 None
             },
-            binding: match &listener.binding {
-                Some((exchange, routing_key)) => Some((name(exchange)?, name(routing_key)?)),
-                None => None,
-            },
+            binding,
             waits: Vec::new(),
         })
     }

@@ -5,8 +5,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use oxbloom_config::Config;
-use oxbloom_messaging::amqp::{AmqpError, AmqpSettings, RabbitTemplate, TlsMaterial};
-use oxbloom_messaging::jobs::{Job, Jobs};
+use oxbloom_messaging::__private::call;
+use oxbloom_messaging::amqp::{
+    AmqpError, AmqpSettings, Delivery, HandlerError, Listener, ListenerContainer, RabbitTemplate,
+    TlsMaterial,
+};
+use oxbloom_messaging::jobs::{Job, JobContext, Jobs};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Job)]
@@ -52,11 +56,17 @@ impl<const KIND: u8> Job for ByHand<KIND> {
     }
 }
 
-/// `Jobs` for a broker that is not there: a connection attempt is `Connect`, not `Declaration`.
-fn jobs(change: impl FnOnce(&mut AmqpSettings)) -> Jobs {
+/// Settings for a broker that is not there: a connection attempt is `Connect`, not
+/// `Declaration`.
+fn settings(change: impl FnOnce(&mut AmqpSettings)) -> AmqpSettings {
     let config = Config::from_str("[amqp]\nurl = \"amqp://127.0.0.1:1\"").unwrap();
     let mut settings = AmqpSettings::from_config(&config).unwrap();
     change(&mut settings);
+    settings
+}
+
+fn jobs(change: impl FnOnce(&mut AmqpSettings)) -> Jobs {
+    let settings = settings(change);
     let template = RabbitTemplate::new(settings.clone(), TlsMaterial::default());
     Jobs::new(Arc::new(template), settings, TlsMaterial::default())
 }
@@ -96,4 +106,72 @@ async fn enqueue_refuses_a_delay_that_no_wait_queue_can_have() {
 async fn enqueue_without_retry_delays_goes_on_to_the_broker() {
     let jobs = jobs(|settings| settings.retry_delays = Vec::new());
     assert_eq!(jobs.enqueue(&ByHand::<3>).await, Err(AmqpError::Connect));
+}
+
+fn container<J: Job>(change: impl FnOnce(&mut AmqpSettings)) -> Result<(), AmqpError> {
+    let listener = Listener::job("a job", |_: J, _| async { Ok(()) });
+    ListenerContainer::new(settings(change), TlsMaterial::default(), vec![listener]).map(|_| ())
+}
+
+#[test]
+fn a_container_refuses_a_job_with_an_unusable_queue_name() {
+    for declare in [true, false] {
+        let refused = [
+            container::<ByHand<0>>(|settings| settings.declare = declare),
+            container::<ByHand<1>>(|settings| settings.declare = declare),
+            container::<ByHand<2>>(|settings| settings.declare = declare),
+        ];
+        assert_eq!(
+            refused,
+            [Err(AmqpError::Declaration); 3],
+            "declare = {declare}"
+        );
+        let accepted = container::<ByHand<3>>(|settings| settings.declare = declare);
+        assert_eq!(accepted, Ok(()), "declare = {declare}");
+    }
+}
+
+/// A job that runs once: `attempts` 0 counts as 1.
+#[derive(Serialize, Deserialize)]
+struct Once {
+    number: u32,
+}
+
+impl Job for Once {
+    fn queue() -> String {
+        "once".to_string()
+    }
+
+    fn attempts() -> u32 {
+        0
+    }
+}
+
+#[test]
+fn a_container_refuses_retries_without_delays() {
+    // A retry would have no queue to wait on. A job that never retries needs none.
+    let result = container::<ByHand<3>>(|settings| settings.retry_delays = Vec::new());
+    assert_eq!(result, Err(AmqpError::Declaration));
+    let result = container::<Once>(|settings| settings.retry_delays = Vec::new());
+    assert_eq!(result, Ok(()));
+}
+
+#[test]
+fn a_job_binding_is_checked() {
+    let listener = Listener::job("a job", |_: SendMail, _| async { Ok(()) }).binding("", "key");
+    let result = ListenerContainer::new(settings(|_| {}), TlsMaterial::default(), vec![listener]);
+    assert_eq!(result.unwrap_err(), AmqpError::Declaration);
+}
+
+#[tokio::test]
+async fn a_job_handler_gets_the_job_and_its_context() {
+    let listener = Listener::job("once", |job: Once, context: JobContext| async move {
+        let seen = (job.number, context.attempt(), context.attempts());
+        Err(HandlerError::Failed(format!("{seen:?}")))
+    });
+    assert_eq!(listener.queue(), "once");
+    let result = call(&listener, Delivery::new(br#"{"number":7}"#.to_vec())).await;
+    assert_eq!(result, Err(HandlerError::Failed("(7, 1, 1)".to_owned())));
+    let result = call(&listener, Delivery::new(b"seven".to_vec())).await;
+    assert_eq!(result, Err(HandlerError::Decode));
 }

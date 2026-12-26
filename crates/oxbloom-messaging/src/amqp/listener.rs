@@ -7,6 +7,10 @@ use std::sync::Arc;
 
 use lapin::types::{AMQPValue, FieldTable, ShortString};
 
+use crate::jobs::retry::attempt_of;
+use crate::jobs::{Job, JobContext};
+use crate::macro_support::decode;
+
 type HandlerFuture = Pin<Box<dyn Future<Output = Result<(), HandlerError>> + Send>>;
 
 /// The function that a listener calls for each message.
@@ -46,7 +50,8 @@ pub trait AmqpListeners: Send + Sync + 'static {
 }
 
 /// Why a handler did not process a message. The message is then dead-lettered, or, on a queue
-/// whose name ends in `.dlq`, put back.
+/// whose name ends in `.dlq`, put back. A job that [`Failed`](Self::Failed) runs again while it
+/// has attempts left.
 ///
 /// # Examples
 ///
@@ -61,7 +66,7 @@ pub trait AmqpListeners: Send + Sync + 'static {
 #[non_exhaustive]
 pub enum HandlerError {
     /// The body is not what the handler expects. It carries no detail, because a decoder's
-    /// error can quote the body.
+    /// error can quote the body. A job is not tried again after it.
     Decode,
     /// The handler failed. The text is logged with the name of the listener, so it must not
     /// contain a secret or the message.
@@ -181,6 +186,10 @@ impl Delivery {
         self.0.exchange.as_str()
     }
 
+    pub(crate) fn headers(&self) -> &FieldTable {
+        &self.0.headers
+    }
+
     /// Whether the broker has delivered the message before, so it may have been processed.
     ///
     /// # Examples
@@ -249,6 +258,8 @@ pub struct Listener {
     /// The exchange and the routing key.
     pub(crate) binding: Option<(String, String)>,
     pub(crate) handler: Handler,
+    /// The most runs of a job, at least 1; `None` for a listener that is not for jobs.
+    pub(crate) retry: Option<u32>,
 }
 
 impl Listener {
@@ -276,6 +287,58 @@ impl Listener {
             concurrency: 1,
             binding: None,
             handler: Arc::new(move |delivery| Box::pin(handler(delivery))),
+            retry: None,
+        }
+    }
+
+    /// A listener that calls `handler` for each job on the queue of `J`. `name` identifies it
+    /// in log events.
+    ///
+    /// `Ok` acknowledges the job. After an error or a panic it waits in the broker for the
+    /// next of `amqp.jobs.retry-delays` and runs again, up to [`Job::attempts`] runs in all, of
+    /// which 0 counts as 1. After the last one, and at once when the body is not a `J` or the
+    /// handler returns [`HandlerError::Decode`], it is dead-lettered.
+    ///
+    /// A job can run more often than that, with the same attempt number: after a lost
+    /// connection, a crash or a shutdown it comes again. The handler must tolerate a repeat.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use oxbloom_messaging::amqp::Listener;
+    /// use oxbloom_messaging::jobs::{Job, JobContext};
+    /// use serde::{Deserialize, Serialize};
+    ///
+    /// #[derive(Serialize, Deserialize, Job)]
+    /// #[job(queue = "mail", attempts = 3)]
+    /// struct SendWelcomeMail {
+    ///     user_id: u64,
+    /// }
+    ///
+    /// let listener = Listener::job(
+    ///     "Mailer::send",
+    ///     |job: SendWelcomeMail, context: JobContext| async move {
+    ///         println!("mail to {}, run {}", job.user_id, context.attempt());
+    ///         Ok(())
+    ///     },
+    /// );
+    /// assert_eq!(listener.queue(), "mail");
+    /// ```
+    pub fn job<J, F, Fut>(name: impl Into<String>, handler: F) -> Self
+    where
+        J: Job,
+        F: Fn(J, JobContext) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<(), HandlerError>> + Send + 'static,
+    {
+        let attempts = J::attempts().max(1);
+        let run = move |delivery: Delivery| {
+            let context = JobContext::new(attempt_of(delivery.headers()), attempts);
+            let run = decode(&delivery).map(|job| handler(job, context));
+            async move { run?.await }
+        };
+        Self {
+            retry: Some(attempts),
+            ..Self::new(name, J::queue(), run)
         }
     }
 
