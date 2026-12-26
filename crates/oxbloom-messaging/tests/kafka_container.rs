@@ -2,12 +2,16 @@
 //! tests that need one.
 #![cfg(feature = "kafka")]
 
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use oxbloom_config::Config;
 use oxbloom_messaging::kafka::{
-    KafkaError, KafkaSettings, Listener, ListenerContainer, Record, TlsMaterial,
+    KafkaError, KafkaSettings, KafkaTemplate, Listener, ListenerContainer, Record, TlsMaterial,
 };
+use rdkafka::bindings::rd_kafka_resp_err_t;
+use rdkafka::mocking::MockCluster;
+use rdkafka::types::RDKafkaApiKey;
 
 /// Nothing listens on port 1.
 fn settings(lines: &str) -> KafkaSettings {
@@ -105,4 +109,61 @@ async fn without_connect_on_startup_the_start_returns_and_the_stop_is_quick() {
     assert!(started.elapsed() < Duration::from_secs(2));
     // A stopped container stays stopped.
     assert_eq!(container.start().await, Ok(()));
+}
+
+async fn eventually(what: &str, mut check: impl FnMut() -> bool) {
+    let started = Instant::now();
+    while !check() {
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "not in time: {what}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// `librdkafka` never finishes closing a consumer that had a fatal error, so nothing may wait
+/// for it.
+#[tokio::test]
+async fn a_consumer_with_a_fatal_error_is_replaced() {
+    let cluster = MockCluster::new(1).unwrap();
+    for topic in ["orders", "orders.dlq"] {
+        cluster.create_topic(topic, 1, 1).unwrap();
+    }
+    let mut settings = settings(GROUP);
+    settings.bootstrap_servers = cluster.bootstrap_servers();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let listener = Listener::new("Orders::on_order", "orders", {
+        let seen = seen.clone();
+        move |record| {
+            seen.lock().unwrap().push(record.body().to_vec());
+            async { Ok(()) }
+        }
+    });
+    // The partition is free when the session of the first consumer ends.
+    let container = container(settings.clone(), vec![listener])
+        .unwrap()
+        .with_max_poll_interval(Duration::from_secs(6));
+    container.start().await.unwrap();
+    eventually("the first consumer joins", || container.is_subscribed()).await;
+    let template = KafkaTemplate::new(settings, TlsMaterial::default());
+    template.publish("orders", &1).await.unwrap();
+    eventually("the first record runs", || !seen.lock().unwrap().is_empty()).await;
+
+    // The answer to the next heartbeat.
+    cluster.request_errors(
+        RDKafkaApiKey::Heartbeat,
+        &[rd_kafka_resp_err_t::RD_KAFKA_RESP_ERR_FENCED_INSTANCE_ID],
+    );
+    eventually("the failure is noticed", || !container.is_subscribed()).await;
+    eventually("the second consumer joins", || container.is_subscribed()).await;
+    template.publish("orders", &2).await.unwrap();
+    eventually("the second record runs", || {
+        seen.lock().unwrap().last().unwrap() == b"2"
+    })
+    .await;
+    let started = Instant::now();
+    container.stop().await;
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(!container.is_subscribed());
 }
