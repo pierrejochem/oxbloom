@@ -145,12 +145,15 @@ cargo build -p oxbloom-boot --no-default-features --features redis
 cargo build -p oxbloom-boot --no-default-features --features session-redis
 cargo build -p oxbloom-boot --no-default-features --features redis,actuator
 cargo tree -i ring --workspace --all-features   # must print nothing
-cargo tree -i openssl --workspace --all-features   # must find no such package
+# OpenSSL comes only with `kafka` (ADR 0106): run the CI step "The tree holds no ring crate, ..."
 cargo test -p oxbloom-messaging --all-features
 cargo build -p oxbloom-messaging --no-default-features
 cargo build -p oxbloom-messaging --no-default-features --features amqp
 cargo build -p oxbloom-messaging --no-default-features --features ssl
+cargo build -p oxbloom-messaging --no-default-features --features amqp,ssl
 cargo build -p oxbloom-messaging --no-default-features --features metrics
+cargo build -p oxbloom-messaging --no-default-features --features kafka
+cargo build -p oxbloom-messaging --no-default-features --features kafka,ssl
 cargo test -p oxbloom-boot --features amqp,actuator,ssl
 cargo build -p oxbloom-boot --no-default-features --features amqp
 cargo build -p oxbloom-boot --no-default-features --features amqp,actuator
@@ -174,7 +177,7 @@ cargo doc --workspace --all-features --no-deps
 ```
 
 The Postgres and MySQL conformance tests of the data core, the Redis conformance tests and the AMQP conformance tests are `#[ignore]`d.
-`make test-db` starts the four servers from `compose.test.yaml` (needs a compose tool) and runs them; run it
+`make test-db` starts the five servers from `compose.test.yaml` (needs a compose tool) and runs them; run it
 when `oxbloom-data`, `oxbloom-redis`, `oxbloom-cache`'s Redis store, their boot wiring, `TestDatabase`, `TestRedis`, `oxbloom-messaging` or `TestRabbit` changed.
 
 Also run locally: `cargo test --workspace` (default features), `cargo test -p oxbloom-web --features di`,

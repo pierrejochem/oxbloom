@@ -1,4 +1,4 @@
-# Throwaway Postgres, MySQL, Redis and RabbitMQ servers for the conformance tests (`make test-db`).
+# Throwaway Postgres, MySQL, Redis, RabbitMQ and Kafka servers for the conformance tests (`make test-db`).
 # The ports are bound to the loopback interface only and the credentials are not secret; the
 # data lives in tmpfs, so it is gone when the services stop.
 services:
@@ -54,4 +54,54 @@ services:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
       interval: 5s
       timeout: 10s
+      retries: 30
+  # One KRaft node with three listeners: PLAINTEXT 59092, TLS 59093 and SASL without TLS 59094
+  # (PLAIN and SCRAM-SHA-256, user `oxbloom`, password `oxbloom-secret`). The TLS listener needs
+  # the certificates of `cargo run -p oxbloom-messaging --example kafka_certs -- <directory>`
+  # in `OXBLOOM_TEST_KAFKA_CERTS`, and SCRAM needs a credential that `make test-db` adds.
+  # The listeners are not named `SSL` or `SASL_PLAINTEXT`: the image would then ask for JKS
+  # key stores and a JAAS file.
+  kafka:
+    image: apache/kafka:4.3.2
+    environment:
+      CLUSTER_ID: 5L6g3nShT-eMCtK--X86sw
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENERS: PLAIN://0.0.0.0:59092,TLS://0.0.0.0:59093,SASL://0.0.0.0:59094,CONTROLLER://localhost:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAIN://127.0.0.1:59092,TLS://127.0.0.1:59093,SASL://127.0.0.1:59094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAIN:PLAINTEXT,TLS:SSL,SASL:SASL_PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAIN
+      KAFKA_SSL_KEYSTORE_TYPE: PEM
+      KAFKA_SSL_KEYSTORE_LOCATION: /certs/broker.pem
+      KAFKA_SASL_ENABLED_MECHANISMS: PLAIN,SCRAM-SHA-256
+      KAFKA_LISTENER_NAME_SASL_PLAIN_SASL_JAAS_CONFIG: >-
+        org.apache.kafka.common.security.plain.PlainLoginModule required
+        user_oxbloom="oxbloom-secret";
+      KAFKA_LISTENER_NAME_SASL_SCRAM___SHA___256_SASL_JAAS_CONFIG: >-
+        org.apache.kafka.common.security.scram.ScramLoginModule required;
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+    ports:
+      - "127.0.0.1:59092:59092"
+      - "127.0.0.1:59093:59093"
+      - "127.0.0.1:59094:59094"
+    volumes:
+      # Without the variable only this service fails to start.
+      - type: bind
+        source: ${OXBLOOM_TEST_KAFKA_CERTS:-/nonexistent/oxbloom-kafka-certs}
+        target: /certs
+        read_only: true
+        bind:
+          create_host_path: false
+    tmpfs:
+      - /tmp/kraft-combined-logs
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-broker-api-versions.sh", "--bootstrap-server", "127.0.0.1:59092"]
+      interval: 5s
+      timeout: 15s
       retries: 30

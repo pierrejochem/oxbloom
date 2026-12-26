@@ -6,9 +6,9 @@
 #   make test-hello                       test one example
 #   make build-hello                      build one example
 #   make check-examples                   build and test every example
-#   make test-db                          run the database, migration, Redis and AMQP conformance tests
-#                                         against Postgres, MySQL, Redis and RabbitMQ in containers (docker
-#                                         compose, docker-compose or podman compose)
+#   make test-db                          run the database, migration, Redis, AMQP and Kafka conformance
+#                                         tests against Postgres, MySQL, Redis, RabbitMQ and Kafka in
+#                                         containers (docker compose, docker-compose or podman compose)
 #
 # The cargo target directory comes from ~/.cargo/config.toml; do not override it here.
 
@@ -51,9 +51,10 @@ test-%:
 check-examples:
 	@for e in $(EXAMPLES); do cargo build -p $$e && cargo test -p $$e || exit 1; done
 
-# The database, Redis and AMQP conformance tests need real servers. The compose tool is whichever of
-# `docker compose`, `docker-compose` and `podman compose` exists. The services always stop
-# again, also when the tests fail, and the exit code is the one of the tests.
+# The database, Redis, AMQP and Kafka conformance tests need real servers. The compose tool is
+# whichever of `docker compose`, `docker-compose` and `podman compose` exists. The services always
+# stop again, also when the tests fail, and the exit code is the one of the tests. The certificates
+# of the Kafka broker are written to a new temporary directory for every run.
 COMPOSE_FILE := compose.test.yaml
 
 test-db:
@@ -61,6 +62,9 @@ test-db:
 	elif command -v docker-compose >/dev/null 2>&1; then compose="docker-compose"; \
 	elif podman compose version >/dev/null 2>&1; then compose="podman compose"; \
 	else echo "no compose tool found: install docker compose, docker-compose or podman compose"; exit 2; fi; \
+	certs=$$(mktemp -d) && chmod 755 "$$certs" || exit 1; \
+	export OXBLOOM_TEST_KAFKA_CERTS="$$certs"; \
+	cargo run -q -p oxbloom-messaging --example kafka_certs -- "$$certs" || exit 1; \
 	trap '$$compose -f $(COMPOSE_FILE) down -v' EXIT INT TERM; \
 	if $$compose -f $(COMPOSE_FILE) up --help 2>&1 | grep -q -- --wait; then \
 		$$compose -f $(COMPOSE_FILE) up -d --wait || exit 1; \
@@ -71,9 +75,12 @@ test-db:
 		done; \
 		if $$compose -f $(COMPOSE_FILE) ps | grep -q unhealthy; then echo "a test server did not become healthy"; exit 1; fi; \
 	fi; \
+	$$compose -f $(COMPOSE_FILE) exec -T kafka /opt/kafka/bin/kafka-configs.sh --bootstrap-server 127.0.0.1:59092 \
+		--alter --add-config 'SCRAM-SHA-256=[password=oxbloom-secret]' --entity-type users --entity-name oxbloom || exit 1; \
 	OXBLOOM_TEST_POSTGRES_URL=postgres://oxbloom:oxbloom@127.0.0.1:55432/postgres \
 	OXBLOOM_TEST_MYSQL_URL=mysql://root:oxbloom@127.0.0.1:53306/mysql \
 	OXBLOOM_TEST_REDIS_URL=redis://127.0.0.1:56379/0 \
 	OXBLOOM_TEST_AMQP_URL=amqp://oxbloom:oxbloom@127.0.0.1:55672/%2f \
-	cargo test --workspace --all-features --no-fail-fast -- --ignored data_conformance data_migrate_conformance redis_conformance amqp_conformance; \
+	OXBLOOM_TEST_KAFKA_SERVERS=127.0.0.1:59092 \
+	cargo test --workspace --all-features --no-fail-fast -- --ignored data_conformance data_migrate_conformance redis_conformance amqp_conformance kafka_conformance; \
 	status=$$?; exit $$status

@@ -143,18 +143,26 @@ jobs:
           cargo build -p oxbloom-messaging --no-default-features
           cargo build -p oxbloom-messaging --no-default-features --features amqp
           cargo build -p oxbloom-messaging --no-default-features --features ssl
+          cargo build -p oxbloom-messaging --no-default-features --features amqp,ssl
           cargo build -p oxbloom-messaging --no-default-features --features metrics
+          cargo build -p oxbloom-messaging --no-default-features --features kafka
+          cargo build -p oxbloom-messaging --no-default-features --features kafka,ssl
       - name: oxbloom-boot with the amqp, actuator and ssl features
         run: cargo test -p oxbloom-boot --features amqp,actuator,ssl
       - name: oxbloom-test with the amqp feature
         run: cargo test -p oxbloom-test --features amqp
-      - name: The tree holds no ring or OpenSSL crate
+      - name: The tree holds no ring crate, and OpenSSL only with the kafka feature
         run: |
-          tree=$(cargo tree --workspace --all-features --prefix none)
-          crates=$(echo "$tree" | awk '{print $1}' | sort -u | grep -Ex 'ring|openssl|openssl-sys' || true)
-          if [ -n "$crates" ]; then
+          # `ring` must be absent with every feature. OpenSSL comes with `rdkafka` (ADR 0106),
+          # so it must be absent with every feature of the workspace except `kafka`.
+          all=$(cargo tree --workspace --all-features --prefix none)
+          features=$(cargo metadata --format-version 1 --no-deps | jq -r '[.packages[] | .name as $package | .features | keys[] | select(. != "kafka") | "\($package)/\(.)"] | join(",")')
+          without_kafka=$(cargo tree --workspace --features "$features" --prefix none)
+          ring=$(echo "$all" | awk '{print $1}' | sort -u | grep -Ex 'ring' || true)
+          openssl=$(echo "$without_kafka" | awk '{print $1}' | sort -u | grep -Ex 'openssl|openssl-sys' || true)
+          if [ -n "$ring$openssl" ]; then
             echo "unexpected crates in the tree:"
-            echo "$crates"
+            echo "$ring $openssl"
             exit 1
           fi
       - name: oxbloom-redis with all features

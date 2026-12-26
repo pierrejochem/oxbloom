@@ -8,10 +8,13 @@ rust-version.workspace = true
 [features]
 default = []
 # AMQP 0-9-1 (RabbitMQ) on `lapin`. Without it the crate is empty and depends on nothing.
-amqp = ["dep:futures-core", "dep:lapin", "dep:oxbloom-config", "dep:oxbloom-macros", "dep:serde", "dep:serde_json", "dep:tokio", "dep:tracing"]
+amqp = ["dep:futures-core", "dep:lapin", "dep:oxbloom-config", "dep:oxbloom-macros", "dep:serde", "dep:serde_json", "dep:tcp-stream", "dep:tokio", "dep:tracing"]
+# Kafka on `rdkafka`, which builds `librdkafka` and OpenSSL from source (ADR 0106). The only
+# feature of the workspace that brings OpenSSL.
+kafka = ["dep:rdkafka"]
 # `TlsMaterial::from_bundle`: the trust roots and client identity of an `oxbloom-ssl` bundle,
-# for the key `amqp.ssl-bundle`.
-ssl = ["amqp", "dep:oxbloom-ssl", "dep:tcp-stream"]
+# for the key `amqp.ssl-bundle`. It turns on no client: combine it with `amqp` or `kafka`.
+ssl = ["dep:oxbloom-ssl"]
 # `ListenerContainer::with_meters`: the counts and durations of jobs in an
 # `oxbloom-observability` registry.
 metrics = ["amqp", "dep:oxbloom-observability"]
@@ -28,6 +31,9 @@ oxbloom-config = { version = "0.1.0", path = "../oxbloom-config", optional = tru
 oxbloom-macros = { version = "0.1.0", path = "../oxbloom-macros", optional = true }
 oxbloom-observability = { version = "0.1.0", path = "../oxbloom-observability", optional = true }
 oxbloom-ssl = { version = "0.1.0", path = "../oxbloom-ssl", optional = true }
+# `librdkafka` with a vendored OpenSSL (TLS, SASL) and `zstd`, without which a topic that
+# another producer compressed with it cannot be read.
+rdkafka = { version = "0.40", default-features = false, features = ["tokio", "ssl-vendored", "libz", "zstd", "tracing"], optional = true }
 serde = { version = "1.0.229", features = ["derive"], optional = true }
 # The bodies of published and received messages.
 serde_json = { version = "1.0", optional = true }

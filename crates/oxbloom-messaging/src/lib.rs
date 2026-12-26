@@ -5,13 +5,21 @@
 //! `#[amqp_listener]`, which make listeners of methods. It also adds the module `jobs`: typed
 //! background jobs, run by the methods that `#[job_handlers]` and `#[job_handler]` mark. The
 //! feature `ssl` adds the trust roots and client identity
-//! of an `oxbloom-ssl` bundle. Without a feature the crate is empty and has no dependencies.
+//! of an `oxbloom-ssl` bundle to the clients that are turned on.
+//!
+//! The cargo feature `kafka` (off by default) adds the module `kafka`, the Kafka side on
+//! `rdkafka`. It is independent of `amqp`, and it is the only feature that brings OpenSSL.
+//!
+//! Without a feature the crate is empty and has no dependencies.
 
 #[cfg(feature = "amqp")]
 pub mod amqp;
 
 #[cfg(feature = "amqp")]
 pub mod jobs;
+
+#[cfg(feature = "kafka")]
+pub mod kafka;
 
 #[cfg(feature = "amqp")]
 mod macro_support;

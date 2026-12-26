@@ -149,3 +149,4 @@ considered`.
 | [0103](0103-cache.md) | The cache is `oxbloom-cache`, a cache object with two attributes over a byte store, in memory on `moka` or in Redis | Accepted | 2026-12-25 | the cache design spec `2026-12-25-cache-design.md` (a local file, not linked) |
 | [0104](0104-amqp.md) | AMQP messaging is `oxbloom-messaging` on `lapin`, with its own supervision and confirmed, dead-lettered delivery | Accepted | 2026-12-25 | the AMQP design spec `2026-12-25-amqp-design.md` (a local file, not linked) |
 | [0105](0105-jobs.md) | Background jobs are a `jobs` module of `oxbloom-messaging`, retried through TTL wait queues in RabbitMQ | Accepted | 2026-12-26 | the jobs design spec `2026-12-26-jobs-design.md` (a local file, not linked) |
+| [0106](0106-kafka.md) | Kafka messaging is `oxbloom-messaging` on `rdkafka`, the one place where OpenSSL may enter the tree | Accepted | 2026-12-26 | the Kafka design spec `2026-12-26-kafka-design.md` (a local file, not linked) |
