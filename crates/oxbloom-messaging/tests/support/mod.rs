@@ -311,6 +311,11 @@ pub struct Proxy {
 
 impl Proxy {
     pub async fn start() -> Self {
+        Self::start_slow(Duration::ZERO).await
+    }
+
+    /// A proxy that passes nothing on for the first `delay` of each connection.
+    pub async fn start_slow(delay: Duration) -> Self {
         let url = broker_url();
         let after_at = url.rfind('@').map_or("amqp://".len(), |at| at + 1);
         let end = url[after_at..]
@@ -331,7 +336,7 @@ impl Proxy {
                 shared
                     .lock()
                     .unwrap()
-                    .spawn(link(client, server, gate.clone()));
+                    .spawn(link(client, server, gate.clone(), delay));
             }
         });
         Self {
@@ -353,8 +358,15 @@ impl Proxy {
     }
 }
 
-/// Copies both directions of one connection; what the broker sends waits while stalled.
-async fn link(client: TcpStream, server: TcpStream, mut stalled: watch::Receiver<bool>) {
+/// Copies both directions of one connection after `delay`; what the broker sends waits while
+/// stalled.
+async fn link(
+    client: TcpStream,
+    server: TcpStream,
+    mut stalled: watch::Receiver<bool>,
+    delay: Duration,
+) {
+    tokio::time::sleep(delay).await;
     let (mut from_client, mut to_client) = client.into_split();
     let (mut from_server, mut to_server) = server.into_split();
     let up = async {

@@ -661,14 +661,16 @@ impl Retry {
             if acker.poisoned() {
                 return false;
             }
-            // A stop does not cut this off: it is limited by `publish-timeout`, and by the
-            // deadline of the stop.
+            // Connecting has a limit of its own, `connect-timeout`: within `publish-timeout`
+            // alone, a slow connect would fail every time. A stop does not cut this off: both
+            // limits apply, and the deadline of the stop.
             let published = tokio::select! {
                 biased;
                 _ = signals.session.changed() => return false,
-                published = self.template.publish_retry(&queue, message.body(), attempt + 1) => {
-                    published
-                }
+                published = async {
+                    self.template.check().await?;
+                    self.template.publish_retry(&queue, message.body(), attempt + 1).await
+                } => published,
             };
             let Err(error) = published else {
                 return true;

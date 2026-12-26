@@ -136,7 +136,7 @@ struct Work<const TEST: u8, const ATTEMPTS: u32> {
 
 impl<const TEST: u8, const ATTEMPTS: u32> Job for Work<TEST, ATTEMPTS> {
     fn queue() -> String {
-        static QUEUES: [OnceLock<String>; 10] = [const { OnceLock::new() }; 10];
+        static QUEUES: [OnceLock<String>; 12] = [const { OnceLock::new() }; 12];
         QUEUES[usize::from(TEST)].get_or_init(unique_queue).clone()
     }
 
@@ -476,5 +476,53 @@ async fn amqp_conformance_stop_is_bounded_when_a_retry_publish_hangs() {
     proxy.cut();
     holds(&broker, &queue, 1).await;
     assert_left(&broker, &queue, 1, 0).await;
+    broker.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "needs a RabbitMQ broker: OXBLOOM_TEST_AMQP_URL"]
+async fn amqp_conformance_retry_connects_when_that_takes_longer_than_a_publish() {
+    type Task = Work<10, 5>;
+    let broker = Broker::connect().await;
+    let queue = retry_queue::<Task>(&broker);
+    let proxy = Proxy::start_slow(Duration::from_millis(800)).await;
+    let mut settings = retry_settings(&proxy.url, true);
+    settings.publish_timeout = Duration::from_millis(400);
+    let (container, mut attempts) = worker::<Task>(settings, |context| match context.attempt() {
+        1 => failure(),
+        _ => Ok(()),
+    });
+    container.start().await.unwrap();
+    broker.publish(&queue, JOB, FieldTable::default()).await;
+    assert_eq!(next(&mut attempts).await, 1);
+    assert_eq!(next(&mut attempts).await, 2);
+    container.stop().await;
+    assert_left(&broker, &queue, 0, 0).await;
+    broker.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "needs a RabbitMQ broker: OXBLOOM_TEST_AMQP_URL"]
+async fn amqp_conformance_retried_job_carries_only_the_attempt_header() {
+    type Task = Work<11, 5>;
+    let broker = Broker::connect().await;
+    let queue = queue_without_waits::<Task>(&broker).await;
+    // Without a TTL the retried message stays there.
+    let wait = format!("{queue}.retry.100");
+    broker.declare(&wait, FieldTable::default()).await;
+    let settings = retry_settings(&broker_url(), false);
+    let (container, mut attempts) = worker::<Task>(settings, |_| failure());
+    container.start().await.unwrap();
+    let mut headers = FieldTable::default();
+    headers.insert("tenant".into(), AMQPValue::LongString("acme".into()));
+    broker.publish(&queue, JOB, headers).await;
+    assert_eq!(next(&mut attempts).await, 1);
+    holds(&broker, &wait, 1).await;
+    let retried = broker.get(&wait).await.unwrap().delivery;
+    assert_eq!(retried.data, JOB);
+    let mut expected = FieldTable::default();
+    expected.insert("x-oxbloom-attempt".into(), AMQPValue::LongLongInt(2));
+    assert_eq!(retried.properties.headers(), &Some(expected));
+    container.stop().await;
     broker.cleanup().await;
 }
