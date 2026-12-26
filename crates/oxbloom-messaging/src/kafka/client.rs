@@ -1,6 +1,7 @@
 //! The `librdkafka` configuration, [`TlsMaterial`] and the connection check.
 
 use std::fmt;
+use std::time::Duration;
 
 use oxbloom_config::Secret;
 use rdkafka::ClientConfig;
@@ -9,6 +10,9 @@ use rdkafka::config::RDKafkaLogLevel;
 use rdkafka::consumer::{BaseConsumer, Consumer, ConsumerContext};
 
 use super::{KafkaError, KafkaSettings, SaslMechanism};
+
+/// The most events of one connection check that are served; more than an attempt queues.
+const MAX_QUEUED_EVENTS: u32 = 100;
 
 /// The TLS configuration of the encrypted connections. The default trusts the system root
 /// certificates. `Debug` shows only whether a bundle is in it.
@@ -281,8 +285,11 @@ pub async fn check_connection(
                 }
             })?;
         let answer = consumer.fetch_metadata(None, timeout);
-        // Serves the queued log lines of the attempt.
-        let _ = consumer.poll(std::time::Duration::ZERO);
+        // Serves the queued log lines of the attempt, which the destroyed client would lose.
+        // A poll serves one event and returns `None` for it, so `None` is no sign of the end.
+        for _ in 0..MAX_QUEUED_EVENTS {
+            let _ = consumer.poll(Duration::ZERO);
+        }
         answer.map(drop).map_err(|_| KafkaError::Connect)
     })
     .await
