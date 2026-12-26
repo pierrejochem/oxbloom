@@ -1308,6 +1308,18 @@ Deferred minors from the AMQP reviews:
 - A runner with the order `i32::MIN` runs before the declare runner; boot tests miss a valid bundle, an own `ListenerContainer`, health "listeners not subscribed" and the declare warning.
 - `TestRabbit`: a URL with `${` is read as a placeholder, `close` stops at the first failed delete and no test asserts that foreign queues survive.
 
+## M6b: background jobs on AMQP (done on 2026-12-26)
+
+Delivered on branch `m6b-jobs`:
+
+- `oxbloom_messaging::jobs`: `Job` with `#[derive(Job)]`, `Jobs`, `JobContext`, `wait_queue_name`; `Listener::job`, `#[job_handlers]` and `#[job_handler]`; the key `amqp.jobs.retry-delays`.
+- Delayed retries through TTL wait queues, dead-letter queues after the last attempt, and a held publish when a retry cannot be published.
+- The meters `oxbloom.jobs` and `oxbloom.jobs.duration` (feature `metrics` of `oxbloom-messaging`).
+- `oxbloom-boot`: the `Jobs` bean and the job meters in `AmqpAutoConfiguration`. `TestRabbit::job_queue`.
+- Docs: ADR 0105, the guide chapter `docs/guide/36-jobs.md`, and updates to the status and roadmap chapters, `docs/API.md`, `README.md`, `AGENT.md` and CI.
+
+Limits and open items: no scheduled or caller-delayed jobs, no status or result of a job, no delays per job type, no job API for dead jobs, and Oxbloom deletes no wait queue.
+
 ## Recommended order
 
 1. **C2 Configuration v2.** Smallest dependencies, fixes open defects, and every other slice reads config.
@@ -1318,7 +1330,7 @@ Deferred minors from the AMQP reviews:
 6. **C4 Conditions and auto-configuration** (C4a, the mechanism, and C4b, auto-configuring the existing wiring with property metadata, done).
 7. **C10 Test support** (C10a, the context runner and clock, and C10b, `TestApp`, `TestClient` and slicing, done).
 8. **C7 SSL bundles** (done) and **C8 Availability, info and health** (done), **C9a Tasks and scheduling** (done) and **C9b Retry** (done).
-9. Security Slice 8 (method security, done) and 9 (the HTTP client and module M1, OAuth2 login and the OAuth2 client, done). M2a (metrics, `oxbloom-observability`) and M2b1 (tracing) are done on 2026-12-23, M2b2 (OpenTelemetry export, OTLP) is done on 2026-12-23 as well. M3a (the data core, `oxbloom-data`) and M3b (migrations) are done; M4 (validation, `oxbloom-validation`) is done on 2026-12-23; M5a (Redis and its session store) is done on 2026-12-24 and M5b (the cache) and M6a (AMQP messaging) on 2026-12-25; next candidates, on the user's request: M6b and M6c (messaging), `oxbloom-ai`, jobs and the rest of `IDEA.md`.
+9. Security Slice 8 (method security, done) and 9 (the HTTP client and module M1, OAuth2 login and the OAuth2 client, done). M2a (metrics, `oxbloom-observability`) and M2b1 (tracing) are done on 2026-12-23, M2b2 (OpenTelemetry export, OTLP) is done on 2026-12-23 as well. M3a (the data core, `oxbloom-data`) and M3b (migrations) are done; M4 (validation, `oxbloom-validation`) is done on 2026-12-23; M5a (Redis and its session store) is done on 2026-12-24 and M5b (the cache) and M6a (AMQP messaging) on 2026-12-25, M6b (background jobs) on 2026-12-26; next candidates, on the user's request: M6c (Kafka), `oxbloom-ai` and the rest of `IDEA.md`.
 10. **C11 Service connections** after the database and queue crates exist.
 
 ## Open questions for the design steps

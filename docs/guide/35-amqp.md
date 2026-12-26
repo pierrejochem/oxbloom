@@ -178,4 +178,4 @@ broker.close().await;
 
 ## Not in this slice
 
-Request and reply, AMQP transactions, streams, several named connections, delayed retries through broker queues, metrics, trace propagation and queue names from configuration. A queue and worker layer (M6b) and Kafka (M6c) are planned.
+Request and reply, AMQP transactions, streams, several named connections, delayed retries and metrics for listeners, trace propagation and queue names from configuration. For work that is retried after a delay, use [background jobs](36-jobs.md). Kafka (M6c) is planned.

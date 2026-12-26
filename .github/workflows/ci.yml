@@ -135,6 +135,7 @@ jobs:
           cargo build -p oxbloom-boot --no-default-features --features amqp,actuator
           cargo build -p oxbloom-boot --no-default-features --features amqp,ssl
           cargo build -p oxbloom-boot --no-default-features --features amqp,actuator,ssl
+          cargo build -p oxbloom-boot --no-default-features --features amqp,metrics
       - name: oxbloom-messaging with all features
         run: cargo test -p oxbloom-messaging --all-features
       - name: oxbloom-messaging builds with each feature
@@ -142,6 +143,7 @@ jobs:
           cargo build -p oxbloom-messaging --no-default-features
           cargo build -p oxbloom-messaging --no-default-features --features amqp
           cargo build -p oxbloom-messaging --no-default-features --features ssl
+          cargo build -p oxbloom-messaging --no-default-features --features metrics
       - name: oxbloom-boot with the amqp, actuator and ssl features
         run: cargo test -p oxbloom-boot --features amqp,actuator,ssl
       - name: oxbloom-test with the amqp feature
