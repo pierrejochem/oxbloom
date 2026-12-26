@@ -1,0 +1,5 @@
+error: `queue` must not end in `.dlq`, the name of a dead-letter queue
+ --> tests/ui/job_dlq_queue.rs:6:15
+  |
+6 | #[job(queue = "mail.dlq")]
+  |               ^^^^^^^^^^

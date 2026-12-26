@@ -2,11 +2,15 @@
 //!
 //! The cargo feature `amqp` (off by default) adds the module `amqp`: the connection to a
 //! RabbitMQ broker over AMQP 0-9-1, and the attributes `#[amqp_listeners]` and
-//! `#[amqp_listener]`, which make listeners of methods. The feature `ssl` adds the trust roots and client identity
+//! `#[amqp_listener]`, which make listeners of methods. It also adds the module `jobs`: typed
+//! background jobs. The feature `ssl` adds the trust roots and client identity
 //! of an `oxbloom-ssl` bundle. Without a feature the crate is empty and has no dependencies.
 
 #[cfg(feature = "amqp")]
 pub mod amqp;
+
+#[cfg(feature = "amqp")]
+pub mod jobs;
 
 #[cfg(feature = "amqp")]
 mod macro_support;

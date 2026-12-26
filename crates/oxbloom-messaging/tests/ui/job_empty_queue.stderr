@@ -1,0 +1,5 @@
+error: `queue` must not be empty
+ --> tests/ui/job_empty_queue.rs:6:15
+  |
+6 | #[job(queue = "")]
+  |               ^^

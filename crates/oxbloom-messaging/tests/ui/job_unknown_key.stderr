@@ -1,0 +1,5 @@
+error: unknown key in `#[job(..)]`; the keys are `queue` and `attempts`
+ --> tests/ui/job_unknown_key.rs:6:23
+  |
+6 | #[job(queue = "mail", retries = 3)]
+  |                       ^^^^^^^

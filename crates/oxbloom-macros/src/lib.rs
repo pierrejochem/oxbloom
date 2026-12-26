@@ -5,8 +5,9 @@
 //! method security (`#[method_security]` with `#[pre_authorize]`, `#[post_authorize]`,
 //! `#[pre_filter]` and `#[post_filter]`, used through `oxbloom_security`), AMQP listeners
 //! (`#[amqp_listeners]` and `#[amqp_listener]`, used through `oxbloom_messaging`), caching
-//! (`#[cacheable]` and `#[cache_evict]`, used through `oxbloom_cache`), and the derive
-//! `#[derive(Validate)]`, used through `oxbloom_validation`.
+//! (`#[cacheable]` and `#[cache_evict]`, used through `oxbloom_cache`), and the derives
+//! `#[derive(Validate)]`, used through `oxbloom_validation`, and `#[derive(Job)]`, used
+//! through `oxbloom_messaging::jobs`.
 //!
 //! Controllers:
 //! `#[controller("/base")]` goes on an `impl` block. Methods annotated with
@@ -21,6 +22,7 @@ mod auto_configuration;
 mod cache;
 mod component;
 mod configuration;
+mod job;
 mod method_security;
 mod options;
 mod retryable;
@@ -1780,4 +1782,39 @@ method_security_attr! {
 #[proc_macro_derive(Validate, attributes(validate, serde))]
 pub fn validate(input: TokenStream) -> TokenStream {
     validate::expand(input.into()).into()
+}
+
+/// Implements `oxbloom_messaging::jobs::Job`. Use it through the re-export
+/// `oxbloom_messaging::jobs::Job`; the generated code refers to the `oxbloom_messaging` crate
+/// under that name. The type also has to implement `Serialize` and `Deserialize`, which this
+/// derive does not do.
+///
+/// `#[job(..)]` keys:
+///
+/// - `queue = ".."` (required): the queue of the job, not empty and not ending in `.dlq`.
+/// - `attempts = N`: all runs of a job, the first included, at least 1. Default 5.
+///
+/// A missing `queue`, an unknown key, a key given twice and a bad value are compile errors.
+///
+/// # Examples
+///
+/// ```
+/// use oxbloom_messaging::jobs::Job;
+/// use serde::{Deserialize, Serialize};
+///
+/// #[derive(Serialize, Deserialize, Job)]
+/// #[job(queue = "mail", attempts = 3)]
+/// struct SendWelcomeMail {
+///     user_id: u64,
+/// }
+///
+/// assert_eq!(SendWelcomeMail::queue(), "mail");
+/// assert_eq!(SendWelcomeMail::attempts(), 3);
+/// ```
+#[proc_macro_derive(Job, attributes(job))]
+pub fn derive_job(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as syn::DeriveInput);
+    job::expand(input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
 }

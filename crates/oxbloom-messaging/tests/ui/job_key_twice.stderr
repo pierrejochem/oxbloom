@@ -1,0 +1,5 @@
+error: `queue` is given twice in `#[job(..)]`
+ --> tests/ui/job_key_twice.rs:7:7
+  |
+7 | #[job(queue = "post")]
+  |       ^^^^^

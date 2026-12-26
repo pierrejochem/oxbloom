@@ -13,6 +13,7 @@ const DEFAULT_PUBLISH_TIMEOUT: Duration = Duration::from_secs(5);
 const DEFAULT_HEARTBEAT: Duration = Duration::from_secs(30);
 const DEFAULT_PREFETCH: u16 = 10;
 const DEFAULT_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(20);
+const DEFAULT_RETRY_DELAYS: [u64; 4] = [10, 60, 600, 3600];
 
 /// The settings of AMQP, from the `amqp.*` keys.
 ///
@@ -52,6 +53,26 @@ pub struct AmqpSettings {
     pub shutdown_timeout: Duration,
     /// Whether queues, exchanges and bindings are declared. Default true.
     pub declare: bool,
+    /// The waits before the retries of a failed job, from `amqp.jobs.retry-delays`: the n-th
+    /// failed attempt waits the n-th value, and the last value repeats. Never empty; each
+    /// value is 1 to 4294967295 milliseconds. Default 10 s, 1 min, 10 min and 1 h.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::Duration;
+    ///
+    /// use oxbloom_config::Config;
+    /// use oxbloom_messaging::amqp::AmqpSettings;
+    ///
+    /// let config = Config::from_str(
+    ///     "[amqp]\nurl = \"amqp://broker\"\n[amqp.jobs]\nretry-delays = [\"5s\", \"1m\"]",
+    /// )?;
+    /// let delays = AmqpSettings::from_config(&config)?.retry_delays;
+    /// assert_eq!(delays, [Duration::from_secs(5), Duration::from_secs(60)]);
+    /// # Ok::<(), oxbloom_config::ConfigError>(())
+    /// ```
+    pub retry_delays: Vec<Duration>,
 }
 
 #[derive(Default, Deserialize)]
@@ -66,6 +87,13 @@ struct RawAmqp {
     prefetch: Option<u16>,
     shutdown_timeout: Option<Duration>,
     declare: Option<bool>,
+    jobs: Option<RawJobs>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct RawJobs {
+    retry_delays: Option<Vec<Duration>>,
 }
 
 fn timeout(value: Option<Duration>, key: &str, default: Duration) -> Result<Duration, ConfigError> {
@@ -75,6 +103,19 @@ fn timeout(value: Option<Duration>, key: &str, default: Duration) -> Result<Dura
     }
 }
 
+fn retry_delays(value: Option<Vec<Duration>>) -> Result<Vec<Duration>, ConfigError> {
+    let delays = value.unwrap_or_else(|| DEFAULT_RETRY_DELAYS.map(Duration::from_secs).to_vec());
+    // A wait queue's `x-message-ttl` counts whole milliseconds in 32 bits.
+    let range = Duration::from_millis(1)..=Duration::from_millis(u32::MAX.into());
+    if delays.is_empty() || !delays.iter().all(|delay| range.contains(delay)) {
+        return Err(ConfigError::invalid(
+            "amqp.jobs.retry-delays",
+            "must be a list of delays of 1ms to 4294967295ms each",
+        ));
+    }
+    Ok(delays)
+}
+
 impl AmqpSettings {
     /// Reads the settings from the `amqp` section of `config`.
     ///
@@ -82,8 +123,9 @@ impl AmqpSettings {
     ///
     /// Fails with a [`ConfigError`] naming the full key, and never the URL, for a missing
     /// `amqp.url`, an unknown key, a value of the wrong type, a bad or zero duration, a
-    /// heartbeat outside 1 to 65535 seconds, a zero prefetch and an empty `ssl-bundle`. The
-    /// URL itself is checked when connecting.
+    /// heartbeat outside 1 to 65535 seconds, a zero prefetch, an empty `ssl-bundle`, and an
+    /// empty `jobs.retry-delays` or one with a delay outside 1 to 4294967295 milliseconds.
+    /// The URL itself is checked when connecting.
     ///
     /// # Examples
     ///
@@ -143,6 +185,7 @@ impl AmqpSettings {
                 DEFAULT_SHUTDOWN_TIMEOUT,
             )?,
             declare: raw.declare.unwrap_or(true),
+            retry_delays: retry_delays(raw.jobs.unwrap_or_default().retry_delays)?,
         })
     }
 }
@@ -213,5 +256,11 @@ pub const PROPERTIES: &[(&str, &str, Option<&str>, &str)] = &[
         "bool",
         Some("true"),
         "Whether queues, exchanges and bindings are declared.",
+    ),
+    (
+        "amqp.jobs.retry-delays",
+        "Vec<Duration>",
+        Some("10s, 1m, 10m, 1h"),
+        "The waits before the retries of a failed job; the last one repeats.",
     ),
 ];

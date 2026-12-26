@@ -1,0 +1,5 @@
+error: a job needs a queue: `#[job(queue = "..")]`
+ --> tests/ui/job_no_queue.rs:7:8
+  |
+7 | struct SendMail;
+  |        ^^^^^^^^

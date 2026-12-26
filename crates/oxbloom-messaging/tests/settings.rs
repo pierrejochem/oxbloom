@@ -33,6 +33,46 @@ fn defaults() {
 }
 
 #[test]
+fn retry_delays_default() {
+    let settings = settings("[amqp]\nurl = \"amqp://broker\"").unwrap();
+    assert_eq!(
+        settings.retry_delays,
+        [10, 60, 600, 3600].map(Duration::from_secs)
+    );
+}
+
+#[test]
+fn retry_delays_are_read() {
+    let settings = settings(
+        "[amqp]\nurl = \"amqp://broker\"\n[amqp.jobs]\n\
+         retry-delays = [\"1ms\", \"2s\", \"4294967295ms\"]",
+    )
+    .unwrap();
+    assert_eq!(
+        settings.retry_delays,
+        [1, 2000, 4_294_967_295].map(Duration::from_millis)
+    );
+}
+
+#[test]
+fn retry_delays_are_checked() {
+    for delays in [
+        "[]",
+        "[\"0s\"]",
+        "[\"999us\"]",
+        "[\"1s\", \"0s\"]",
+        "[\"4294967296ms\"]",
+    ] {
+        refused(
+            &format!("jobs.retry-delays = {delays}"),
+            "amqp.jobs.retry-delays",
+        );
+    }
+    refused("jobs.retry-delay = [\"1s\"]", "amqp.jobs");
+    refused("jobs.retry-delay = [\"1s\"]", "retry");
+}
+
+#[test]
 fn every_key_is_read() {
     let settings = settings(
         "[amqp]\nurl = \"amqps://broker\"\nssl-bundle = \"mq\"\nconnect-timeout = \"1s\"\n\
@@ -111,6 +151,7 @@ fn properties_list_every_key() {
             "amqp.prefetch",
             "amqp.shutdown-timeout",
             "amqp.declare",
+            "amqp.jobs.retry-delays",
         ]
     );
 }
