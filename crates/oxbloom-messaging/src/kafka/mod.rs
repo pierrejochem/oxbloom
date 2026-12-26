@@ -1,7 +1,7 @@
 //! Kafka on `rdkafka`, the client over `librdkafka` (ADR 0106).
 //!
-//! [`KafkaSettings`] reads the `kafka.*` keys and [`check_connection`] connects with them.
-//! The publisher and the listeners are not implemented yet. TLS (`kafka.tls`) is the vendored
+//! [`KafkaSettings`] reads the `kafka.*` keys, [`check_connection`] connects with them and
+//! [`KafkaTemplate`] publishes. The listeners are not implemented yet. TLS (`kafka.tls`) is the vendored
 //! OpenSSL: it trusts the system root certificates, or, with the feature `ssl`, the trust
 //! store of an `oxbloom-ssl` bundle given as [`TlsMaterial`]. No error, no `Debug` output
 //! and no log line of this module contains the SASL password or a private key.
@@ -23,7 +23,9 @@
 mod client;
 mod error;
 mod settings;
+mod template;
 
 pub use client::{TlsMaterial, check_connection, check_settings};
 pub use error::KafkaError;
 pub use settings::{KafkaSettings, PROPERTIES, SaslMechanism, SaslSettings};
+pub use template::KafkaTemplate;

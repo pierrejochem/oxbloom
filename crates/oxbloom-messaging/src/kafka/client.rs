@@ -1,6 +1,8 @@
 //! The `librdkafka` configuration, [`TlsMaterial`] and the connection check.
 
 use std::fmt;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use oxbloom_config::Secret;
@@ -8,6 +10,7 @@ use rdkafka::ClientConfig;
 use rdkafka::client::ClientContext;
 use rdkafka::config::RDKafkaLogLevel;
 use rdkafka::consumer::{BaseConsumer, Consumer, ConsumerContext};
+use rdkafka::error::RDKafkaErrorCode;
 
 use super::{KafkaError, KafkaSettings, SaslMechanism};
 
@@ -147,13 +150,21 @@ fn client_config_in(
 /// Sends the log of `librdkafka` to `tracing`, with the password taken out of every line.
 pub(crate) struct LogContext {
     password: Option<Secret<String>>,
+    /// Set when a broker refuses the TLS or SASL handshake. Shared with the owner of the
+    /// client, which clears it when a broker confirms something.
+    refused: Arc<AtomicBool>,
 }
 
 impl LogContext {
     pub(crate) fn new(settings: &KafkaSettings) -> Self {
         Self {
             password: settings.sasl.as_ref().map(|sasl| sasl.password.clone()),
+            refused: Arc::default(),
         }
+    }
+
+    pub(crate) fn refused(&self) -> Arc<AtomicBool> {
+        self.refused.clone()
     }
 
     fn scrub(&self, text: &str) -> String {
@@ -189,6 +200,12 @@ impl ClientContext for LogContext {
     }
 
     fn error(&self, error: rdkafka::error::KafkaError, reason: &str) {
+        if matches!(
+            error.rdkafka_error_code(),
+            Some(RDKafkaErrorCode::Authentication | RDKafkaErrorCode::SSL)
+        ) {
+            self.refused.store(true, Ordering::Relaxed);
+        }
         let reason = self.scrub(reason);
         tracing::error!(target: "librdkafka", "{error}: {reason}");
     }
@@ -234,6 +251,16 @@ pub fn check_settings(settings: &KafkaSettings, tls: &TlsMaterial) -> Result<(),
     Ok(())
 }
 
+/// The error for a client that cannot be built. The library's error text is dropped: it can
+/// quote a property value.
+pub(crate) fn creation_error(tls: bool) -> KafkaError {
+    if tls {
+        KafkaError::Tls
+    } else {
+        KafkaError::Connect
+    }
+}
+
 /// Asks the cluster of `settings` for its metadata: whether it is reachable and accepts the
 /// credentials and the TLS configuration.
 ///
@@ -275,15 +302,9 @@ pub async fn check_connection(
     let (timeout, encrypted) = (settings.connect_timeout, settings.tls);
     // Creating a client, asking and destroying it all block.
     tokio::task::spawn_blocking(move || {
-        // The library's error text is dropped: it can quote a property value.
-        let consumer: BaseConsumer<LogContext> =
-            config.create_with_context(context).map_err(|_| {
-                if encrypted {
-                    KafkaError::Tls
-                } else {
-                    KafkaError::Connect
-                }
-            })?;
+        let consumer: BaseConsumer<LogContext> = config
+            .create_with_context(context)
+            .map_err(|_| creation_error(encrypted))?;
         let answer = consumer.fetch_metadata(None, timeout);
         // Serves the queued log lines of the attempt, which the destroyed client would lose.
         // A poll serves one event and returns `None` for it, so `None` is no sign of the end.
