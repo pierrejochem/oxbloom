@@ -2602,7 +2602,7 @@ dependencies = [
  "oxbloom-config",
  "oxbloom-core",
  "oxbloom-di",
- "p12-keystore 0.4.1",
+ "p12-keystore 0.4.3",
  "pem-rfc7468 1.0.0",
  "rcgen",
  "rustls",
@@ -2740,9 +2740,9 @@ dependencies = [
 
 [[package]]
 name = "p12-keystore"
-version = "0.4.1"
+version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c2ed4fa0ec7ec58b657d4184680c57da9e203e97771d29a566028869a5193e0"
+checksum = "3e3deca284d37ac9cda576fccec53919f8d7932c58af3f81ae4632e922c9bff7"
 dependencies = [
  "cbc 0.2.1",
  "cms 0.3.0-rc.2",
@@ -3036,6 +3036,7 @@ dependencies = [
  "der 0.8.3",
  "pbkdf2 0.13.0",
  "scrypt 0.12.0",
+ "sha1 0.11.0",
  "sha2 0.11.1",
  "spki 0.8.1",
 ]
