@@ -436,13 +436,19 @@ async fn kafka_conformance_a_failed_record_is_not_passed() {
                 }
             })
         };
-        let listening = container(settings(&group), listener);
+        // It waits for its next run until the stop, which does not wait for that.
+        let mut waiting = settings(&group);
+        waiting.retry_delay = LIMIT * 10;
+        let listening = container(waiting, listener);
         listening.start().await.unwrap();
         eventually("the record fails", || seen.values().contains(&2)).await;
         tokio::time::sleep(QUIET).await;
         assert!(!seen.values().contains(&3), "{:?}", seen.values());
         assert!(listening.is_subscribed());
+        let stopped = Instant::now();
         listening.stop().await;
+        assert!(stopped.elapsed() < Duration::from_secs(5));
+        assert_eq!(seen.values(), [0, 1, 2]);
         assert_eq!(rest_of(&group, &topic.name).await, [2, 3]);
         topic.delete().await;
     }

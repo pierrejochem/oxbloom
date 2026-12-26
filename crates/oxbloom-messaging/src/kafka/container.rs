@@ -12,8 +12,8 @@ use tokio::task::JoinSet;
 
 use super::consumer::Member;
 use super::listener::Handler;
-use super::topics::{check_name, prepare};
-use super::{KafkaError, KafkaSettings, Listener, TlsMaterial};
+use super::topics::{check_name, dead_letter_topic, prepare};
+use super::{KafkaError, KafkaSettings, KafkaTemplate, Listener, TlsMaterial};
 
 /// The tracing target of every event of the container.
 pub(super) const TARGET: &str = "oxbloom::kafka";
@@ -23,16 +23,17 @@ pub(super) const TARGET: &str = "oxbloom::kafka";
 pub(super) const FIRST_DELAY: Duration = Duration::from_millis(200);
 pub(super) const MAX_DELAY: Duration = Duration::from_secs(30);
 
-/// The stop deadline when `shutdown-timeout` is too large to add to now: thirty years.
-const FAR_FUTURE: Duration = Duration::from_secs(60 * 60 * 24 * 365 * 30);
+/// What is added to now instead of a configured time that is too large for it: thirty years.
+pub(super) const FAR_FUTURE: Duration = Duration::from_secs(60 * 60 * 24 * 365 * 30);
 
 /// Runs [`Listener`]s as consumers of the group `kafka.group-id`.
 ///
 /// Each listener has as many consumers as its [`concurrency`](Listener::concurrency). A
 /// consumer is an OS thread that runs one handler at a time, on the Tokio runtime that
 /// [`start`](Self::start) was called in. The records of a partition run in order, and an offset
-/// is committed only after its handler returned `Ok`. While a handler runs, however long, the
-/// consumer stays in the group.
+/// is committed only after its handler returned `Ok` or the record is in the dead-letter topic;
+/// [`Listener::new`] tells what happens to a record that fails. While a handler runs or a record
+/// waits for its next run, however long, the consumer stays in the group.
 ///
 /// When a partition moves to another consumer, its running handler is waited for, up to
 /// `kafka.shutdown-timeout`. After that the handler is left to finish, its result is ignored and
@@ -90,6 +91,8 @@ type Seat = (Arc<Subscription>, Arc<AtomicBool>);
 pub(super) struct Shared {
     pub(super) settings: KafkaSettings,
     pub(super) tls: TlsMaterial,
+    /// Publishes the dead-letter copies. It connects with the first one.
+    pub(super) dead_letters: KafkaTemplate,
     members: Vec<Seat>,
     /// The deadline of `stop`, once it was called.
     stopping: watch::Sender<Option<Instant>>,
@@ -100,6 +103,8 @@ pub(super) struct Shared {
 pub(super) struct Subscription {
     pub(super) name: String,
     pub(super) topic: String,
+    /// The dead-letter topic, unless `topic` is one.
+    pub(super) dead_letters: Option<String>,
     pub(super) handler: Handler,
 }
 
@@ -154,6 +159,7 @@ impl ListenerContainer {
         for listener in listeners {
             let subscription = Arc::new(Subscription {
                 name: listener.name,
+                dead_letters: dead_letter_topic(&listener.topic),
                 topic: listener.topic,
                 handler: listener.handler,
             });
@@ -269,7 +275,8 @@ impl ListenerContainer {
 
     /// Stops to consume, for good. It starts no new handler, waits up to
     /// `kafka.shutdown-timeout` for the running ones, commits what is done and leaves the group.
-    /// The handlers that still run then are aborted, and their records come again.
+    /// The handlers that still run then are aborted, and their records come again. So do the
+    /// records that wait for their next run.
     ///
     /// It returns within `kafka.shutdown-timeout`, also when the cluster does not answer; the
     /// consumers then end in the background. A second call waits for the first.
@@ -295,15 +302,17 @@ impl ListenerContainer {
         let Some(running) = running.as_mut() else {
             return;
         };
-        let left = self.shared.stop_deadline().unwrap_or(deadline);
-        let left = left.saturating_duration_since(Instant::now());
-        match tokio::time::timeout(left, running.ended.recv()).await {
+        let deadline = self.shared.stop_deadline().unwrap_or(deadline);
+        let left = || deadline.saturating_duration_since(Instant::now());
+        match tokio::time::timeout(left(), running.ended.recv()).await {
             Ok(_) => tracing::info!(target: TARGET, "Kafka listeners stopped"),
             Err(_) => tracing::warn!(
                 target: TARGET,
                 "Kafka listeners are still leaving the group at the end of the shutdown timeout"
             ),
         }
+        // Without time left it goes on in the background.
+        let _ = tokio::time::timeout(left(), self.shared.dead_letters.close()).await;
     }
 
     /// Whether every consumer has joined the group, as far as this side knows. False before
@@ -352,6 +361,7 @@ impl fmt::Debug for ListenerContainer {
 impl Shared {
     pub(super) fn new(settings: KafkaSettings, tls: TlsMaterial, members: Vec<Seat>) -> Self {
         Self {
+            dead_letters: KafkaTemplate::for_dead_letters(settings.clone(), tls.clone()),
             settings,
             tls,
             members,

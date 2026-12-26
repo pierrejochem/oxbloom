@@ -6,14 +6,19 @@
 // Each test binary uses a part of this module.
 #![allow(dead_code)]
 
+use std::ffi::CStr;
+use std::ptr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rdkafka::ClientConfig;
-use rdkafka::admin::{AdminClient, AdminOptions, NewTopic, ResourceSpecifier, TopicReplication};
+use rdkafka::admin::{
+    AdminClient, AdminOptions, AlterConfig, NewTopic, ResourceSpecifier, TopicReplication,
+};
+use rdkafka::bindings::{self, rd_kafka_headers_t, rd_kafka_resp_err_t};
 use rdkafka::client::DefaultClientContext;
 use rdkafka::consumer::{BaseConsumer, Consumer};
-use rdkafka::message::{Message, OwnedMessage};
+use rdkafka::message::{BorrowedHeaders, Message, OwnedHeaders, OwnedMessage};
 use rdkafka::producer::{FutureProducer, FutureRecord};
 use rdkafka::{Offset, TopicPartitionList};
 use tokio::net::{TcpListener, TcpStream};
@@ -71,7 +76,11 @@ impl Topic {
 
     /// Creates a topic with the topic configuration `config`.
     pub async fn create_with(partitions: i32, config: &[(&str, &str)]) -> Self {
-        let name = unique_topic();
+        Self::create_named(unique_topic(), partitions, config).await
+    }
+
+    /// Creates the topic `name`.
+    pub async fn create_named(name: String, partitions: i32, config: &[(&str, &str)]) -> Self {
         let mut topic = NewTopic::new(&name, partitions, TopicReplication::Fixed(1));
         for (key, value) in config {
             topic = topic.set(key, value);
@@ -81,6 +90,33 @@ impl Topic {
             result.unwrap();
         }
         Self { name, partitions }
+    }
+
+    /// A topic with one partition that the tested code created or will create.
+    pub fn declared(name: String) -> Self {
+        let partitions = 1;
+        Self { name, partitions }
+    }
+
+    /// Publishes a record with any key, body and headers to partition 0. The body is compressed,
+    /// so it may be larger than the topic takes.
+    pub async fn publish_bytes(
+        &self,
+        key: Option<&[u8]>,
+        body: Option<&[u8]>,
+        headers: OwnedHeaders,
+    ) {
+        let producer: FutureProducer = config()
+            .set("message.max.bytes", "50000000")
+            .set("compression.type", "zstd")
+            .create()
+            .unwrap();
+        let mut record = FutureRecord::<[u8], [u8]>::to(&self.name).partition(0);
+        (record.key, record.payload) = (key, body);
+        producer
+            .send(record.headers(headers), TIMEOUT)
+            .await
+            .unwrap();
     }
 
     /// Publishes `body` to `partition`.
@@ -148,6 +184,82 @@ pub async fn topic_config(name: &str, key: &str) -> String {
         .remove(0)
         .unwrap();
     described.get(key).unwrap().value.clone().unwrap()
+}
+
+/// Sets the configuration of the topic `name` to `value` for `key` and the default for the rest.
+pub async fn set_topic_config(name: &str, key: &str, value: &str) {
+    let config = AlterConfig::new(ResourceSpecifier::Topic(name)).set(key, value);
+    for result in admin()
+        .alter_configs([&config], &AdminOptions::new())
+        .await
+        .unwrap()
+    {
+        result.unwrap();
+    }
+}
+
+/// The name and the value of a header.
+pub type RawHeader = (Vec<u8>, Option<Vec<u8>>);
+
+/// `rdkafka` hands out headers as references that are the pointer of `librdkafka`.
+fn native(headers: &OwnedHeaders) -> *mut rd_kafka_headers_t {
+    ptr::from_ref::<BorrowedHeaders>(headers.as_borrowed())
+        .cast_mut()
+        .cast()
+}
+
+/// Headers with any bytes as their names, which `rdkafka` offers only for UTF-8.
+pub fn raw_headers(headers: &[RawHeader]) -> OwnedHeaders {
+    let made = OwnedHeaders::new();
+    for (name, value) in headers {
+        let (bytes, length) = match value {
+            Some(value) => (value.as_ptr(), value.len()),
+            None => (ptr::null(), 0),
+        };
+        // SAFETY: the pointers and lengths are of live slices, which are copied, and `made` is
+        // alive and used by this thread alone.
+        let error = unsafe {
+            bindings::rd_kafka_header_add(
+                native(&made),
+                name.as_ptr().cast(),
+                name.len() as isize,
+                bytes.cast(),
+                length as isize,
+            )
+        };
+        assert_eq!(error, rd_kafka_resp_err_t::RD_KAFKA_RESP_ERR_NO_ERROR);
+    }
+    made
+}
+
+/// The headers of `record` in their order, byte for byte.
+pub fn headers_of(record: &OwnedMessage) -> Vec<RawHeader> {
+    let Some(headers) = record.headers() else {
+        return Vec::new();
+    };
+    let mut read = Vec::new();
+    loop {
+        let (mut name, mut value, mut length) = (ptr::null(), ptr::null(), 0);
+        // SAFETY: `headers` is alive, and an index past the end is answered with an error.
+        let error = unsafe {
+            bindings::rd_kafka_header_get_all(
+                native(headers),
+                read.len(),
+                &mut name,
+                &mut value,
+                &mut length,
+            )
+        };
+        if error != rd_kafka_resp_err_t::RD_KAFKA_RESP_ERR_NO_ERROR {
+            return read;
+        }
+        // SAFETY: without an error both belong to `headers`: a C string and `length` bytes.
+        read.push(unsafe {
+            let value = (!value.is_null())
+                .then(|| std::slice::from_raw_parts(value.cast::<u8>(), length).to_vec());
+            (CStr::from_ptr(name).to_bytes().to_vec(), value)
+        });
+    }
 }
 
 /// Deletes topics that the tested code created.

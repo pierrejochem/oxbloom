@@ -20,6 +20,9 @@ const MAX_PROPAGATION: Duration = Duration::from_secs(30);
 /// The longest `message.timeout.ms` that `librdkafka` takes.
 const MAX_MESSAGE_TIMEOUT_MS: u128 = i32::MAX as u128;
 
+/// The largest `message.max.bytes` that `librdkafka` takes.
+const MAX_MESSAGE_BYTES: &str = "1000000000";
+
 /// A producer and what its context has seen.
 #[derive(Clone)]
 struct Handle {
@@ -55,6 +58,8 @@ struct Handle {
 pub struct KafkaTemplate {
     settings: KafkaSettings,
     tls: TlsMaterial,
+    /// Whether it publishes copies of records that a topic has taken.
+    copies: bool,
     handle: Mutex<Option<Handle>>,
 }
 
@@ -82,7 +87,17 @@ impl KafkaTemplate {
         Self {
             settings,
             tls,
+            copies: false,
             handle: Mutex::new(None),
+        }
+    }
+
+    /// A publisher of dead-letter copies. It leaves the limit of the size to the topic, and
+    /// compresses, because the topic of the record may have taken it only compressed.
+    pub(crate) fn for_dead_letters(settings: KafkaSettings, tls: TlsMaterial) -> Self {
+        Self {
+            copies: true,
+            ..Self::new(settings, tls)
         }
     }
 
@@ -294,6 +309,14 @@ impl KafkaTemplate {
                 "topic.metadata.propagation.max.ms",
                 (timeout / 2).min(MAX_PROPAGATION).as_millis().to_string(),
             );
+        if self.copies {
+            config
+                // For the size before the compression.
+                .set("message.max.bytes", MAX_MESSAGE_BYTES)
+                .set("compression.type", "zstd")
+                // The topic limits the size of a batch, not of a record.
+                .set("batch.num.messages", "1");
+        }
         let context = LogContext::new(&self.settings);
         let refused = context.refused();
         let encrypted = self.settings.tls;

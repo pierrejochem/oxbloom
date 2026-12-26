@@ -96,6 +96,11 @@ impl Record {
         Self(Arc::new(message))
     }
 
+    /// Everything of it, also what the public methods do not tell apart.
+    pub(crate) fn message(&self) -> &OwnedMessage {
+        &self.0
+    }
+
     /// The bytes of the record; empty for a record without a body, as a compacted topic has
     /// them to mark a deletion.
     ///
@@ -239,9 +244,30 @@ impl Listener {
     /// A listener that calls `handler` for each record of `topic`. `name` identifies it in log
     /// events.
     ///
-    /// The records of a partition run one after another. After `Ok` the offset is committed.
-    /// After an error or a panic it is not, and the partition stops there; its record comes
-    /// again when the partition is assigned anew, as after a restart.
+    /// The records of a partition run one after another, and the offset of a record is committed
+    /// when it is done:
+    ///
+    /// - After `Ok`.
+    /// - After an error or a panic the record runs again after `kafka.retry.delay`, up to
+    ///   `kafka.retry.attempts` runs in total. Then it is copied to the dead-letter topic
+    ///   `<topic>.dlq` and is done when the cluster has confirmed the copy.
+    /// - After [`HandlerError::Decode`] it is copied at once. Return it for a record without a
+    ///   body as well when the handler needs one; [`Record::body`] is then empty.
+    ///
+    /// Until then its partition waits; the other partitions go on. The copy has the same key,
+    /// body and headers, and in addition the headers `x-oxbloom-original-topic`,
+    /// `x-oxbloom-original-partition` and `x-oxbloom-original-offset`. It does not have the text
+    /// of the error. A copy that fails, as when the dead-letter topic does not take the size, is
+    /// repeated after pauses that grow from `kafka.retry.delay` to 30 seconds; the handler does
+    /// not run again for it.
+    ///
+    /// A `topic` that ends in `.dlq` has no dead-letter topic. A record whose handler fails there
+    /// runs again until it succeeds, after pauses that grow in the same way. One that does not
+    /// decode is logged as an error and skipped; it stays stored in the topic.
+    ///
+    /// The runs are counted in memory. When the partition moves to another consumer or the
+    /// application restarts, a record that is not done starts again with its first run. A copy
+    /// can be there twice, after that or when its confirmation did not arrive in time.
     ///
     /// # Examples
     ///

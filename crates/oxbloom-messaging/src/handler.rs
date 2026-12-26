@@ -5,8 +5,8 @@ use std::fmt;
 /// Why a handler did not process a message.
 ///
 /// An AMQP message is then dead-lettered, or, on a queue whose name ends in `.dlq`, put back. A
-/// job that [`Failed`](Self::Failed) runs again while it has attempts left. The offset of a Kafka
-/// record is not committed.
+/// job that [`Failed`](Self::Failed) runs again while it has attempts left. So does a Kafka
+/// record, which then goes to the dead-letter topic.
 ///
 /// # Examples
 ///
@@ -24,7 +24,7 @@ use std::fmt;
 #[non_exhaustive]
 pub enum HandlerError {
     /// The body is not what the handler expects. It carries no detail, because a decoder's
-    /// error can quote the body. A job is not tried again after it.
+    /// error can quote the body. A job or a Kafka record is not tried again after it.
     Decode,
     /// The handler failed. The text is logged with the name of the listener, so it must not
     /// contain a secret or the message.
