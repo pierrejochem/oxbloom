@@ -42,11 +42,15 @@ When the queue name is only known at run time, implement the trait by hand:
 ```rust
 impl Job for Cleanup {
     fn queue() -> String {
-        format!("cleanup-{}", std::process::id())
+        // Set once per deployment, so every process of it gives the same name.
+        let env = std::env::var("DEPLOY_ENV").unwrap_or_else(|_| "dev".into());
+        format!("cleanup-{env}")
     }
     // `attempts` has a default of 5.
 }
 ```
+
+**`queue()` must return the same name on every call, in every process of the application and after a restart.** Take the name from something stable, such as a tenant or an environment, never from a process id, the time or a random value. Otherwise the workers listen on another queue than the one the jobs were published to, and the waiting jobs stay there.
 
 A hand-written `attempts` of 0 counts as 1.
 
@@ -115,6 +119,10 @@ The n-th failed run waits the n-th value, and the last value repeats. The list m
 
 The original job is acknowledged only after the broker confirmed the publish to the wait queue. **When that publish fails, the worker holds the job and publishes again**, after pauses that grow from 200 ms to 30 s. The handler does not run again for this. The held job keeps its concurrency slot, so with `concurrency = 1` the queue stops meanwhile. The hold ends when a publish succeeds, when the application stops, or when the broker takes the delivery back (a lost connection, or the broker's consumer timeout of 30 minutes by default). In the last two cases the job comes again with the same attempt number. A warning is logged for each failed publish. Health does not turn `DOWN` for a held job.
 
+A retry publish that times out may still have arrived. The worker publishes again, so several copies of the job can wait, and each of them runs.
+
+**The consumer timeout is not limited to the job that reached it.** The broker closes the channel, and all listeners and job handlers of the application reconnect. No failure is needed for this: a prefetched job waits unacknowledged behind the running ones, and `amqp.prefetch` is 10 by default. With `concurrency = 1`, jobs that take more than about 3 minutes can therefore reach the timeout. For long jobs, set a low `amqp.prefetch`, such as 1; it is raised to `concurrency` where it is lower, and it applies to all listeners. A single run that takes longer than the timeout hits it with any prefetch. See [AMQP messaging](35-amqp.md).
+
 The attempt number travels in the header `x-oxbloom-attempt`. A message without a usable header is attempt 1. The retried message carries only this header: headers that the producer set are not kept.
 
 ## Delivery
@@ -130,7 +138,9 @@ Recovery, startup and shutdown are [those of the listeners](35-amqp.md#startup-a
 
 ## Dead letters
 
-A job goes to `<queue>.dlq` after its last failed run, or at once when its body is not a job. Oxbloom has no call to run dead jobs again. A listener on the dead-letter queue can do it:
+A job goes to `<queue>.dlq` after its last failed run, or at once when its body is not a job. Without a listener on that queue the jobs stay there. The queue has no length or delivery limit, so watch it.
+
+Oxbloom has no call to run dead jobs again. After you have fixed the cause, a listener on the dead-letter queue can do it. **Deploy it for that one run only, and remove it afterwards:**
 
 ```rust
 #[amqp_listener(queue = "mail.dlq")]
@@ -139,7 +149,12 @@ async fn again(&self, job: SendWelcomeMail) -> Result<(), AmqpError> {
 }
 ```
 
-Without such a listener the jobs stay in the queue, which has no length or delivery limit, so watch it.
+Left in place, this listener makes endless loops:
+
+- A job that still fails uses up its attempts, returns to `mail.dlq`, is enqueued again at attempt 1 and runs forever.
+- A body that is not a `SendWelcomeMail` fails in the listener on `mail.dlq` itself. A message that fails on a dead-letter queue is put back, so it is delivered again and again. Remove such messages by hand.
+
+A job that you move by hand from `mail.dlq` to `mail` keeps its `x-oxbloom-attempt` header. It gets one run, and when that run fails it is dead again.
 
 ## Queue names
 

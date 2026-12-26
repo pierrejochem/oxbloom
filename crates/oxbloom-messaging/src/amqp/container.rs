@@ -243,9 +243,10 @@ impl ListenerContainer {
     ///
     /// The outcomes are `success`; `retry`, a failed run whose job is on a wait queue; `dead`,
     /// a failed last run; and `invalid`, a body that is not a job, for which nothing runs.
-    /// A job that comes again, as after a stop or a lost connection, is not counted until it is
-    /// settled. Other listeners record nothing. No tag holds a part of a message, and a meter
-    /// that the registry refuses is left out.
+    /// The counts are of handled deliveries, not of jobs. A delivery that is abandoned, as at a
+    /// stop, is not counted. A job whose acknowledgement is lost, as with a lost connection,
+    /// comes again and can count twice. Other listeners record nothing. No tag holds a part of
+    /// a message, and a meter that the registry refuses is left out.
     ///
     /// Call it before [`start`](Self::start). The first registry stays.
     ///
@@ -767,6 +768,7 @@ impl Retry {
             tracing::warn!(
                 target: TARGET,
                 listener = subscription.name.as_str(),
+                queue = %queue,
                 error = %error,
                 "the retry of a job could not be published; the job is kept"
             );

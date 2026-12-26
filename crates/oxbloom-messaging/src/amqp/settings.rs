@@ -110,7 +110,7 @@ fn retry_delays(value: Option<Vec<Duration>>) -> Result<Vec<Duration>, ConfigErr
     if delays.is_empty() || !delays.iter().all(|delay| range.contains(delay)) {
         return Err(ConfigError::invalid(
             "amqp.jobs.retry-delays",
-            "must be a list of delays of 1ms to 4294967295ms each",
+            "must be a non-empty list of delays of 1ms to 4294967295ms each",
         ));
     }
     Ok(delays)

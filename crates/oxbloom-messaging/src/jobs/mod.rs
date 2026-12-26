@@ -48,7 +48,9 @@ pub use oxbloom_macros::Job;
 ///
 /// impl Job for Cleanup {
 ///     fn queue() -> String {
-///         format!("cleanup-{}", std::process::id())
+///         // Set once per deployment, so every process of it gives the same name.
+///         let env = std::env::var("DEPLOY_ENV").unwrap_or_else(|_| "dev".into());
+///         format!("cleanup-{env}")
 ///     }
 /// }
 ///
@@ -56,6 +58,9 @@ pub use oxbloom_macros::Job;
 /// ```
 pub trait Job: Serialize + DeserializeOwned + Send + Sync + 'static {
     /// The queue of the job. It must not end in `.dlq`.
+    ///
+    /// It must return the same name on every call, in every process of the application and
+    /// after a restart: the producers publish to it and the workers subscribe to it.
     ///
     /// # Examples
     ///

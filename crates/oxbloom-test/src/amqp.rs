@@ -21,8 +21,8 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(10);
 ///
 /// `make test-db` starts such a broker. Tests share it: each queue has a unique name, and
 /// [`close`](TestRabbit::close) deletes only the queues that [`queue`](TestRabbit::queue) and
-/// [`job_queue`](TestRabbit::job_queue) named, with their dead-letter and wait queues. The URL can hold a password, so neither `Debug` nor any
-/// message of this type shows it.
+/// [`job_queue`](TestRabbit::job_queue) named, with their dead-letter and wait queues. The URL
+/// can hold a password, so neither `Debug` nor any message of this type shows it.
 ///
 /// Call `close` at the end of a test, after the listeners have stopped. There is no cleanup on
 /// drop, so a test that panics before `close` leaves its queues on the broker. Exchanges are not
@@ -159,8 +159,8 @@ impl TestRabbit {
 
     /// Deletes every queue that [`queue`](TestRabbit::queue) and
     /// [`job_queue`](TestRabbit::job_queue) named, its `<queue>.dlq` and the wait queues of its
-    /// delays, within ten seconds; one that does not exist is no failure. A failure is reported on stderr with
-    /// a fixed text and the queue names, never with the URL.
+    /// delays, within ten seconds; one that does not exist is no failure. A failure is reported
+    /// on stderr with a fixed text and the queue names, never with the URL.
     ///
     /// # Examples
     ///
