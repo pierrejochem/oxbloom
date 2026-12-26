@@ -18,6 +18,8 @@ pub(crate) struct Topology {
     dead_letter: Option<ShortString>,
     /// The exchange and the routing key.
     binding: Option<(ShortString, ShortString)>,
+    /// The wait queues of a job's queue with their TTL in milliseconds, one per delay.
+    waits: Vec<(ShortString, u32)>,
 }
 
 impl Topology {
@@ -41,8 +43,41 @@ impl Topology {
                 Some((exchange, routing_key)) => Some((name(exchange)?, name(routing_key)?)),
                 None => None,
             },
+            waits: Vec::new(),
         })
     }
+
+    /// The queues of the jobs on `queue`: itself, its dead-letter queue and one wait queue for
+    /// each distinct delay. It refuses what `new` refuses, a dead-letter queue, and a delay
+    /// that is not 1 to `u32::MAX` milliseconds.
+    pub(crate) fn job(queue: &str, delays: &[Duration]) -> Result<Self, AmqpError> {
+        let name = |name: String| ShortString::try_new(name).map_err(|_| AmqpError::Declaration);
+        if queue.is_empty() || is_dead_letter_queue(queue) {
+            return Err(AmqpError::Declaration);
+        }
+        let mut waits: Vec<(ShortString, u32)> = Vec::new();
+        for delay in delays {
+            let ttl = u32::try_from(delay.as_millis()).map_err(|_| AmqpError::Declaration)?;
+            if ttl == 0 {
+                return Err(AmqpError::Declaration);
+            }
+            if waits.iter().all(|(_, other)| *other != ttl) {
+                waits.push((name(wait_queue_name(queue, *delay))?, ttl));
+            }
+        }
+        Ok(Self {
+            queue: name(queue.to_string())?,
+            dead_letter: Some(name(format!("{queue}{DEAD_LETTER_SUFFIX}"))?),
+            binding: None,
+            waits,
+        })
+    }
+}
+
+/// The name of the queue on which a failed job of `queue` waits for `delay`. The delay is in
+/// the name, so another setting never clashes with a queue that exists.
+pub(crate) fn wait_queue_name(queue: &str, delay: Duration) -> String {
+    format!("{queue}.retry.{}", delay.as_millis())
 }
 
 pub(crate) fn is_dead_letter_queue(queue: &str) -> bool {
@@ -65,6 +100,10 @@ pub(crate) async fn declare(
             declare_queue(&channel, queue, arguments(dead_letter), limit).await?;
         } else {
             declare_queue(&channel, queue, dead_letter_arguments(), limit).await?;
+        }
+        // After the queue they give their messages back to.
+        for (wait, ttl) in &topology.waits {
+            declare_queue(&channel, wait, wait_arguments(queue, *ttl), limit).await?;
         }
         if let Some((exchange, routing_key)) = &topology.binding {
             let options = ExchangeDeclareOptions {
@@ -98,6 +137,19 @@ fn arguments(dead_letter: &ShortString) -> FieldTable {
         ("x-queue-type", text("quorum")),
         ("x-dead-letter-exchange", text("")),
         ("x-dead-letter-routing-key", text(dead_letter.as_str())),
+        ("x-dead-letter-strategy", text("at-least-once")),
+        ("x-overflow", text("reject-publish")),
+    ])
+}
+
+/// The arguments of a wait queue: a message stays for `ttl` milliseconds and then goes back to
+/// `queue`, which it does not leave before `queue` has confirmed it.
+fn wait_arguments(queue: &ShortString, ttl: u32) -> FieldTable {
+    table([
+        ("x-queue-type", text("quorum")),
+        ("x-message-ttl", AMQPValue::LongLongInt(ttl.into())),
+        ("x-dead-letter-exchange", text("")),
+        ("x-dead-letter-routing-key", text(queue.as_str())),
         ("x-dead-letter-strategy", text("at-least-once")),
         ("x-overflow", text("reject-publish")),
     ])
@@ -149,4 +201,32 @@ pub(crate) async fn answer<T>(
         .await
         .map_err(|_| AmqpError::Timeout)?
         .map_err(|_| error)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::{Topology, wait_queue_name};
+
+    #[test]
+    fn a_wait_queue_is_named_by_its_delay_in_milliseconds() {
+        let name = wait_queue_name("mail", Duration::from_secs(10));
+        assert_eq!(name, "mail.retry.10000");
+    }
+
+    #[test]
+    fn equal_delays_give_one_wait_queue() {
+        let delays = [10, 60, 10, 60].map(Duration::from_secs);
+        let topology = Topology::job("mail", &delays).unwrap();
+        let waits: Vec<_> = topology
+            .waits
+            .iter()
+            .map(|(name, ttl)| (name.as_str(), *ttl))
+            .collect();
+        assert_eq!(
+            waits,
+            [("mail.retry.10000", 10_000), ("mail.retry.60000", 60_000)]
+        );
+    }
 }

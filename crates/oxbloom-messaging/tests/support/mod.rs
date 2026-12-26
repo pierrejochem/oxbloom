@@ -196,6 +196,36 @@ impl Broker {
         name
     }
 
+    /// Lets `cleanup` delete `queue`, which the code under test declares.
+    pub fn delete_later(&self, queue: &str) {
+        self.queues.lock().unwrap().push(queue.to_string());
+    }
+
+    /// The messages that wait on `queue`. It panics when there is no such queue.
+    pub async fn message_count(&self, queue: &str) -> u32 {
+        let options = QueueDeclareOptions {
+            passive: true,
+            ..QueueDeclareOptions::default()
+        };
+        self.channel
+            .queue_declare(queue.into(), options, FieldTable::default())
+            .await
+            .unwrap()
+            .message_count()
+    }
+
+    /// Declares the durable `queue` again; it panics when it has other arguments.
+    pub async fn assert_arguments(&self, queue: &str, arguments: FieldTable) {
+        let options = QueueDeclareOptions {
+            durable: true,
+            ..QueueDeclareOptions::default()
+        };
+        self.channel
+            .queue_declare(queue.into(), options, arguments)
+            .await
+            .unwrap_or_else(|error| panic!("{queue}: {error}"));
+    }
+
     /// Sends `body` to `queue`, without a confirmation.
     pub async fn publish(&self, queue: &str, body: &[u8], headers: FieldTable) {
         let options = BasicPublishOptions::default();

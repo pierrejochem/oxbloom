@@ -1,8 +1,12 @@
-//! Typed background jobs on AMQP: a job is a value of a type that implements [`Job`].
+//! Typed background jobs on AMQP: a job is a value of a type that implements [`Job`], and
+//! [`Jobs`] enqueues it.
+
+mod enqueue;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+pub use enqueue::Jobs;
 pub use oxbloom_macros::Job;
 
 /// A background job: a serializable value with the queue it goes to and the number of times

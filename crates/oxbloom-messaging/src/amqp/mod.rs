@@ -20,9 +20,9 @@
 //! # }
 //! ```
 
-mod connection;
+pub(crate) mod connection;
 mod container;
-mod declare;
+pub(crate) mod declare;
 mod error;
 mod listener;
 mod settings;
