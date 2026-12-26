@@ -140,7 +140,8 @@ async fn a_consumer_with_a_fatal_error_is_replaced() {
             async { Ok(()) }
         }
     });
-    // The partition is free when the session of the first consumer ends.
+    // It limits the session as well. The mock cluster waits for about a session before it answers
+    // a join that follows a leave.
     let container = container(settings.clone(), vec![listener])
         .unwrap()
         .with_max_poll_interval(Duration::from_secs(6));

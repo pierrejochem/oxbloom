@@ -39,9 +39,9 @@ const FAR_FUTURE: Duration = Duration::from_secs(60 * 60 * 24 * 365 * 30);
 /// its record runs again on the other consumer. A new group starts at the earliest record.
 ///
 /// `librdkafka` connects again after a lost connection. A consumer that ends with a fatal error
-/// is replaced, after pauses that grow from 200 ms to 30 s. Its idle client stays in memory until
-/// the process ends, because `librdkafka` cannot close it, and its partitions can take until the
-/// end of its session, 45 seconds, to move.
+/// is replaced, after pauses that grow from 200 ms to 30 s. It leaves the group first, so its
+/// partitions need not wait for a time limit when the cluster answers. Its idle client stays in
+/// memory until the process ends, because `librdkafka` cannot close it.
 ///
 /// Dropping the container ends the consumers without waiting and aborts the handlers. Events use
 /// the target `oxbloom::kafka`; neither they nor the `Debug` output contain a password or a part

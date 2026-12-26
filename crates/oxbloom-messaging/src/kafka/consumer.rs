@@ -36,6 +36,11 @@ const TICK: Duration = Duration::from_millis(100);
 /// How many events are served in a tick while a handler runs. A poll serves one event.
 const EVENTS_PER_TICK: usize = 20;
 
+/// How long a consumer that had a fatal error is polled so that it leaves the group, normally
+/// and while the container stops. A cluster that answers needs some milliseconds.
+const LEAVE_TIME: Duration = Duration::from_secs(2);
+const LEAVE_TIME_AT_STOP: Duration = Duration::from_millis(300);
+
 /// A partition whose queue has reached one of these is paused at the next tick, and flows again
 /// when half of it is left. A pause makes `librdkafka` drop what it has fetched ahead, and after
 /// one it can take a second until it fetches again, so a pause for every handler would hold up
@@ -205,11 +210,7 @@ impl Member {
                     }
                     // It can also fail while it drains.
                     if failure.is_some() || consumer.client().fatal_error().is_some() {
-                        // Leaks the client. `librdkafka` 2.16 never finishes closing one that
-                        // had a fatal error, and spins on a core while it tries. Left alone it
-                        // is idle and sends no heartbeat, so the brokers give its partitions to
-                        // others when its session ends. Without a poll it calls nothing here.
-                        std::mem::forget(consumer);
+                        self.discard(consumer);
                     } else {
                         // Commits what is stored and leaves the group.
                         drop(consumer);
@@ -238,6 +239,28 @@ impl Member {
         }
         // Stopped between two consumers: a handler of the last one can still run.
         self.drain(None);
+    }
+
+    /// Leaves the group with a consumer that had a fatal error, and leaks its client.
+    ///
+    /// `librdkafka` 2.16 never finishes closing such a client, and spins on a core while it
+    /// tries. Left alone, the client is idle, but it goes on with its heartbeats and so keeps
+    /// its partitions until `max.poll.interval.ms` has passed. That is why it leaves first.
+    fn discard(&self, consumer: GroupConsumer) {
+        // Nothing can be committed, so the revoke has no handler to wait for.
+        self.abandon();
+        consumer.unsubscribe();
+        // The polls serve the revoke, and the client then leaves by itself.
+        let since = Instant::now();
+        let limit = || match self.shared.stops() {
+            true => LEAVE_TIME_AT_STOP,
+            false => LEAVE_TIME,
+        };
+        while since.elapsed() < limit() && !self.left(TICK).is_zero() {
+            let _ = consumer.poll(self.left(TICK));
+        }
+        // Without a poll it calls nothing of this consumer any more.
+        std::mem::forget(consumer);
     }
 
     fn connect(&self) -> KafkaResult<GroupConsumer> {
@@ -624,6 +647,7 @@ mod tests {
     use rdkafka::message::{Header, OwnedHeaders, OwnedMessage};
     use rdkafka::mocking::MockCluster;
     use rdkafka::producer::{FutureProducer, FutureRecord};
+    use rdkafka::types::RDKafkaApiKey;
 
     use super::*;
     use crate::kafka::{KafkaSettings, TlsMaterial};
@@ -812,6 +836,43 @@ mod tests {
         })
         .await
         .unwrap();
+    }
+
+    /// The mock cluster answers one heartbeat with each error it is given, so an error that is
+    /// left tells that nobody sent a heartbeat.
+    #[tokio::test]
+    async fn a_consumer_with_a_fatal_error_leaves_the_group() {
+        let cluster = MockCluster::new(1).unwrap();
+        cluster.create_topic("orders", 1, 1).unwrap();
+        let fence = [rd_kafka_resp_err_t::RD_KAFKA_RESP_ERR_FENCED_INSTANCE_ID];
+        let servers = cluster.bootstrap_servers();
+        let (member, consumer) = member_on(&servers, Duration::ZERO);
+        let failed = |consumer: &GroupConsumer| {
+            let started = Instant::now();
+            while consumer.client().fatal_error().is_none() {
+                assert!(started.elapsed() < MAX_DELAY, "no heartbeat was refused");
+                let _ = consumer.poll(TICK);
+            }
+        };
+        while member.state().partitions.is_empty() {
+            member.serve(&consumer).unwrap();
+        }
+        cluster.request_errors(RDKafkaApiKey::Heartbeat, &fence);
+        failed(&consumer);
+        member.discard(consumer);
+        assert!(member.state().partitions.is_empty());
+
+        cluster.request_errors(RDKafkaApiKey::Heartbeat, &fence);
+        // A heartbeat is due every 3 seconds.
+        std::thread::sleep(Duration::from_secs(5));
+        // Another group, as the mock cluster holds up a join that follows a leave.
+        let mut config = member.config();
+        config.set("group.id", "other");
+        let (other, _) = member_on(&servers, Duration::ZERO);
+        let next: GroupConsumer = config.create_with_context(other).unwrap();
+        next.subscribe(&["orders"]).unwrap();
+        failed(&next);
+        std::mem::forget(next);
     }
 
     #[tokio::test]
