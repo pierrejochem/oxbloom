@@ -1,15 +1,17 @@
-//! The `Job` trait and its derive. The compile errors are in `tests/ui`.
+//! The `Job` trait and its derive, `Jobs` and `#[job_handlers]`. The compile errors are
+//! in `tests/ui`.
 #![cfg(feature = "amqp")]
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use oxbloom_config::Config;
 use oxbloom_messaging::__private::call;
 use oxbloom_messaging::amqp::{
-    AmqpError, AmqpSettings, Delivery, HandlerError, Listener, ListenerContainer, RabbitTemplate,
-    TlsMaterial,
+    AmqpError, AmqpListeners, AmqpSettings, Delivery, HandlerError, Listener, ListenerContainer,
+    RabbitTemplate, TlsMaterial,
 };
+use oxbloom_messaging::job_handlers;
 use oxbloom_messaging::jobs::{Job, JobContext, Jobs};
 use serde::{Deserialize, Serialize};
 
@@ -174,4 +176,64 @@ async fn a_job_handler_gets_the_job_and_its_context() {
     assert_eq!(result, Err(HandlerError::Failed("(7, 1, 1)".to_owned())));
     let result = call(&listener, Delivery::new(b"seven".to_vec())).await;
     assert_eq!(result, Err(HandlerError::Decode));
+}
+
+#[derive(Default)]
+struct Worker {
+    seen: Mutex<Vec<String>>,
+}
+
+#[job_handlers]
+impl Worker {
+    #[job_handler]
+    async fn send(&self, job: SendMail) -> Result<(), String> {
+        self.seen
+            .lock()
+            .unwrap()
+            .push(format!("mail {}", job.user_id));
+        Ok(())
+    }
+
+    #[oxbloom_messaging::job_handler(concurrency = 4)]
+    async fn run_once(&self, job: Once, context: JobContext) -> Result<(), String> {
+        let seen = (job.number, context.attempt(), context.attempts());
+        Err(format!("{seen:?}"))
+    }
+
+    #[cfg(any())]
+    #[job_handler]
+    async fn absent(&self, _: Report) -> Result<(), String> {
+        Ok(())
+    }
+
+    #[allow(dead_code)]
+    fn not_a_handler(&self) {}
+}
+
+#[tokio::test]
+async fn handlers_give_one_listener_per_method() {
+    let worker = Arc::new(Worker::default());
+    let listeners = worker.clone().amqp_listeners();
+    let queues: Vec<&str> = listeners.iter().map(Listener::queue).collect();
+    assert_eq!(queues, ["mail", "once"]);
+    let shown: Vec<String> = listeners.iter().map(|l| format!("{l:?}")).collect();
+    assert!(shown[0].contains(r#"name: "Worker::send""#));
+    assert!(shown[0].contains("concurrency: 1,"));
+    assert!(shown[1].contains(r#"name: "Worker::run_once""#));
+    assert!(shown[1].contains("concurrency: 4,"));
+
+    let delivery = Delivery::new(br#"{"user_id":7}"#.to_vec());
+    assert_eq!(call(&listeners[0], delivery).await, Ok(()));
+    let delivery = Delivery::new(b"seven".to_vec());
+    let result = call(&listeners[0], delivery).await;
+    assert_eq!(result, Err(HandlerError::Decode));
+    assert_eq!(*worker.seen.lock().unwrap(), ["mail 7"]);
+}
+
+#[tokio::test]
+async fn context_is_passed() {
+    let listeners = Arc::new(Worker::default()).amqp_listeners();
+    let delivery = Delivery::new(br#"{"number":7}"#.to_vec());
+    let result = call(&listeners[1], delivery).await;
+    assert_eq!(result, Err(HandlerError::Failed("(7, 1, 1)".to_owned())));
 }

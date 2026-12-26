@@ -1,0 +1,14 @@
+error[E0277]: the trait bound `u32: Job` is not satisfied
+ --> tests/ui/job_handler_not_a_job.rs:8:32
+  |
+8 |     async fn send(&self, _job: u32) -> Result<(), String> {
+  |                                ^^^ the trait `Job` is not implemented for `u32`
+  |
+note: required by a bound in `Listener::job`
+ --> src/amqp/listener.rs
+  |
+  |     pub fn job<J, F, Fut>(name: impl Into<String>, handler: F) -> Self
+  |            --- required by a bound in this associated function
+  |     where
+  |         J: Job,
+  |            ^^^ required by this bound in `Listener::job`

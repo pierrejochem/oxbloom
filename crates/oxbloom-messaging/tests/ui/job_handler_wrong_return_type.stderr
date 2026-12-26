@@ -1,0 +1,5 @@
+error: the job handler `send` must return `Result<(), E>` where `E: Display`
+  --> tests/ui/job_handler_wrong_return_type.rs:14:45
+   |
+14 |     async fn send(&self, _job: SendMail) -> u32 {
+   |                                             ^^^

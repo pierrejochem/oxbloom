@@ -1,0 +1,5 @@
+error: the job handler `send` takes at most the job and a `JobContext` besides `&self`
+  --> tests/ui/job_handler_third_argument.rs:18:17
+   |
+18 |         _extra: u32,
+   |                 ^^^

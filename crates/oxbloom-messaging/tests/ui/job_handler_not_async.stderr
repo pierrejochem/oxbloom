@@ -1,0 +1,5 @@
+error: the job handler `send` must be `async`
+  --> tests/ui/job_handler_not_async.rs:14:5
+   |
+14 |     fn send(&self, _job: SendMail) -> Result<(), String> {
+   |     ^^

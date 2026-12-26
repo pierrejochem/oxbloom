@@ -4,7 +4,8 @@
 //! retry (`#[scheduling]`, `#[scheduled]` and `#[retryable]`, used through `oxbloom_tasks`), and
 //! method security (`#[method_security]` with `#[pre_authorize]`, `#[post_authorize]`,
 //! `#[pre_filter]` and `#[post_filter]`, used through `oxbloom_security`), AMQP listeners
-//! (`#[amqp_listeners]` and `#[amqp_listener]`, used through `oxbloom_messaging`), caching
+//! (`#[amqp_listeners]` and `#[amqp_listener]`, used through `oxbloom_messaging`), job handlers
+//! (`#[job_handlers]` and `#[job_handler]`, used through `oxbloom_messaging`), caching
 //! (`#[cacheable]` and `#[cache_evict]`, used through `oxbloom_cache`), and the derives
 //! `#[derive(Validate)]`, used through `oxbloom_validation`, and `#[derive(Job)]`, used
 //! through `oxbloom_messaging::jobs`.
@@ -23,6 +24,7 @@ mod cache;
 mod component;
 mod configuration;
 mod job;
+mod job_handlers;
 mod method_security;
 mod options;
 mod retryable;
@@ -1038,6 +1040,121 @@ pub fn amqp_listener(_args: TokenStream, input: TokenStream) -> TokenStream {
     let error = Error::new(
         proc_macro2::Span::call_site(),
         "#[amqp_listener] is only valid on methods inside an #[amqp_listeners] impl block",
+    )
+    .into_compile_error();
+    // The item stays, so the misplaced attribute is the only error.
+    quote! { #error #input }.into()
+}
+
+/// Turns the `#[job_handler]` methods of an inherent `impl` block into job handlers.
+///
+/// It adds `impl oxbloom_messaging::amqp::AmqpListeners for Type`, whose
+/// `fn amqp_listeners(self: Arc<Self>) -> Vec<Listener>` returns one
+/// `Listener::job` per
+/// `#[job_handler]` method, in declaration order; each calls the method on the shared
+/// instance. Methods without the marker are left alone. Use it through
+/// `oxbloom_messaging::job_handlers`; the generated code refers to the `oxbloom_messaging`
+/// crate by that name, so the dependency must not be renamed in `Cargo.toml`.
+///
+/// A type cannot have both `#[amqp_listeners]` and `#[job_handlers]`, because each implements
+/// `AmqpListeners`; use two types.
+///
+/// `#[job_handler]` takes one optional key: `concurrency = 4`, how many jobs run at once, a
+/// whole number from 1; default 1. The queue is that of the job type.
+///
+/// A method is `async`, takes `&self`, the job by value (any `oxbloom_messaging::jobs::Job`)
+/// and optionally, second, the `jobs::JobContext`, and returns `Result<(), E>` where
+/// `E: Display`. The listener is named `Type::method`. A body that does not decode is
+/// dead-lettered without calling the method. Any `Err` is a failed run, which is retried as
+/// long as the job has attempts left; `E`'s `to_string()` is logged, so it must not contain a
+/// secret or the job.
+///
+/// Trait impls, unknown or repeated keys, methods of another shape and `#[job_handler]`
+/// outside a `#[job_handlers]` impl are compile errors.
+///
+/// # Examples
+///
+/// ```
+/// use std::sync::Arc;
+/// use oxbloom_messaging::amqp::AmqpListeners;
+/// use oxbloom_messaging::job_handlers;
+/// use oxbloom_messaging::jobs::{Job, JobContext};
+/// use serde::{Deserialize, Serialize};
+///
+/// #[derive(Serialize, Deserialize, Job)]
+/// #[job(queue = "mail")]
+/// struct SendWelcomeMail {
+///     user_id: u64,
+/// }
+///
+/// #[derive(Serialize, Deserialize, Job)]
+/// #[job(queue = "reports", attempts = 3)]
+/// struct BuildReport;
+///
+/// struct Worker;
+///
+/// #[job_handlers]
+/// impl Worker {
+///     #[job_handler(concurrency = 4)]
+///     async fn send(&self, job: SendWelcomeMail) -> Result<(), std::io::Error> {
+///         println!("mail to {}", job.user_id);
+///         Ok(())
+///     }
+///
+///     #[job_handler]
+///     async fn report(&self, _: BuildReport, context: JobContext) -> Result<(), std::io::Error> {
+///         println!("report, run {} of {}", context.attempt(), context.attempts());
+///         Ok(())
+///     }
+/// }
+///
+/// let listeners = Arc::new(Worker).amqp_listeners();
+/// assert_eq!(listeners[0].queue(), "mail");
+/// assert_eq!(listeners[1].queue(), "reports");
+/// ```
+#[proc_macro_attribute]
+pub fn job_handlers(args: TokenStream, input: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(input as ItemImpl);
+    job_handlers::expand(args.into(), item)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+/// Marks a method of a `#[job_handlers]` impl as the handler of a job; see
+/// [`macro@job_handlers`]. Anywhere else it is a compile error.
+///
+/// # Examples
+///
+/// ```
+/// use std::sync::Arc;
+/// use oxbloom_messaging::amqp::AmqpListeners;
+/// use oxbloom_messaging::job_handlers;
+/// use oxbloom_messaging::jobs::Job;
+/// use serde::{Deserialize, Serialize};
+///
+/// #[derive(Serialize, Deserialize, Job)]
+/// #[job(queue = "cleanup")]
+/// struct Cleanup;
+///
+/// struct Janitor;
+///
+/// #[job_handlers]
+/// impl Janitor {
+///     #[job_handler]
+///     async fn clean(&self, _: Cleanup) -> Result<(), std::io::Error> {
+///         Ok(())
+///     }
+/// }
+///
+/// assert_eq!(Arc::new(Janitor).amqp_listeners()[0].queue(), "cleanup");
+/// ```
+#[proc_macro_attribute]
+pub fn job_handler(_args: TokenStream, input: TokenStream) -> TokenStream {
+    let input = TokenStream2::from(input);
+    // The call site of an attribute macro is the attribute itself.
+    let error = Error::new(
+        proc_macro2::Span::call_site(),
+        "#[job_handler] is only valid on methods inside a #[job_handlers] impl block",
     )
     .into_compile_error();
     // The item stays, so the misplaced attribute is the only error.

@@ -1,0 +1,5 @@
+error: the job handler `send` needs the job as an argument, e.g. `async fn send(&self, job: SendMail)`
+  --> tests/ui/job_handler_no_job.rs:14:14
+   |
+14 |     async fn send(&self) -> Result<(), String> {
+   |              ^^^^

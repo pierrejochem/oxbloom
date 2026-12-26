@@ -1,0 +1,5 @@
+error: unknown key on the job handler `send`; the only key is `concurrency`, the queue is that of the job type
+  --> tests/ui/job_handler_queue_key.rs:13:19
+   |
+13 |     #[job_handler(queue = "mail")]
+   |                   ^^^^^

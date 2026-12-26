@@ -1,0 +1,5 @@
+error: `concurrency` on the job handler `send` takes a whole number of at least 1, e.g. `concurrency = 4`
+  --> tests/ui/job_handler_zero_concurrency.rs:13:33
+   |
+13 |     #[job_handler(concurrency = 0)]
+   |                                 ^

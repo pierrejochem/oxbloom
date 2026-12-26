@@ -1,0 +1,5 @@
+error: #[job_handlers] requires an inherent impl such as `impl Mailer { .. }`, not a trait impl
+  --> tests/ui/job_handler_trait_impl.rs:12:6
+   |
+12 | impl Clone for Mailer {
+   |      ^^^^^

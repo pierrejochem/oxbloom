@@ -1,0 +1,5 @@
+error: the job handler `send` takes its arguments by value, not by reference
+  --> tests/ui/job_handler_reference_job.rs:14:32
+   |
+14 |     async fn send(&self, _job: &SendMail) -> Result<(), String> {
+   |                                ^^^^^^^^^

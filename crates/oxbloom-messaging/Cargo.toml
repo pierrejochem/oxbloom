@@ -20,7 +20,8 @@ futures-core = { version = "0.3.31", default-features = false, optional = true }
 lapin = { version = "4.13.1", default-features = false, features = ["tokio", "rustls", "rustls--aws_lc_rs", "rustls-platform-verifier"], optional = true }
 # The `amqp.*` keys: the lenient `Config` reading and `Secret` for the URL.
 oxbloom-config = { version = "0.1.0", path = "../oxbloom-config", optional = true }
-# `#[amqp_listeners]` and `#[derive(Job)]`; the generated code names `::oxbloom_messaging`.
+# `#[amqp_listeners]`, `#[job_handlers]` and `#[derive(Job)]`; the generated
+# code names `::oxbloom_messaging`.
 oxbloom-macros = { version = "0.1.0", path = "../oxbloom-macros", optional = true }
 oxbloom-ssl = { version = "0.1.0", path = "../oxbloom-ssl", optional = true }
 serde = { version = "1.0.229", features = ["derive"], optional = true }
