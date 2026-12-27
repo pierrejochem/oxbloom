@@ -365,3 +365,53 @@ fn every_key_has_a_property() {
     let keys: Vec<_> = PROPERTIES.iter().map(|p| p.0).collect();
     assert_eq!(keys, expected);
 }
+
+#[test]
+fn debug_output_holds_no_configured_text() {
+    let settings = load(
+        "[ai]\nkind = \"openai\"\nmodel = \"model-SECRET\"\nssl-bundle = \"bundle-SECRET\"\n\
+         base-url = \"https://gateway.example/t/token-SECRET/v1\"",
+    )
+    .expect("settings");
+    for text in [
+        format!("{settings:?}"),
+        format!("{:?}", settings.providers[0]),
+    ] {
+        assert!(!text.contains("SECRET"), "{text}");
+        assert!(!text.contains("gateway.example"), "{text}");
+        assert!(
+            text.contains("default") && text.contains("OpenAi"),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn zero_max_tokens_is_refused() {
+    openai_refuses("max-tokens = 0", "max-tokens");
+    refused(
+        "[ai.providers.x]\nkind = \"anthropic\"\nmodel = \"m\"\napi-key = \"k\"\nmax-tokens = 0",
+        "ai.providers.x.max-tokens",
+    );
+}
+
+/// The limit that the documentation of `AiSettings` names.
+#[test]
+fn an_environment_override_cannot_spell_a_dashed_name() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    std::fs::write(
+        dir.path().join("application.toml"),
+        "[ai.providers.my-llm]\nkind = \"openai\"\nmodel = \"m\"\n",
+    )
+    .expect("write");
+    let config = Config::builder()
+        .dir(dir.path())
+        .env_from([(
+            "APP_AI__PROVIDERS__MY_LLM__API_KEY".to_string(),
+            "k".to_string(),
+        )])
+        .build()
+        .expect("config");
+    let error = AiSettings::from_config(&config).expect_err("refused");
+    assert!(error.to_string().contains("ai.providers.my_llm"), "{error}");
+}

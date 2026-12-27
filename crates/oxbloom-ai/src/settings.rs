@@ -4,6 +4,7 @@
 //! normalised form is the one that is kept, and no error holds a value.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::time::Duration;
 
 use oxbloom_config::{Config, ConfigError, Secret};
@@ -100,7 +101,9 @@ pub enum Effort {
 /// The settings of one provider: `ai.*` for the default one and `ai.providers.<name>.*` for a
 /// named one.
 ///
-/// The `Debug` output redacts the key. Build it with [`AiSettings::from_config`].
+/// The `Debug` output holds no configured text: it redacts the key, `base_url` (a gateway can
+/// carry a token in its path), `model` and `ssl_bundle`. Build it with
+/// [`AiSettings::from_config`].
 ///
 /// # Examples
 ///
@@ -116,9 +119,10 @@ pub enum Effort {
 /// assert_eq!(provider.base_url, "https://api.anthropic.com");
 /// assert_eq!(provider.timeout, Duration::from_secs(600));
 /// assert!(!format!("{provider:?}").contains("sk-1"));
+/// assert!(!format!("{provider:?}").contains("api.anthropic.com"));
 /// # Ok::<(), oxbloom_config::ConfigError>(())
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 #[non_exhaustive]
 pub struct ProviderSettings {
     /// `default` for the `ai.*` keys, otherwise the name under `ai.providers`.
@@ -150,6 +154,27 @@ pub struct ProviderSettings {
     /// Whether the server may fall back to another model on a refusal. Default true. Only
     /// `anthropic` can set it.
     pub refusal_fallback: bool,
+}
+
+impl fmt::Debug for ProviderSettings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let redacted = "<redacted>";
+        f.debug_struct("ProviderSettings")
+            .field("name", &self.name)
+            .field("kind", &self.kind)
+            .field("model", &redacted)
+            .field("api_key", &self.api_key)
+            .field("base_url", &redacted)
+            .field("timeout", &self.timeout)
+            .field("max_retries", &self.max_retries)
+            .field("max_tokens", &self.max_tokens)
+            .field("max_tokens_field", &self.max_tokens_field)
+            .field("max_response_bytes", &self.max_response_bytes)
+            .field("ssl_bundle", &self.ssl_bundle.as_ref().map(|_| redacted))
+            .field("effort", &self.effort)
+            .field("refusal_fallback", &self.refusal_fallback)
+            .finish()
+    }
 }
 
 impl ProviderSettings {
@@ -195,6 +220,10 @@ impl ProviderSettings {
 }
 
 /// The providers of the `ai.*` keys.
+///
+/// Provider names with a dash are best set in the configuration file: an environment variable
+/// override such as `..._AI__PROVIDERS__MY_LLM__API_KEY` spells the name `my_llm`, which is
+/// refused. Keep the key out of the file with a placeholder: `api-key = "${MY_LLM_KEY}"`.
 ///
 /// # Examples
 ///
@@ -268,7 +297,7 @@ impl AiSettings {
     /// `api-key` that is blank or cannot be a header value, an unknown key (also a key of the
     /// other kind), a value of the wrong type, a `base-url` that is not `https` or `http` to
     /// a loopback host or has user info, a query or a fragment, a zero `timeout` or
-    /// `max-response-bytes`, a `max-retries` above 10, an empty `ssl-bundle`, an unknown
+    /// `max-response-bytes`, a `max-tokens` of zero, a `max-retries` above 10, an empty `ssl-bundle`, an unknown
     /// `max-tokens-field` or `effort`, and a provider name outside `[a-z0-9-]+` or equal to
     /// `default`.
     ///
@@ -395,6 +424,9 @@ fn provider(name: &str, prefix: &str, raw: Raw) -> Result<ProviderSettings, Conf
     let max_retries = raw.max_retries.unwrap_or(DEFAULT_MAX_RETRIES);
     if max_retries > MOST_MAX_RETRIES {
         return invalid("max-retries", "must be at most 10");
+    }
+    if raw.max_tokens == Some(0) {
+        return invalid("max-tokens", "must be above zero");
     }
     let max_response_bytes = raw.max_response_bytes.unwrap_or(DEFAULT_MAX_RESPONSE_BYTES);
     if max_response_bytes == 0 {
@@ -542,7 +574,7 @@ pub const PROPERTIES: &[(&str, &str, Option<&str>, &str)] = &[
         "ai.max-tokens",
         "u32",
         None,
-        "The token limit of a request that sets none; 16000 for `anthropic`, none for `openai`.",
+        "The token limit of a request that sets none, above zero; 16000 for `anthropic`, none for `openai`.",
     ),
     (
         "ai.max-tokens-field",
