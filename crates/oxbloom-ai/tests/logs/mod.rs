@@ -52,22 +52,22 @@ impl HttpClient for Scripted {
     }
 }
 
-/// Logs like [`Scripted`], never answers, and logs once more when its future is dropped.
-struct Stuck;
+/// Logs who drops the call when its future is dropped.
+struct Stuck(&'static str);
 
 impl Drop for Stuck {
     fn drop(&mut self) {
-        tracing::info!(target: "client", "client future dropped");
+        tracing::info!(target: "client", dropped_by = self.0, "client future dropped");
     }
 }
 
-/// The client whose futures are [`Stuck`].
-struct NeverAnswers;
+/// Logs like [`Scripted`] and never answers. The text names who drops its future.
+struct NeverAnswers(&'static str);
 
 #[async_trait]
 impl HttpClient for NeverAnswers {
     async fn execute(&self, _: Request) -> Result<Response, HttpClientError> {
-        let _stuck = Stuck;
+        let _stuck = Stuck(self.0);
         tokio::task::yield_now().await;
         tracing::info_span!(target: "client", "client.request")
             .in_scope(|| tracing::info!(target: "client", "client event"));
@@ -160,17 +160,17 @@ pub async fn every_outcome() {
     let result = chat(vec![failed(), failed()]).await;
     assert_eq!(result, Err(AiError::Unavailable));
 
-    let stuck = |timeout: Duration| {
+    let stuck = |dropped_by, timeout| {
         let mut settings = settings(&format!("https://{HOST}/{PATH}"));
         settings.timeout = timeout;
         ask(AnthropicModel::with_client(
             settings,
-            Arc::new(NeverAnswers),
+            Arc::new(NeverAnswers(dropped_by)),
         ))
     };
-    let result = stuck(Duration::from_millis(50)).await;
+    let result = stuck("sdk", Duration::from_millis(50)).await;
     assert_eq!(result, Err(AiError::Timeout));
-    let call = stuck(Duration::from_secs(600));
+    let call = stuck("caller", Duration::from_secs(600));
     let result = tokio::time::timeout(Duration::from_millis(50), call).await;
     assert!(result.is_err(), "the caller gave up");
 

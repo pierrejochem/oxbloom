@@ -130,9 +130,13 @@ async fn prompts_and_replies_never_reach_a_subscriber() {
     let dropped: Vec<_> = lines
         .iter()
         .filter(|line| line.fields.contains("client future dropped"))
-        .map(|line| line.parent.as_deref())
         .collect();
-    assert_eq!(dropped, [Some("ai.chat")]);
+    assert_eq!(dropped.len(), 1, "{dropped:?}");
+    assert!(
+        dropped[0].fields.contains("dropped_by=\"caller\""),
+        "{dropped:?}"
+    );
+    assert_eq!(dropped[0].parent.as_deref(), Some("ai.chat"));
     // The real HTTP client is heard too.
     assert!(
         lines.iter().any(|line| line.target.starts_with("hyper")),
