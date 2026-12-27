@@ -144,6 +144,11 @@
 //! bean, the listener container, with failure reports for an invalid `amqp` key, an unreachable
 //! broker, a failed declaration and two listeners on one queue.
 //!
+//! Cargo feature `kafka` adds `KafkaAutoConfiguration`, which registers the
+//! `oxbloom_messaging::kafka::KafkaTemplate` of the `kafka.*` keys and, with a `dyn
+//! KafkaListeners` bean, the listener container, with failure reports for an invalid `kafka`
+//! key, an unreachable cluster, a missing topic and two listeners on one topic.
+//!
 //! Cargo feature `logging` installs the `oxbloom_logging` subscriber, configured by the
 //! `logging.*` keys, and registers its `LoggingSystem` as a bean so levels can be changed at
 //! runtime. Turn it off with `OxbloomApplicationBuilder::logging(false)` or
@@ -200,7 +205,8 @@ mod autoconfig;
     feature = "data-sqlite",
     feature = "redis",
     feature = "cache",
-    feature = "amqp"
+    feature = "amqp",
+    feature = "kafka"
 ))]
 mod autoconfigure;
 mod banner;
@@ -230,6 +236,8 @@ pub use autoconfigure::AmqpAutoConfiguration;
 pub use autoconfigure::CacheAutoConfiguration;
 #[cfg(feature = "http-client")]
 pub use autoconfigure::HttpClientAutoConfiguration;
+#[cfg(feature = "kafka")]
+pub use autoconfigure::KafkaAutoConfiguration;
 #[cfg(feature = "metrics")]
 pub use autoconfigure::MetricsAutoConfiguration;
 #[cfg(feature = "oauth2")]
@@ -252,7 +260,8 @@ pub use autoconfigure::TracingAutoConfiguration;
     feature = "data-sqlite",
     feature = "redis",
     feature = "cache",
-    feature = "amqp"
+    feature = "amqp",
+    feature = "kafka"
 ))]
 pub use autoconfigure::auto_configurations;
 #[cfg(any(

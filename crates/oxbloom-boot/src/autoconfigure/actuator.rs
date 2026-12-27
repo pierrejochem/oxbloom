@@ -59,6 +59,9 @@ const READINESS_INCLUDE: &str = "management.health.readiness.include";
 ///   `dyn HealthIndicator`, limited to `redis.command-timeout`;
 /// - with the feature `amqp` and a `RabbitTemplate` bean, a `RabbitHealthIndicator` as
 ///   `dyn HealthIndicator`, over the publisher and, when there is one, the `ListenerContainer`;
+/// - with the feature `kafka` and a `KafkaTemplate` bean, a `KafkaHealthIndicator` as
+///   `dyn HealthIndicator`, over the publisher and, when there is one, the Kafka
+///   `ListenerContainer`;
 /// - with the feature `security` and `management.endpoints.health.public = true`, a
 ///   [`SecurityCustomizer`](crate::SecurityCustomizer) that permits `GET <base-path>/health/**`
 ///   and requires authentication for every other request. It owns the authorization rules, so
@@ -169,6 +172,13 @@ impl Configuration for ActuatorAutoConfiguration {
                 |i: Arc<oxbloom_actuator::RabbitHealthIndicator>| -> Arc<dyn HealthIndicator> { i },
             )
             .on_bean::<oxbloom_messaging::amqp::RabbitTemplate>();
+        #[cfg(feature = "kafka")]
+        let builder = builder
+            .bean(kafka_indicator)
+            .provides(
+                |i: Arc<oxbloom_actuator::KafkaHealthIndicator>| -> Arc<dyn HealthIndicator> { i },
+            )
+            .on_bean::<oxbloom_messaging::kafka::KafkaTemplate>();
         #[cfg(feature = "security")]
         let builder = builder
             .bean(|settings: Arc<ActuatorSettings>| PublicHealth {
@@ -189,8 +199,9 @@ impl AutoConfiguration for ActuatorAutoConfiguration {
             .on_bean::<dyn Controller>()
     }
 
-    /// The `SslBundles`, `DataSources`, `RedisConnection` and `RabbitTemplate` beans decide
-    /// whether the `ssl`, `db`, `redis` and `rabbit` indicators are registered.
+    /// The `SslBundles`, `DataSources`, `RedisConnection`, `RabbitTemplate` and `KafkaTemplate`
+    /// beans decide whether the `ssl`, `db`, `redis`, `rabbit` and `kafka` indicators are
+    /// registered.
     fn after() -> Vec<ConfigRef> {
         [
             #[cfg(feature = "ssl")]
@@ -205,6 +216,8 @@ impl AutoConfiguration for ActuatorAutoConfiguration {
             ConfigRef::of::<super::RedisAutoConfiguration>(),
             #[cfg(feature = "amqp")]
             ConfigRef::of::<super::AmqpAutoConfiguration>(),
+            #[cfg(feature = "kafka")]
+            ConfigRef::of::<super::KafkaAutoConfiguration>(),
         ]
         .into()
     }
@@ -399,6 +412,15 @@ fn rabbit_indicator(
     listeners: Option<Arc<oxbloom_messaging::amqp::ListenerContainer>>,
 ) -> oxbloom_actuator::RabbitHealthIndicator {
     oxbloom_actuator::RabbitHealthIndicator::new(template, listeners)
+}
+
+/// The `kafka` indicator over the publisher and the listeners.
+#[cfg(feature = "kafka")]
+fn kafka_indicator(
+    template: Arc<oxbloom_messaging::kafka::KafkaTemplate>,
+    listeners: Option<Arc<oxbloom_messaging::kafka::ListenerContainer>>,
+) -> oxbloom_actuator::KafkaHealthIndicator {
+    oxbloom_actuator::KafkaHealthIndicator::new(template, listeners)
 }
 
 /// The `ssl` indicator over the bundles, on the `dyn Clock` bean or the system time.

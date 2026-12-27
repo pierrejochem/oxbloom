@@ -61,7 +61,12 @@ session-redis = ["redis", "security", "oxbloom-redis/session"]
 # `AmqpAutoConfiguration`: the `RabbitTemplate` of the `amqp.*` keys and, with a `dyn
 # AmqpListeners` bean, the `ListenerContainer` and its services. With `ssl`, `amqp.ssl-bundle`
 # names a bundle; with `actuator`, the health indicator `rabbit` is added.
-amqp = ["dep:oxbloom-messaging", "dep:tracing", "oxbloom-actuator?/amqp"]
+amqp = ["dep:oxbloom-messaging", "oxbloom-messaging/amqp", "dep:tracing", "oxbloom-actuator?/amqp"]
+# `KafkaAutoConfiguration`: the `KafkaTemplate` of the `kafka.*` keys and, with a `dyn
+# KafkaListeners` bean, the `ListenerContainer` and its services. With `ssl`, `kafka.ssl-bundle`
+# names a bundle; with `actuator`, the health indicator `kafka` is added. It brings `rdkafka`
+# and the vendored OpenSSL (ADR 0106).
+kafka = ["dep:oxbloom-messaging", "oxbloom-messaging/kafka", "dep:tracing", "oxbloom-actuator?/kafka"]
 # `CacheAutoConfiguration`: the `CacheManager` and the store of the `cache.*` keys, in memory
 # or none.
 cache = ["dep:oxbloom-cache"]
@@ -80,7 +85,7 @@ oxbloom-di = { version = "0.1.0", path = "../oxbloom-di" }
 oxbloom-http-client = { version = "0.1.0", path = "../oxbloom-http-client", optional = true }
 oxbloom-logging = { version = "0.1.0", path = "../oxbloom-logging", optional = true }
 oxbloom-macros = { version = "0.1.0", path = "../oxbloom-macros" }
-oxbloom-messaging = { version = "0.1.0", path = "../oxbloom-messaging", features = ["amqp"], optional = true }
+oxbloom-messaging = { version = "0.1.0", path = "../oxbloom-messaging", optional = true }
 oxbloom-observability = { version = "0.1.0", path = "../oxbloom-observability", optional = true }
 oxbloom-redis = { version = "0.1.0", path = "../oxbloom-redis", optional = true }
 oxbloom-security = { version = "0.1.0", path = "../oxbloom-security", optional = true }

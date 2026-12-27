@@ -483,7 +483,8 @@ fn auto_configurations_lists_both_and_metadata_follows_exclusion() {
     // `TasksAutoConfiguration` and `RetryAutoConfiguration`, `http-client` adds
     // `HttpClientAutoConfiguration`, `oauth2` adds `OAuth2ClientAutoConfiguration`, any
     // `data-*` feature adds `DataAutoConfiguration`, `redis` adds `RedisAutoConfiguration`, `cache`
-    // adds `CacheAutoConfiguration` and `amqp` adds `AmqpAutoConfiguration`.
+    // adds `CacheAutoConfiguration`, `amqp` adds `AmqpAutoConfiguration` and `kafka` adds
+    // `KafkaAutoConfiguration`.
     let web = 2 * usize::from(cfg!(feature = "web"));
     let ssl = usize::from(cfg!(feature = "ssl"));
     let actuator = usize::from(cfg!(feature = "actuator"));
@@ -500,6 +501,7 @@ fn auto_configurations_lists_both_and_metadata_follows_exclusion() {
     let redis = usize::from(cfg!(feature = "redis"));
     let cache = usize::from(cfg!(feature = "cache"));
     let amqp = usize::from(cfg!(feature = "amqp"));
+    let kafka = usize::from(cfg!(feature = "kafka"));
     assert_eq!(
         auto_configurations().len(),
         4 + web
@@ -514,6 +516,7 @@ fn auto_configurations_lists_both_and_metadata_follows_exclusion() {
             + redis
             + cache
             + amqp
+            + kafka
     );
     let with = OxbloomApplication::builder()
         .auto_configurations(auto_configurations())

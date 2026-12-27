@@ -22,6 +22,8 @@ mod data;
 mod http_client;
 #[cfg(feature = "security")]
 mod jwt;
+#[cfg(feature = "kafka")]
+mod kafka;
 #[cfg(feature = "metrics")]
 mod metrics;
 #[cfg(feature = "oauth2")]
@@ -91,6 +93,10 @@ pub(crate) use data::{DataUnreachable, SourceBuildError};
 pub use http_client::HttpClientAutoConfiguration;
 #[cfg(feature = "security")]
 pub use jwt::JwtDecoderAutoConfiguration;
+#[cfg(feature = "kafka")]
+pub use kafka::KafkaAutoConfiguration;
+#[cfg(feature = "kafka")]
+pub(crate) use kafka::{KafkaBuildError, KafkaStartError};
 #[cfg(feature = "metrics")]
 pub use metrics::MetricsAutoConfiguration;
 #[cfg(feature = "oauth2")]
@@ -136,7 +142,8 @@ use crate::autoconfig::AutoConfigurations;
 /// `RetryAutoConfiguration`; with `http-client`, `HttpClientAutoConfiguration`; with `oauth2`,
 /// `OAuth2ClientAutoConfiguration`; with any of `data-postgres`, `data-mysql` and
 /// `data-sqlite`, `DataAutoConfiguration`; with `redis`, `RedisAutoConfiguration`; with `cache`,
-/// `CacheAutoConfiguration`; with `amqp`, `AmqpAutoConfiguration` last. Remove
+/// `CacheAutoConfiguration`; with `amqp`, `AmqpAutoConfiguration`; with `kafka`,
+/// `KafkaAutoConfiguration` last. Remove
 /// one with [`exclude`](crate::OxbloomApplicationBuilder::exclude).
 ///
 /// # Examples
@@ -147,7 +154,7 @@ use crate::autoconfig::AutoConfigurations;
 ///
 /// // `security` adds four auto-configurations, `ssl` one, `metrics` one, `tracing` one, `actuator` one, `web`
 /// // two, `tasks` two, `http-client` one, `oauth2` one, the `data-*` features one together, `redis`
-/// // one, `cache` one and `amqp` one.
+/// // one, `cache` one, `amqp` one and `kafka` one.
 /// let expected = 4 * usize::from(cfg!(feature = "security"))
 ///     + usize::from(cfg!(feature = "ssl"))
 ///     + usize::from(cfg!(feature = "metrics"))
@@ -164,7 +171,8 @@ use crate::autoconfig::AutoConfigurations;
 ///     )))
 ///     + usize::from(cfg!(feature = "redis"))
 ///     + usize::from(cfg!(feature = "cache"))
-///     + usize::from(cfg!(feature = "amqp"));
+///     + usize::from(cfg!(feature = "amqp"))
+///     + usize::from(cfg!(feature = "kafka"));
 /// assert_eq!(auto_configurations().len(), expected);
 ///
 /// # tokio::runtime::Builder::new_current_thread().build()?.block_on(async {
@@ -300,6 +308,12 @@ use crate::autoconfig::AutoConfigurations;
 ///     assert_eq!(keys(all(), "amqp."), oxbloom_messaging::amqp::PROPERTIES.len());
 ///     assert_eq!(keys(all().exclude::<AmqpAutoConfiguration>(), "amqp."), 0);
 /// }
+/// #[cfg(feature = "kafka")]
+/// {
+///     use oxbloom_boot::KafkaAutoConfiguration;
+///     assert_eq!(keys(all(), "kafka."), oxbloom_messaging::kafka::PROPERTIES.len());
+///     assert_eq!(keys(all().exclude::<KafkaAutoConfiguration>(), "kafka."), 0);
+/// }
 /// # let _ = (keys, all);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// # })?;
@@ -343,8 +357,10 @@ pub fn auto_configurations() -> AutoConfigurations {
     let list = list.add::<RedisAutoConfiguration>();
     #[cfg(feature = "cache")]
     let list = list.add::<CacheAutoConfiguration>();
-    // Last: among the services of the web server's phase, the listeners then stop first.
+    // After the web server: among the services of its phase, the listeners then stop first.
     #[cfg(feature = "amqp")]
     let list = list.add::<AmqpAutoConfiguration>();
+    #[cfg(feature = "kafka")]
+    let list = list.add::<KafkaAutoConfiguration>();
     list
 }

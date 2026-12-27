@@ -17,6 +17,8 @@ mod config;
 mod data;
 #[cfg(feature = "http-client")]
 mod http_client;
+#[cfg(feature = "kafka")]
+mod kafka;
 #[cfg(feature = "logging")]
 mod logging;
 #[cfg(feature = "web")]
@@ -77,6 +79,11 @@ pub(crate) fn builtin() -> Vec<Arc<dyn FailureAnalyzer>> {
     {
         analyzers.push(Arc::new(amqp::AmqpConfigAnalyzer));
         analyzers.push(Arc::new(amqp::AmqpStartAnalyzer));
+    }
+    #[cfg(feature = "kafka")]
+    {
+        analyzers.push(Arc::new(kafka::KafkaConfigAnalyzer));
+        analyzers.push(Arc::new(kafka::KafkaStartAnalyzer));
     }
     analyzers
 }

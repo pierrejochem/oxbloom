@@ -6,7 +6,8 @@ license.workspace = true
 rust-version.workspace = true
 
 # The features gate the optional parts: `web` the controller, `logging` the loggers endpoint, `metrics` the metrics endpoints,
-# `ssl` the certificate indicator, `data` the database indicator, `redis` the Redis indicator and `amqp` the RabbitMQ indicator.
+# `ssl` the certificate indicator, `data` the database indicator, `redis` the Redis indicator, `amqp` the RabbitMQ indicator and
+# `kafka` the Kafka indicator.
 # The health and availability types are always available.
 [features]
 web = ["dep:oxbloom-web", "dep:http"]
@@ -18,7 +19,8 @@ tracing = []
 # The database indicator needs no driver: the application brings its own.
 data = ["dep:oxbloom-data"]
 redis = ["dep:oxbloom-redis"]
-amqp = ["dep:oxbloom-messaging"]
+amqp = ["dep:oxbloom-messaging", "oxbloom-messaging/amqp"]
+kafka = ["dep:oxbloom-messaging", "oxbloom-messaging/kafka"]
 
 [dependencies]
 async-trait = "0.1.92"
@@ -26,7 +28,7 @@ http = { version = "1.5.0", optional = true }
 oxbloom-config = { version = "0.1.0", path = "../oxbloom-config" }
 oxbloom-core = { version = "0.1.0", path = "../oxbloom-core", optional = true }
 oxbloom-data = { version = "0.1.0", path = "../oxbloom-data", optional = true }
-oxbloom-messaging = { version = "0.1.0", path = "../oxbloom-messaging", features = ["amqp"], optional = true }
+oxbloom-messaging = { version = "0.1.0", path = "../oxbloom-messaging", optional = true }
 oxbloom-observability = { version = "0.1.0", path = "../oxbloom-observability", optional = true }
 oxbloom-logging = { version = "0.1.0", path = "../oxbloom-logging", optional = true }
 oxbloom-redis = { version = "0.1.0", path = "../oxbloom-redis", optional = true }

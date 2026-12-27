@@ -25,6 +25,8 @@ mod settings;
 mod controller;
 #[cfg(feature = "data")]
 mod data_indicator;
+#[cfg(feature = "kafka")]
+mod kafka_indicator;
 #[cfg(feature = "logging")]
 mod loggers;
 #[cfg(feature = "metrics")]
@@ -46,6 +48,8 @@ pub use controller::ActuatorController;
 
 #[cfg(feature = "data")]
 pub use data_indicator::DataHealthIndicator;
+#[cfg(feature = "kafka")]
+pub use kafka_indicator::KafkaHealthIndicator;
 #[cfg(feature = "amqp")]
 pub use rabbit_indicator::RabbitHealthIndicator;
 #[cfg(feature = "redis")]
