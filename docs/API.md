@@ -8378,7 +8378,7 @@ assert_eq!(Message::assistant("Hello").text(), "Hello");
 
 #### `ChatResponse`: `new`, `text`; `StopReason`, `Usage`
 
-The `message`, the `stop_reason` (`End`, `MaxTokens`, `StopSequence`, `ToolUse`, `Refusal` or `Other`), the token `usage` and the `model` that answered. It converts into a `Message` for the next request. After a refusal fallback, `usage` counts only the attempt that answered.
+The `message`, the `stop_reason` (`End`, `MaxTokens`, `StopSequence`, `ToolUse`, `Refusal` or `Other`), the token `usage` and the `model` that answered. It converts into a `Message` for the next request. After a refusal fallback, `usage` adds up the tokens of all attempts. The `Debug` output shows the model name cut and without control or invisible characters.
 
 ```rust
 use oxbloom_ai::{ChatResponse, Message, StopReason, Usage};
@@ -8424,7 +8424,7 @@ assert_eq!((Echo.kind(), Echo.model()), ("custom", None));
 
 #### `AiModels`: `new`, `get`, `default_model`, `names`; `NamedChatModel::new`, `DEFAULT_PROVIDER`, `DuplicateName`
 
-The registry. A name that occurs twice is a `DuplicateName`. `default_model` is the one named `DEFAULT_PROVIDER` (`"default"`). Each call through a model of the registry runs in the span `ai.chat`.
+The registry. A name that occurs twice is a `DuplicateName`. `default_model` is the one named `DEFAULT_PROVIDER` (`"default"`). Each call through a model of the registry runs in the span `ai.chat`, with the token counts, the stop reason or the kind of the `error`, and `duration_ms`.
 
 ```rust
 use std::sync::Arc;
@@ -8467,7 +8467,7 @@ builder
 
 #### `AiSettings::from_config`, `ProviderSettings`, `ProviderKind`, `MaxTokensField`, `Effort`, `PROPERTIES` (feature `config`)
 
-The `ai.*` keys as a list of `providers`, `default` first. An error names the key and never the value. `ProviderSettings::config_prefix` is `ai` or `ai.providers.<name>`, and `is_loopback` tells whether the host of `base_url` is `localhost` or a loopback address, `http` or `https`. The keys are listed in the [guide](guide/38-ai.md#configuration).
+The `ai.*` keys as a list of `providers`, `default` first. An error names the key and never the value. `ProviderSettings::config_prefix` is `ai` or `ai.providers.<name>`, and `is_loopback` tells whether the host of `base_url` is `localhost`, a name below `.localhost` or a loopback address, `http` or `https`. The keys are listed in the [guide](guide/38-ai.md#configuration).
 
 ```rust
 use oxbloom_ai::{AiSettings, PROPERTIES, ProviderKind};
@@ -8504,7 +8504,7 @@ match build_model(settings.providers.remove(0), None) {
 
 #### `OpenAiModel` (feature `openai`) and `AnthropicModel` (feature `anthropic`): `new`, `with_client`
 
-The adapters. `new(settings, tls)` builds a client with the timeout and the response limit of the settings, without redirects, and without a proxy for `localhost` and loopback addresses. `with_client(settings, client)` sends through your own `Arc<dyn HttpClient>`, for example a mock. Key, base URL, model, token limit and retries still come from the settings. Of the HTTP settings, only the timeout still applies: the response limit, the redirects and the proxy are those of the client. It must not follow redirects, and it must not use a proxy when `ProviderSettings::is_loopback` is true.
+The adapters. `new(settings, tls)` builds a client with the timeout and the response limit of the settings, without redirects, and without a proxy when `ProviderSettings::is_loopback` is true. A key that cannot be a header value is `AiError::Configuration`: from `new`, or from each call after `with_client`. `with_client(settings, client)` sends through your own `Arc<dyn HttpClient>`, for example a mock. Key, base URL, model, token limit and retries still come from the settings. Of the HTTP settings, only the timeout still applies: the response limit, the redirects and the proxy are those of the client, so `max_response_bytes` has no effect; set `ClientBuilder::max_body_bytes`. It must not follow redirects, and it must not use a proxy when `ProviderSettings::is_loopback` is true.
 
 ```rust
 use std::sync::Arc;
