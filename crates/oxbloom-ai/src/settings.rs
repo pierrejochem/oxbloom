@@ -199,7 +199,8 @@ impl ProviderSettings {
         }
     }
 
-    /// Whether the host of `base_url` is `localhost` or a loopback address, `http` or `https`.
+    /// Whether the host of `base_url` is `localhost`, a name below `.localhost` or a loopback
+    /// address, `http` or `https`. A name may end with a dot.
     /// A client passed to `with_client` of an adapter must not use a proxy when this is true,
     /// or the key and the prompt leave the machine.
     ///
@@ -229,7 +230,7 @@ impl ProviderSettings {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn is_loopback(&self) -> bool {
-        Url::parse(&self.base_url).is_ok_and(|url| is_loopback(&url))
+        Url::parse(&self.base_url).is_ok_and(|url| is_loopback(&url) || is_localhost_name(&url))
     }
 }
 
@@ -499,7 +500,7 @@ fn provider(name: &str, prefix: &str, raw: Raw) -> Result<ProviderSettings, Conf
 }
 
 /// Whether `key` is not blank and is a header value as `http::HeaderValue::from_str` takes it.
-fn fits_a_header(key: &str) -> bool {
+pub(crate) fn fits_a_header(key: &str) -> bool {
     !key.trim().is_empty()
         && key
             .bytes()
@@ -524,7 +525,8 @@ fn base_url(value: &str) -> Result<Url, &'static str> {
     Ok(url)
 }
 
-/// Whether the host of `url` is `localhost` or a loopback address.
+/// Whether the host of `url` is `localhost` or a loopback address, so that `http` is allowed.
+/// [`is_localhost_name`] is not enough for that: some resolvers ask a DNS server for such a name.
 fn is_loopback(url: &Url) -> bool {
     match url.host() {
         Some(Host::Domain(domain)) => domain == "localhost",
@@ -532,6 +534,14 @@ fn is_loopback(url: &Url) -> bool {
         Some(Host::Ipv6(address)) => address.is_loopback(),
         None => false,
     }
+}
+
+/// Whether the host of `url` is `localhost` or a name below it, with or without a final dot.
+fn is_localhost_name(url: &Url) -> bool {
+    url.domain().is_some_and(|domain| {
+        let domain = domain.strip_suffix('.').unwrap_or(domain);
+        domain == "localhost" || domain.ends_with(".localhost")
+    })
 }
 
 /// Every configuration key this crate reads, as `(key, type, default, description)`, in the
