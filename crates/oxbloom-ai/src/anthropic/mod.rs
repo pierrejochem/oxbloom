@@ -102,8 +102,7 @@ impl AnthropicModel {
     /// limit. Set it on the client, with `ClientBuilder::max_body_bytes`.
     ///
     /// With settings that have no key, a key that cannot be a header value or no valid URL, each
-    /// call fails with
-    /// [`AiError::Configuration`].
+    /// call fails with [`AiError::Configuration`].
     ///
     /// ```
     /// use std::sync::Arc;
@@ -169,8 +168,12 @@ fn call_error(error: &CallError) -> (AiError, bool, Option<std::time::Duration>)
         // The API reported an error in a successful response.
         CallError::Api(error) if error.status().is_success() => (AiError::Decode, false),
         CallError::Api(error) => {
-            // The SDK reads a number that is too large as no wait at all.
-            let header = || error.header("retry-after").and_then(parse_retry_after);
+            // The SDK gives `None` for zero, which is kept, and for a number that is too large,
+            // which is a long wait.
+            let header = || {
+                let after = error.header("retry-after").and_then(parse_retry_after);
+                after.filter(|after| !after.is_zero())
+            };
             let after = error.retry_after().or_else(header);
             let (error, retry) = status_error(error.status().as_u16(), after);
             return (error, retry, after);

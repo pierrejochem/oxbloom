@@ -163,18 +163,19 @@ pub(super) fn response(reply: BetaMessage) -> Result<ChatResponse, AiError> {
 }
 
 /// The tokens of all attempts. After a refusal fallback, the counts of `usage` itself are those of
-/// the last attempt only, and `iterations` has one entry for each.
+/// the last attempt only, and `iterations` has one entry for each. Without an entry that has
+/// counts, those of `usage` are taken.
 fn usage(usage: &BetaUsage) -> Usage {
     let tokens = |count: i64| u64::try_from(count).unwrap_or(0);
-    match usage.iterations.as_deref() {
-        None | Some([]) => Usage::new(tokens(usage.input_tokens), tokens(usage.output_tokens)),
-        Some(attempts) => attempts.iter().fold(Usage::default(), |sum, attempt| {
-            let input = tokens(attempt.input_tokens().unwrap_or(0));
-            let output = tokens(attempt.output_tokens().unwrap_or(0));
+    let attempts = usage.iterations.iter().flatten();
+    attempts
+        .filter_map(|attempt| Some((attempt.input_tokens()?, attempt.output_tokens()?)))
+        .map(|(input, output)| Usage::new(tokens(input), tokens(output)))
+        .reduce(|sum, attempt| {
             Usage::new(
-                sum.input_tokens.saturating_add(input),
-                sum.output_tokens.saturating_add(output),
+                sum.input_tokens.saturating_add(attempt.input_tokens),
+                sum.output_tokens.saturating_add(attempt.output_tokens),
             )
-        }),
-    }
+        })
+        .unwrap_or_else(|| Usage::new(tokens(usage.input_tokens), tokens(usage.output_tokens)))
 }

@@ -220,6 +220,12 @@ async fn usage_counts_every_attempt_of_a_fallback() {
             Usage::new(8, 5),
         ),
         (json!([attempt("message", 3, 4)]), Usage::new(3, 4)),
+        // An entry without counts adds nothing, and without any counts the top-level ones stay.
+        (
+            json!([{"type": "later"}, attempt("fallback_message", 3, 4)]),
+            Usage::new(3, 4),
+        ),
+        (json!([{"type": "later"}]), Usage::new(3, 4)),
         (json!([]), Usage::new(3, 4)),
         (Value::Null, Usage::new(3, 4)),
     ] {
@@ -375,6 +381,15 @@ async fn retries_connect_429_503_and_nothing_else() {
         assert_eq!(chat("", &client).await, Err(error));
         assert_eq!(client.calls(), 1);
     }
+}
+
+/// Zero is not a wait that the server asks for.
+#[tokio::test(start_paused = true)]
+async fn a_retry_after_of_zero_is_no_wait_but_still_retried() {
+    let client = Scripted::new(vec![limited("0"), limited("0")]);
+    let result = chat("max-retries = 1", &client).await;
+    assert_eq!(result, Err(AiError::RateLimited { retry_after: None }));
+    assert_eq!(client.calls(), 2);
 }
 
 /// Never answers.
