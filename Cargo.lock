@@ -2449,6 +2449,7 @@ dependencies = [
  "anthropic",
  "async-trait",
  "http",
+ "log",
  "oxbloom-config",
  "oxbloom-http-client",
  "rustls",

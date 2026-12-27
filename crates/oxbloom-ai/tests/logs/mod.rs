@@ -1,0 +1,169 @@
+//! The calls whose logs `anthropic_logs.rs` and `anthropic_log_bridge.rs` inspect.
+
+use std::collections::VecDeque;
+use std::fmt::Debug;
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener};
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
+use http::{HeaderMap, StatusCode};
+use oxbloom_ai::{AiError, AiModels, AiSettings, AnthropicModel, ChatRequest, NamedChatModel};
+use oxbloom_config::Config;
+use oxbloom_http_client::{HttpClient, HttpClientError, Request, Response};
+use serde_json::{Value, json};
+
+pub const PROMPT: &str = "PROMPT-MARKER";
+pub const REPLY: &str = "REPLY-MARKER";
+pub const PATH: &str = "PATH-MARKER";
+pub const HOST: &str = "host-marker.example";
+pub const KEY: &str = "KEY-MARKER";
+/// The SDK warns about this deprecated model.
+pub const MODEL: &str = "claude-opus-4-5";
+
+/// Fails with every line that comes from the SDK or has a marker.
+pub fn assert_no_leak<T: Debug>(lines: &[T], target: impl Fn(&T) -> &str) {
+    let leaks: Vec<_> = lines
+        .iter()
+        .filter(|line| {
+            let text = format!("{line:?}");
+            target(line).starts_with("anthropic")
+                || [PROMPT, REPLY, PATH, HOST, KEY]
+                    .iter()
+                    .any(|marker| text.contains(marker))
+        })
+        .collect();
+    assert!(leaks.is_empty(), "{leaks:#?}");
+}
+
+/// Answers with the scripted results, in order. Logs an event in a span of its own, after the
+/// future was polled a second time.
+struct Scripted(Mutex<VecDeque<Result<Response, HttpClientError>>>);
+
+#[async_trait]
+impl HttpClient for Scripted {
+    async fn execute(&self, _: Request) -> Result<Response, HttpClientError> {
+        tokio::task::yield_now().await;
+        tracing::info_span!(target: "client", "client.request")
+            .in_scope(|| tracing::info!(target: "client", "client event"));
+        let result = self.0.lock().unwrap().pop_front();
+        result.expect("one result per attempt")
+    }
+}
+
+fn response(status: u16, body: &str) -> Result<Response, HttpClientError> {
+    Ok(Response::new(
+        StatusCode::from_u16(status).unwrap(),
+        HeaderMap::new(),
+        body.as_bytes().to_vec(),
+    ))
+}
+
+/// A reply of the API.
+pub fn message() -> Value {
+    json!({
+        "id": "msg_1",
+        "type": "message",
+        "role": "assistant",
+        "model": MODEL,
+        "content": [{"type": "text", "text": REPLY}],
+        "stop_reason": "end_turn",
+        "stop_sequence": null,
+        "usage": {"input_tokens": 3, "output_tokens": 4},
+    })
+}
+
+pub fn ok() -> Result<Response, HttpClientError> {
+    response(200, &message().to_string())
+}
+
+fn settings(base_url: &str) -> oxbloom_ai::ProviderSettings {
+    let toml = format!(
+        "[ai]\nkind = \"anthropic\"\nmodel = \"{MODEL}\"\napi-key = \"{KEY}\"\n\
+         base-url = \"{base_url}\"\nmax-retries = 1\n"
+    );
+    let config = Config::from_str(&toml).expect("valid TOML");
+    let mut settings = AiSettings::from_config(&config).expect("valid settings");
+    settings.providers.remove(0)
+}
+
+/// The text of the reply to a prompt with the marker, through [`AiModels`].
+async fn ask(model: AnthropicModel) -> Result<String, AiError> {
+    let models = AiModels::new(vec![NamedChatModel::new("a", Arc::new(model))]).unwrap();
+    let request = ChatRequest::user(PROMPT).system(PROMPT);
+    let reply = models.get("a").unwrap().chat(request).await?;
+    Ok(reply.text())
+}
+
+/// The outcome of a call that gets these results, one per attempt.
+pub async fn chat(results: Vec<Result<Response, HttpClientError>>) -> Result<String, AiError> {
+    let client = Arc::new(Scripted(Mutex::new(results.into())));
+    let settings = settings(&format!("https://{HOST}/{PATH}"));
+    ask(AnthropicModel::with_client(settings, client)).await
+}
+
+/// One call per kind of outcome, the last one through the real HTTP client.
+pub async fn every_outcome() {
+    let reply = Ok(REPLY.to_owned());
+    assert_eq!(chat(vec![ok()]).await, reply);
+
+    let error = json!({
+        "type": "error",
+        "error": {"type": "invalid_request_error", "message": format!("{MODEL}: {PROMPT}")},
+    });
+    let refused = response(400, &error.to_string());
+    assert_eq!(chat(vec![refused]).await, Err(AiError::InvalidRequest));
+
+    let limited = response(429, &error.to_string());
+    assert_eq!(chat(vec![limited, ok()]).await, reply);
+
+    let cut = response(200, &format!("{{\"content\": \"{REPLY}"));
+    assert_eq!(chat(vec![cut]).await, Err(AiError::Decode));
+
+    // The SDK accepts a constant that is null, and logs that.
+    let mut odd = message();
+    odd["type"] = Value::Null;
+    assert_eq!(chat(vec![response(200, &odd.to_string())]).await, reply);
+
+    // The SDK refuses an optional field of the wrong type.
+    let mut odd = message();
+    odd["stop_sequence"] = json!({REPLY: REPLY});
+    let odd = response(200, &odd.to_string());
+    assert_eq!(chat(vec![odd]).await, Err(AiError::Decode));
+
+    let failed = || Err(HttpClientError::Connect);
+    let result = chat(vec![failed(), failed()]).await;
+    assert_eq!(result, Err(AiError::Unavailable));
+
+    let settings = settings(&format!("http://{}/{PATH}", server()));
+    assert_eq!(
+        ask(AnthropicModel::new(settings, None).unwrap()).await,
+        reply
+    );
+}
+
+/// A server that answers one request.
+fn server() -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = Vec::new();
+        let mut buffer = [0; 4096];
+        // The JSON body is sent in one piece and ends with a brace.
+        while !request.ends_with(b"}") {
+            let read = stream.read(&mut buffer).unwrap();
+            assert_ne!(read, 0, "the request ended early");
+            request.extend_from_slice(&buffer[..read]);
+        }
+        let body = message().to_string();
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+             Connection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+    });
+    address
+}

@@ -6,6 +6,8 @@ use ::anthropic::transport::{self, AttemptOptions, TransportError, http};
 use oxbloom_http_client::{Body, HttpClient, HttpClientError, Request};
 use url::{Origin, Url};
 
+use super::quiet::audible;
+
 /// Sends the requests of the SDK through `client`, to the origin of the base URL only: each one
 /// carries the key.
 pub(super) struct Transport {
@@ -68,9 +70,8 @@ impl transport::HttpClient for Transport {
         options: AttemptOptions,
     ) -> Result<http::Response<transport::Body>, TransportError> {
         let request = self.request(request, &options)?;
-        let reply = self
-            .client
-            .execute(request)
+        // The SDK runs silenced; the client of the application does not.
+        let reply = audible(self.client.execute(request))
             .await
             .map_err(|error| match error {
                 HttpClientError::Connect => TransportError::connect(error),

@@ -4,6 +4,7 @@
 //! can quote the prompt and the reply.
 
 mod map;
+mod quiet;
 mod transport;
 
 use std::fmt;
@@ -14,6 +15,7 @@ use ::anthropic::{CallError, Client, ClientBuilder};
 use async_trait::async_trait;
 use oxbloom_http_client::{HttpClient, HttpClientError};
 
+use self::quiet::silenced;
 use self::transport::Transport;
 use crate::http::{provider_client, transport_error};
 use crate::retry::{Attempt, status_error, with_retries};
@@ -30,6 +32,11 @@ use crate::{AiError, ChatModel, ChatRequest, ChatResponse, ProviderSettings};
 ///
 /// The API version that the SDK uses refuses a request with a `temperature`: it is sent when the
 /// request sets it, and the call then fails with [`AiError::InvalidRequest`].
+///
+/// The SDK logs prompts and replies, so none of its logs reach the subscriber of the application;
+/// those of the HTTP client do. In an application that has no `tracing` subscriber but the feature
+/// `log` of `tracing`, the first call ends the forwarding of all `tracing` events to the `log`
+/// crate. The feature `log-always` of `tracing` must stay off: it would log the prompts.
 ///
 /// [`ContentPart::Provider`]: crate::ContentPart::Provider
 ///
@@ -112,8 +119,13 @@ impl AnthropicModel {
 }
 
 /// The client of the SDK. `ClientBuilder::new` reads no environment variable, unlike `from_env`.
-/// Its OpenTelemetry spans, which an application can turn on through feature unification, hold no
-/// content unless the builder or a variable read by `from_env` asks for it.
+///
+/// An application can turn on the OpenTelemetry support of the SDK through feature unification.
+/// Its spans hold no content unless the builder or a variable read by `from_env` asks for it, but
+/// they do carry the URL of the request, with the path of `base-url`, in `url.path` and
+/// `url.full`. The SDK would also send the headers of the global propagator to the provider.
+/// Removing the three of W3C stops them, `baggage` with its application data included; a
+/// propagator with other header names still gets through.
 fn sdk_client(settings: &ProviderSettings, client: Arc<dyn HttpClient>) -> Result<Client, AiError> {
     let key = settings.api_key.as_ref().ok_or(AiError::Configuration)?;
     let transport = Transport::new(&settings.base_url, client).ok_or(AiError::Configuration)?;
@@ -123,13 +135,17 @@ fn sdk_client(settings: &ProviderSettings, client: Arc<dyn HttpClient>) -> Resul
         .timeout(settings.timeout)
         .max_retries(0)
         .max_redirects(0)
+        .remove_default_header("baggage")
+        .remove_default_header("tracestate")
+        .remove_default_header("traceparent")
         .http_client(transport)
         .build()
         .map_err(|_| AiError::Configuration)
 }
 
 async fn attempt(client: &Client, params: &MessageCreateParams) -> Attempt<ChatResponse> {
-    let error = match client.beta().messages().create(params).await {
+    let call = async { client.beta().messages().create(params).await };
+    let error = match silenced(call).await {
         Ok(reply) => return Attempt::Done(map::response(reply)),
         Err(error) => error,
     };
