@@ -3,18 +3,17 @@ use std::collections::btree_map::Entry;
 use std::error::Error;
 use std::fmt;
 use std::sync::Arc;
+use std::time::Instant;
 
 use async_trait::async_trait;
 use tracing::field::{Empty, debug};
-use tracing::{Instrument, Span, info_span};
+use tracing::{Instrument, info_span};
 
+use crate::chat::shown_model;
 use crate::{AiError, ChatModel, ChatRequest, ChatResponse, NamedChatModel};
 
 /// The name of the provider configured at `ai.*`.
 pub const DEFAULT_PROVIDER: &str = "default";
-
-/// The most characters of a model name in a span.
-const MAX_MODEL_NAME: usize = 128;
 
 /// Two providers have the same name.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,7 +34,9 @@ impl Error for DuplicateName {}
 /// The models of an application, selected by name.
 ///
 /// Each call through a model of the registry runs in the span `ai.chat` with the target
-/// `oxbloom::ai`: provider name, kind, model, token counts and stop reason, no content.
+/// `oxbloom::ai`: provider name, kind, model, token counts, stop reason, the kind of an `error`
+/// and `duration_ms`, no content. The duration includes the retries and the waits between them; a
+/// call that is dropped has none.
 ///
 /// ```
 /// use std::sync::Arc;
@@ -151,20 +152,30 @@ impl ChatModel for Traced {
             input_tokens = Empty,
             output_tokens = Empty,
             stop_reason = Empty,
+            error = Empty,
+            duration_ms = Empty,
         );
         let asked = request.model.as_deref().or(self.model.model());
         let asked_known = asked.is_some();
         if let Some(model) = asked {
-            record_model(&span, model);
+            span.record("model", shown_model(model));
         }
+        let start = Instant::now();
         let result = self.model.chat(request).instrument(span.clone()).await;
-        if let Ok(response) = &result {
-            if !asked_known {
-                record_model(&span, &response.model);
+        let duration_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+        span.record("duration_ms", duration_ms);
+        match &result {
+            Ok(response) => {
+                if !asked_known {
+                    span.record("model", shown_model(&response.model));
+                }
+                span.record("input_tokens", response.usage.input_tokens);
+                span.record("output_tokens", response.usage.output_tokens);
+                span.record("stop_reason", debug(response.stop_reason));
             }
-            span.record("input_tokens", response.usage.input_tokens);
-            span.record("output_tokens", response.usage.output_tokens);
-            span.record("stop_reason", debug(response.stop_reason));
+            Err(error) => {
+                span.record("error", error.kind());
+            }
         }
         result
     }
@@ -176,14 +187,4 @@ impl ChatModel for Traced {
     fn model(&self) -> Option<&str> {
         self.model.model()
     }
-}
-
-/// Records a model name, which may come from a server: cut, and without control characters.
-fn record_model(span: &Span, model: &str) {
-    let model: String = model
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(MAX_MODEL_NAME)
-        .collect();
-    span.record("model", model.as_str());
 }

@@ -31,6 +31,23 @@ pub enum AiError {
     Configuration,
 }
 
+impl AiError {
+    /// The name of the variant for the span of a call.
+    pub(crate) fn kind(&self) -> &'static str {
+        match self {
+            Self::Authentication => "authentication",
+            Self::RateLimited { .. } => "rate_limited",
+            Self::InvalidRequest => "invalid_request",
+            Self::Unavailable => "unavailable",
+            Self::Timeout => "timeout",
+            Self::ResponseTooLarge => "response_too_large",
+            Self::Decode => "decode",
+            Self::Unsupported => "unsupported",
+            Self::Configuration => "configuration",
+        }
+    }
+}
+
 impl fmt::Display for AiError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {

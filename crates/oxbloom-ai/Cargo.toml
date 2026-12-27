@@ -17,7 +17,8 @@ config = ["dep:oxbloom-config", "dep:serde", "dep:url", "dep:rustls"]
 [dependencies]
 # The official SDK, without its own HTTP client and TLS. Pinned: a beta update can add body logs.
 anthropic = { version = "=0.5.0", default-features = false, features = ["rt-tokio"], optional = true }
-# The `ChatModel` trait is used as a trait object, so its async method is boxed.
+# The `ChatModel` trait is used as a trait object, so its async method is boxed. The doc examples
+# and test models implement it.
 async-trait = "0.1.92"
 # The `ai.*` keys.
 oxbloom-config = { version = "0.1.0", path = "../oxbloom-config", optional = true }
@@ -36,8 +37,6 @@ tracing = "0.1.44"
 url = { version = "2.5.8", optional = true }
 
 [dev-dependencies]
-# The doc examples and test models implement `ChatModel`.
-async-trait = "0.1.92"
 # The status and headers of the scripted responses in the adapter tests.
 http = "1.5.0"
 # `tests/anthropic_log_bridge.rs` installs a logger.
@@ -47,7 +46,7 @@ tokio = { version = "1.54.1", features = ["macros", "rt", "test-util"] }
 tempfile = "3.27.0"
 # The feature `log` sends events to the `log` crate while there is no subscriber.
 tracing = { version = "0.1.44", features = ["log"] }
-# `tests/models.rs` captures the span of a call, `tests/anthropic_logs.rs` everything.
+# `tests/span.rs` captures the span of a call, `tests/anthropic_logs.rs` everything.
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["std", "registry"] }
 
 [[test]]

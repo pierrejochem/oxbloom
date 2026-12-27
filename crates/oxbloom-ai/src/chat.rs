@@ -184,7 +184,8 @@ pub struct ChatResponse {
     pub message: Message,
     /// Why the model stopped.
     pub stop_reason: StopReason,
-    /// The tokens the call used.
+    /// The tokens the call used. The adapter for Anthropic adds up the attempts of a refusal
+    /// fallback, also one that is not billed.
     pub usage: Usage,
     /// The model that answered.
     pub model: String,
@@ -241,9 +242,33 @@ impl fmt::Debug for ChatResponse {
             .field("message", &self.message)
             .field("stop_reason", &self.stop_reason)
             .field("usage", &self.usage)
-            .field("model", &self.model)
+            .field("model", &shown_model(&self.model))
             .finish()
     }
+}
+
+/// The most characters of a model name in a span or in `Debug` output.
+const MAX_MODEL_NAME: usize = 128;
+
+/// A model name as it is logged. It may come from a server, so it is cut and has no control
+/// characters and no invisible ones, such as those that change the direction of the text.
+pub(crate) fn shown_model(model: &str) -> String {
+    model
+        .chars()
+        .filter(|&c| !c.is_control() && !is_invisible(c))
+        .take(MAX_MODEL_NAME)
+        .collect()
+}
+
+/// Whether `c` is a line or paragraph separator, or in the Unicode category `Cf` (format), which
+/// has the bidirectional controls.
+fn is_invisible(c: char) -> bool {
+    matches!(c,
+        '\u{ad}' | '\u{600}'..='\u{605}' | '\u{61c}' | '\u{6dd}' | '\u{70f}'
+        | '\u{890}'..='\u{891}' | '\u{8e2}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
+        | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}'
+        | '\u{fff9}'..='\u{fffb}' | '\u{110bd}' | '\u{110cd}' | '\u{13430}'..='\u{1343f}'
+        | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
 }
 
 /// A model that answers chat requests. An application adds its own provider by implementing it.
