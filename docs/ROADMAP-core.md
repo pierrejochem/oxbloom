@@ -1351,6 +1351,8 @@ Delivered on branch `ai-slice1`:
 
 Limits and open items: no streaming, tools, structured output, embeddings or health check; status 529 is not retried; the limits of the silenced SDK and of the `log` bridge are in ADR 0107. No test calls a real provider: the two `live_*` tests are ignored and run by hand.
 
+Gate numbers at the end of AI 1 (commit `7f3bba8`, with `RUSTFLAGS="-D warnings"`, `CARGO_INCREMENTAL=0` and stripped symbols): every `run:` step of CI passes; `cargo test --workspace --all-features` 5605 passed, 0 failed, 170 ignored; `cargo test --workspace` 4594 passed, 0 failed, 46 ignored (counted by summing the `test result` lines, doctests included); `make check-examples` 80 passed, 0 failed; `make test-db` 160 passed, 0 failed. The boot stack probes were not run again. After `7f3bba8` the only code change is to a documentation example in `oxbloom-ai`; its doc tests pass with `config`, with one adapter and with all features.
+
 ## Recommended order
 
 1. **C2 Configuration v2.** Smallest dependencies, fixes open defects, and every other slice reads config.
