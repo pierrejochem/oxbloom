@@ -178,4 +178,4 @@ broker.close().await;
 
 ## Not in this slice
 
-Request and reply, AMQP transactions, streams, several named connections, delayed retries and metrics for listeners, trace propagation and queue names from configuration. For work that is retried after a delay, use [background jobs](36-jobs.md). Kafka (M6c) is planned.
+Request and reply, AMQP transactions, streams, several named connections, delayed retries and metrics for listeners, trace propagation and queue names from configuration. For work that is retried after a delay, use [background jobs](36-jobs.md). For Apache Kafka, see [Kafka messaging](37-kafka.md).

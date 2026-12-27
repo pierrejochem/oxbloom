@@ -49,6 +49,8 @@ With the boot feature `redis`, an application with a Redis connection has the in
 
 With the boot feature `amqp`, an application with an `amqp` section has the indicator `rabbit`, see [AMQP messaging](35-amqp.md#health).
 
+With the boot feature `kafka`, an application with a `kafka` section has the indicator `kafka`, see [Kafka messaging](37-kafka.md#health).
+
 The info answer has an object `build` with `name`, `version`, `git_sha`, `git_branch` and `build_time` (seconds since the Unix epoch, as a string), a string `platform` that is `kubernetes` when the environment variable `KUBERNETES_SERVICE_HOST` is set and `none` otherwise, and then the entries of every contributor. A build fact that is not known is left out.
 
 ```text

@@ -96,6 +96,9 @@ jobs:
           cargo build -p oxbloom-actuator --no-default-features --features tracing
           cargo build -p oxbloom-actuator --no-default-features --features redis
           cargo build -p oxbloom-actuator --no-default-features --features amqp
+          cargo build -p oxbloom-actuator --no-default-features --features kafka
+      - name: oxbloom-actuator with the kafka feature
+        run: cargo test -p oxbloom-actuator --features kafka
       - name: oxbloom-tasks with all features
         run: cargo test -p oxbloom-tasks --all-features
       - name: oxbloom-tasks builds without default features
@@ -136,6 +139,10 @@ jobs:
           cargo build -p oxbloom-boot --no-default-features --features amqp,ssl
           cargo build -p oxbloom-boot --no-default-features --features amqp,actuator,ssl
           cargo build -p oxbloom-boot --no-default-features --features amqp,metrics
+          cargo build -p oxbloom-boot --no-default-features --features kafka
+          cargo build -p oxbloom-boot --no-default-features --features kafka,actuator
+          cargo build -p oxbloom-boot --no-default-features --features kafka,ssl
+          cargo build -p oxbloom-boot --no-default-features --features kafka,actuator,ssl
       - name: oxbloom-messaging with all features
         run: cargo test -p oxbloom-messaging --all-features
       - name: oxbloom-messaging builds with each feature
@@ -151,12 +158,22 @@ jobs:
         run: cargo test -p oxbloom-boot --features amqp,actuator,ssl
       - name: oxbloom-test with the amqp feature
         run: cargo test -p oxbloom-test --features amqp
+      # CI starts no broker. The ignored `kafka_conformance_*` tests, like the `amqp_conformance_*`
+      # ones, run with `make test-db`.
+      - name: oxbloom-boot with the kafka feature alone
+        run: cargo test -p oxbloom-boot --no-default-features --features kafka
+      - name: oxbloom-boot with the kafka, actuator and ssl features
+        run: cargo test -p oxbloom-boot --features kafka,actuator,ssl
+      - name: oxbloom-test with the kafka feature
+        run: cargo test -p oxbloom-test --features kafka
       - name: The tree holds no ring crate, and OpenSSL only with the kafka feature
         run: |
           # `ring` must be absent with every feature. OpenSSL comes with `rdkafka` (ADR 0106),
           # so it must be absent with every feature of the workspace except `kafka`.
           all=$(cargo tree --workspace --all-features --prefix none)
           features=$(cargo metadata --format-version 1 --no-deps | jq -r '[.packages[] | .name as $package | .features | keys[] | select(. != "kafka") | "\($package)/\(.)"] | join(",")')
+          # Without features to list, the next command would check the default ones only.
+          [ -n "$features" ] || exit 1
           without_kafka=$(cargo tree --workspace --features "$features" --prefix none)
           ring=$(echo "$all" | awk '{print $1}' | sort -u | grep -Ex 'ring' || true)
           openssl=$(echo "$without_kafka" | awk '{print $1}' | sort -u | grep -Ex 'openssl|openssl-sys' || true)

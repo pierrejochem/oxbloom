@@ -7953,7 +7953,7 @@ async fn delete(&self, id: u64) -> Result<(), std::io::Error> {
 
 ### 4.21 `oxbloom-messaging`
 
-AMQP messaging with RabbitMQ (module M6a, feature `amqp`) and background jobs (module M6b). The guide chapters are [AMQP messaging](guide/35-amqp.md#amqp-messaging) and [Background jobs](guide/36-jobs.md#background-jobs), and the decisions are in [ADR 0104](adr/0104-amqp.md) and [ADR 0105](adr/0105-jobs.md). No error and no `Debug` output holds the URL or a message body.
+AMQP messaging with RabbitMQ (module M6a, feature `amqp`), background jobs (module M6b) and Kafka messaging (module M6c, feature `kafka`). The guide chapters are [AMQP messaging](guide/35-amqp.md#amqp-messaging), [Background jobs](guide/36-jobs.md#background-jobs) and [Kafka messaging](guide/37-kafka.md#kafka-messaging), and the decisions are in [ADR 0104](adr/0104-amqp.md), [ADR 0105](adr/0105-jobs.md) and [ADR 0106](adr/0106-kafka.md). No error and no `Debug` output holds the URL, a password or a message body.
 
 #### `AmqpSettings::from_config`, `PROPERTIES`
 
@@ -8200,6 +8200,143 @@ let queue = broker.job_queue("mail", &[Duration::from_millis(50)]);
 broker.close().await;
 ```
 
+#### `KafkaSettings::from_config`, `PROPERTIES` (feature `kafka`)
+
+The `kafka.*` keys, with `SaslSettings` and `SaslMechanism`. `kafka.bootstrap-servers` is required.
+
+```rust
+use oxbloom_config::Config;
+use oxbloom_messaging::kafka::{KafkaSettings, PROPERTIES};
+
+let config = Config::from_str("[kafka]\nbootstrap-servers = \"a:9092\"")?;
+assert_eq!(KafkaSettings::from_config(&config)?.retry_attempts, 3);
+assert!(KafkaSettings::from_config(&Config::from_str("")?).is_err());
+assert!(PROPERTIES.iter().any(|p| p.0 == "kafka.bootstrap-servers"));
+```
+
+#### `kafka::check_settings`, `kafka::check_connection`, `kafka::TlsMaterial`, `KafkaError`
+
+`check_settings` finds, without I/O, an SSL bundle that does not fit the settings. `check_connection` asks the cluster for its metadata. `TlsMaterial::default()` trusts the system roots; `TlsMaterial::from_bundle` (feature `ssl`) takes the trust store and client certificate of a bundle, once. Every `KafkaError` has fixed text.
+
+```rust
+use oxbloom_config::Config;
+use oxbloom_messaging::kafka::{KafkaSettings, TlsMaterial, check_connection, check_settings};
+
+let config = Config::from_str("[kafka]\nbootstrap-servers = \"localhost:9092\"")?;
+let settings = KafkaSettings::from_config(&config)?;
+check_settings(&settings, &TlsMaterial::default())?;
+check_connection(&settings, &TlsMaterial::default()).await?;
+// With feature `ssl`:
+let material = TlsMaterial::from_bundle(&bundles.get("mq")?)?;
+```
+
+#### `KafkaTemplate`: `new`, `publish`, `publish_with_key`, `check`, `close`
+
+Publishes JSON and returns after the cluster confirmed. After `KafkaError::Timeout` or `KafkaError::Connect` the record may have arrived.
+
+```rust
+use oxbloom_messaging::kafka::{KafkaTemplate, TlsMaterial};
+
+let template = KafkaTemplate::new(settings, TlsMaterial::default());
+template.check().await?;
+template.publish("orders", &("apple", 3)).await?;
+template.publish_with_key("orders", "customer-7", &42).await?;
+template.close().await;
+```
+
+#### `kafka::Listener`: `new`, `concurrency`, `topic`; `Record`, `kafka::HandlerError`
+
+A topic and its handler, for listeners written without the attributes. `Ok` commits; an error or a panic runs the record again and then copies it to `<topic>.dlq`; `HandlerError::Decode` copies it at once.
+
+```rust
+use oxbloom_messaging::kafka::{HandlerError, Listener, Record};
+
+let listener = Listener::new("Audit::on_event", "audit", |record: Record| async move {
+    println!("{}/{}@{}", record.topic(), record.partition(), record.offset());
+    println!("{:?} {:?} {:?}", record.key(), record.header("tenant"), record.timestamp());
+    std::str::from_utf8(record.body()).map(drop).map_err(|_| HandlerError::Decode)
+})
+.concurrency(4);
+assert_eq!(listener.topic(), "audit");
+
+// For the test of a handler.
+assert_eq!(Record::new(b"42".to_vec()).body(), b"42");
+```
+
+#### `kafka::ListenerContainer`: `new`, `declare`, `start`, `stop`, `is_subscribed`
+
+Runs listeners as consumers of the group `kafka.group-id`. `new` refuses two listeners on one topic.
+
+```rust
+use oxbloom_messaging::kafka::{ListenerContainer, TlsMaterial};
+
+let container = ListenerContainer::new(settings, TlsMaterial::default(), vec![listener])?;
+container.declare().await?;    // topics exist, nothing consumes yet
+container.start().await?;      // the consumers join the group after this
+println!("{}", container.is_subscribed());
+container.stop().await;
+```
+
+#### `KafkaListeners`, `#[kafka_listeners]`, `#[kafka_listener(..)]`
+
+`#[kafka_listeners]` on an `impl` block implements `KafkaListeners`. The keys are `topic` (required) and `concurrency`. A method is `async`, takes `&self`, the message by value and optionally a `Record`, and returns `Result<(), E>` with `E: Display`.
+
+```rust
+use std::sync::Arc;
+use oxbloom_messaging::kafka::{KafkaListeners, Record};
+use oxbloom_messaging::{kafka_listener, kafka_listeners};
+
+struct Orders;
+
+#[kafka_listeners]
+impl Orders {
+    #[kafka_listener(topic = "orders", concurrency = 4)]
+    async fn on_order(&self, id: u64, record: Record) -> Result<(), String> {
+        if id == 0 {
+            return Err("no such order".to_string());
+        }
+        Ok(())
+    }
+}
+
+assert_eq!(Arc::new(Orders).kafka_listeners()[0].topic(), "orders");
+```
+
+#### `KafkaAutoConfiguration` (`oxbloom-boot`, feature `kafka`)
+
+Registers `KafkaSettings`, `KafkaTemplate` and, with a `dyn KafkaListeners` bean, `ListenerContainer` when the `kafka` table exists.
+
+```rust
+use oxbloom_boot::{KafkaAutoConfiguration, OxbloomApplication};
+
+let builder = OxbloomApplication::builder().auto_configuration::<KafkaAutoConfiguration>();
+```
+
+#### `KafkaHealthIndicator::new` (`oxbloom-actuator`, feature `kafka`)
+
+The health component `kafka`; boot registers it. `Up` when the cluster answers and the listeners have joined the group.
+
+```rust
+use std::sync::Arc;
+use oxbloom_actuator::KafkaHealthIndicator;
+
+let indicator = KafkaHealthIndicator::new(Arc::new(template), Some(Arc::new(container)));
+```
+
+#### `TestKafka` (`oxbloom-test`, feature `kafka`)
+
+`from_env` reads `OXBLOOM_TEST_KAFKA_SERVERS`; `topic` and `group` give unique names, `config_snippet` the `[kafka]` section, `close` deletes the topics, their `.dlq` topics and the groups.
+
+```rust
+use oxbloom_test::TestKafka;
+
+let kafka = TestKafka::from_env();
+let topic = kafka.topic("orders");
+let group = kafka.group();
+let toml = kafka.config_snippet();
+kafka.close().await;
+```
+
 ## 5. Recipe: a complete small service
 
 A configured greeting, a controller with an injected bean, and a web server started through
@@ -8292,7 +8429,7 @@ Compile-fail tests use `trybuild` (`tests/ui/*.rs` with `.stderr` snapshots). Re
 
 ## Not implemented
 
-RP-initiated logout and OAuth2 provider presets, the OAuth2 device code grant, token exchange, token revocation and a persistent token store, login rate limiting, SQL session stores, a per-user session limit with the Redis store, `#[cache_put]`, single flight and metrics for caches, a two-level cache, HTTP response caching, Redis cluster, Sentinel and publish/subscribe, database user stores, jobs at a set time, the status or result of a job, delays per job type, Kafka, AMQP request and reply, transactions and streams, tracing and OpenTelemetry export (M2b), React integration, `oxbloom-ai`, `oxbloom add`, MVC web style. In
+RP-initiated logout and OAuth2 provider presets, the OAuth2 device code grant, token exchange, token revocation and a persistent token store, login rate limiting, SQL session stores, a per-user session limit with the Redis store, `#[cache_put]`, single flight and metrics for caches, a two-level cache, HTTP response caching, Redis cluster, Sentinel and publish/subscribe, database user stores, jobs at a set time, the status or result of a job, delays per job type, Kafka transactions, batch listeners, retry topics, schema registries, Kerberos and OAuth and jobs on Kafka, AMQP request and reply, transactions and streams, tracing and OpenTelemetry export (M2b), React integration, `oxbloom-ai`, `oxbloom add`, MVC web style. In
 boot: analysis of failures after startup, a report format other than text. In DI: transient and request scopes,
 injection of single configuration properties, qualifiers by name, async lifecycle hooks and
 automatic shutdown on drop. For conditions and auto-configuration: condition options on

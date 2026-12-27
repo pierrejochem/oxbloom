@@ -1327,6 +1327,17 @@ Gate numbers (measured by the controller on `51500bc`):
 - Clippy with `-D warnings`, the format check, the feature builds and `cargo doc --workspace --all-features --no-deps` pass. No `ring` or OpenSSL crate is in the all-features tree.
 - Stack probes: boot passes at 238 KB without features and 239 KB with all features. One KB less was not tried this time.
 
+## M6c: Kafka messaging (done on 2026-12-27)
+
+Delivered on branch `m6c-kafka`:
+
+- `oxbloom_messaging::kafka` (feature `kafka`, on `rdkafka` with a vendored OpenSSL): the `kafka.*` keys, `check_settings` and `check_connection`, `KafkaTemplate`, `ListenerContainer`, `#[kafka_listeners]` and `#[kafka_listener]`; TLS from SSL bundles (feature `ssl`), SASL PLAIN and SCRAM.
+- `oxbloom-boot` feature `kafka`: `KafkaAutoConfiguration`, two failure analyzers and, with `actuator`, `KafkaHealthIndicator`.
+- `TestKafka` in `oxbloom-test` (feature `kafka`), an `apache/kafka:4.3.2` service in `compose.test.yaml` and the `kafka_conformance_*` tests in `make test-db`.
+- Docs: ADR 0106, the guide chapter `docs/guide/37-kafka.md`, and updates to the status and roadmap chapters, `docs/API.md`, `README.md`, `AGENT.md` and CI.
+
+Limits and open items: no transactions, batch listeners, retry topics, schema registry, metrics, trace propagation, Kerberos, OAuth or named clusters; `TlsMaterial` is read once; the client of a consumer with a fatal error is leaked.
+
 ## Recommended order
 
 1. **C2 Configuration v2.** Smallest dependencies, fixes open defects, and every other slice reads config.
@@ -1337,7 +1348,7 @@ Gate numbers (measured by the controller on `51500bc`):
 6. **C4 Conditions and auto-configuration** (C4a, the mechanism, and C4b, auto-configuring the existing wiring with property metadata, done).
 7. **C10 Test support** (C10a, the context runner and clock, and C10b, `TestApp`, `TestClient` and slicing, done).
 8. **C7 SSL bundles** (done) and **C8 Availability, info and health** (done), **C9a Tasks and scheduling** (done) and **C9b Retry** (done).
-9. Security Slice 8 (method security, done) and 9 (the HTTP client and module M1, OAuth2 login and the OAuth2 client, done). M2a (metrics, `oxbloom-observability`) and M2b1 (tracing) are done on 2026-12-23, M2b2 (OpenTelemetry export, OTLP) is done on 2026-12-23 as well. M3a (the data core, `oxbloom-data`) and M3b (migrations) are done; M4 (validation, `oxbloom-validation`) is done on 2026-12-23; M5a (Redis and its session store) is done on 2026-12-24 and M5b (the cache) and M6a (AMQP messaging) on 2026-12-25, M6b (background jobs) on 2026-12-26; next candidates, on the user's request: M6c (Kafka), `oxbloom-ai` and the rest of `IDEA.md`.
+9. Security Slice 8 (method security, done) and 9 (the HTTP client and module M1, OAuth2 login and the OAuth2 client, done). M2a (metrics, `oxbloom-observability`) and M2b1 (tracing) are done on 2026-12-23, M2b2 (OpenTelemetry export, OTLP) is done on 2026-12-23 as well. M3a (the data core, `oxbloom-data`) and M3b (migrations) are done; M4 (validation, `oxbloom-validation`) is done on 2026-12-23; M5a (Redis and its session store) is done on 2026-12-24 and M5b (the cache) and M6a (AMQP messaging) on 2026-12-25, M6b (background jobs) on 2026-12-26 and M6c (Kafka) on 2026-12-27; next candidates, on the user's request: `oxbloom-ai` and the rest of `IDEA.md`.
 10. **C11 Service connections** after the database and queue crates exist.
 
 ## Open questions for the design steps

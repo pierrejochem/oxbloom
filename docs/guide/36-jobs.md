@@ -208,4 +208,4 @@ broker.close().await;
 
 ## Not in this slice
 
-Running a job at a set time or after a delay chosen by the caller, the status or result of a job, delays per job type, a queue backed by a database or another broker, and a job API for dead jobs. Kafka (M6c) is planned.
+Running a job at a set time or after a delay chosen by the caller, the status or result of a job, delays per job type, a queue backed by a database or another broker, and a job API for dead jobs. Jobs run on AMQP only; [Kafka messaging](37-kafka.md) has no jobs.
