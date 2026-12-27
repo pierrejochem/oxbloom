@@ -354,6 +354,7 @@ mod health {
     use oxbloom_boot::{ActuatorAutoConfiguration, RunListener};
     use oxbloom_di::Container;
     use oxbloom_messaging::kafka::Listener;
+    use oxbloom_test::TestKafka;
     use oxbloom_web::{Controller, Route};
 
     use super::*;
@@ -392,35 +393,21 @@ mod health {
         assert_eq!(health.details["error"], "connection failed");
     }
 
-    /// The plaintext listener of the test cluster.
-    fn servers() -> String {
-        std::env::var("OXBLOOM_TEST_KAFKA_SERVERS").expect("OXBLOOM_TEST_KAFKA_SERVERS is not set")
-    }
-
-    /// A number that no other run uses.
-    fn unique() -> u64 {
-        u64::try_from(
-            std::time::UNIX_EPOCH
-                .elapsed()
-                .expect("a clock after 1970")
-                .as_nanos(),
-        )
-        .unwrap()
-    }
-
-    fn live(group: u64) -> String {
+    fn live(kafka: &TestKafka) -> String {
         format!(
-            "[kafka]\nbootstrap-servers = \"{}\"\ngroup-id = \"boot-{group}\"\n",
-            servers()
+            "{}group-id = \"{}\"\n",
+            kafka.config_snippet(),
+            kafka.group()
         )
     }
 
     #[tokio::test]
     #[ignore = "needs a broker: set OXBLOOM_TEST_KAFKA_SERVERS (compose.test.yaml)"]
     async fn kafka_conformance_health_is_down_until_the_listeners_have_joined() {
-        let config = Config::from_str(&live(unique())).unwrap();
+        let kafka = TestKafka::from_env();
+        let config = Config::from_str(&live(&kafka)).unwrap();
         let settings = KafkaSettings::from_config(&config).unwrap();
-        let listener = Listener::new("never", "boot-kafka-health", |_| async { Ok(()) });
+        let listener = Listener::new("never", kafka.topic("health"), |_| async { Ok(()) });
         let container =
             ListenerContainer::new(settings.clone(), TlsMaterial::default(), vec![listener])
                 .unwrap();
@@ -432,19 +419,34 @@ mod health {
         assert_eq!(health.status, Status::Down);
         assert_eq!(health.details["error"], "listeners not subscribed");
         template.close().await;
+        kafka.close().await;
     }
 
     #[derive(Default)]
     struct Inbox(Mutex<Vec<u64>>);
 
-    struct Receiver(Arc<Inbox>);
+    /// Written by hand: the attribute takes only a fixed topic, and this one is new in every run.
+    struct Receiver {
+        topic: String,
+        inbox: Arc<Inbox>,
+    }
 
-    #[kafka_listeners]
-    impl Receiver {
-        #[kafka_listener(topic = "boot-kafka-inbox")]
-        async fn on_number(&self, number: u64) -> Result<(), String> {
-            self.0.0.lock().unwrap().push(number);
-            Ok(())
+    impl KafkaListeners for Receiver {
+        fn kafka_listeners(self: Arc<Self>) -> Vec<Listener> {
+            let inbox = self.inbox.clone();
+            vec![Listener::new(
+                "Receiver::on_number",
+                self.topic.clone(),
+                move |record| {
+                    let inbox = inbox.clone();
+                    async move {
+                        let body = std::str::from_utf8(record.body()).ok();
+                        let number: Option<u64> = body.and_then(|body| body.parse().ok());
+                        inbox.0.lock().unwrap().extend(number);
+                        Ok(())
+                    }
+                },
+            )]
         }
     }
 
@@ -462,12 +464,17 @@ mod health {
     #[tokio::test]
     #[ignore = "needs a broker: set OXBLOOM_TEST_KAFKA_SERVERS (compose.test.yaml)"]
     async fn kafka_conformance_a_listener_bean_receives_a_record_and_health_is_up() {
-        let number = unique();
+        let kafka = TestKafka::from_env();
+        let topic = kafka.topic("inbox");
+        let number: u64 = 42;
         let inbox = Arc::new(Inbox::default());
-        let receiver = Receiver(inbox.clone());
+        let receiver = Receiver {
+            topic: topic.clone(),
+            inbox: inbox.clone(),
+        };
         let ready = Ready::default();
         let output = Captured::new();
-        let builder = application(&live(number), output)
+        let builder = application(&live(&kafka), output)
             .auto_configuration::<ActuatorAutoConfiguration>()
             .listener(ready.clone())
             .configure(hello)
@@ -489,7 +496,7 @@ mod health {
             }
             wait().await;
         };
-        template.publish("boot-kafka-inbox", &number).await.unwrap();
+        template.publish(&topic, &number).await.unwrap();
         while !inbox.0.lock().unwrap().contains(&number) {
             wait().await;
         }
@@ -504,5 +511,6 @@ mod health {
             .unwrap()
             .expect("the run failed");
         assert_eq!(status.code(), 0);
+        kafka.close().await;
     }
 }

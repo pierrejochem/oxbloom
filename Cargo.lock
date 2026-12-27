@@ -2718,6 +2718,7 @@ dependencies = [
  "oxbloom-tasks",
  "oxbloom-web",
  "rcgen",
+ "rdkafka",
  "rustls",
  "serde",
  "serde_json",

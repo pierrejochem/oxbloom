@@ -25,8 +25,10 @@
 //! with a `[redis]` snippet on the server named by `OXBLOOM_TEST_REDIS_URL`.
 //! The feature `amqp` turns on boot's `amqp` and adds `TestRabbit`, unique queue names with an
 //! `[amqp]` snippet on the broker named by `OXBLOOM_TEST_AMQP_URL`.
-//! `web`, `security`, `logging`, `tls`, `http-client`, `oauth2`, `data`, `redis` and `amqp` are
-//! off by default.
+//! The feature `kafka` turns on boot's `kafka` and adds `TestKafka`, unique topic and group names
+//! with a `[kafka]` snippet on the cluster named by `OXBLOOM_TEST_KAFKA_SERVERS`.
+//! `web`, `security`, `logging`, `tls`, `http-client`, `oauth2`, `data`, `redis`, `amqp` and
+//! `kafka` are off by default.
 //!
 //! # Examples
 //!
@@ -50,11 +52,18 @@ mod config_dir;
 mod data;
 #[cfg(feature = "oauth2")]
 mod fake_provider;
+#[cfg(feature = "kafka")]
+mod kafka;
 mod lifecycle;
 mod log;
 #[cfg(feature = "http-client")]
 mod mock_http;
-#[cfg(any(feature = "amqp", feature = "data", feature = "redis"))]
+#[cfg(any(
+    feature = "amqp",
+    feature = "data",
+    feature = "kafka",
+    feature = "redis"
+))]
 mod names;
 #[cfg(feature = "redis")]
 mod redis;
@@ -75,6 +84,8 @@ pub use config_dir::TempConfigDir;
 pub use data::{MigrationFiles, TestDatabase};
 #[cfg(feature = "oauth2")]
 pub use fake_provider::{FakeProvider, FakeUser, Fault, TokenRequest};
+#[cfg(feature = "kafka")]
+pub use kafka::TestKafka;
 pub use log::Log;
 #[cfg(feature = "http-client")]
 pub use mock_http::{MockHttpClient, MockResponse};
