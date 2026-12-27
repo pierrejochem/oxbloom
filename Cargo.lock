@@ -2407,10 +2407,15 @@ name = "oxbloom-ai"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "oxbloom-config",
+ "rustls",
+ "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "url",
 ]
 
 [[package]]

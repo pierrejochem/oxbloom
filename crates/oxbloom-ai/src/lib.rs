@@ -4,7 +4,8 @@
 //! name. No key, prompt or reply appears in a log line, an error or `Debug` output of this crate.
 //!
 //! Without a feature the crate has the types, the trait and the registry and depends on no HTTP
-//! client. The features `openai` and `anthropic` are for the adapters of these providers.
+//! client. The features `openai` and `anthropic` are for the adapters of these providers. The
+//! feature `config` reads the `ai.*` keys into an `AiSettings`.
 //!
 //! # Examples
 //!
@@ -49,6 +50,8 @@ mod message;
 mod models;
 #[cfg(any(feature = "openai", feature = "anthropic"))]
 mod retry;
+#[cfg(feature = "config")]
+mod settings;
 
 pub use chat::{
     ChatModel, ChatModelSource, ChatRequest, ChatResponse, NamedChatModel, StopReason, Usage,
@@ -56,3 +59,7 @@ pub use chat::{
 pub use error::AiError;
 pub use message::{ContentPart, Message, Role};
 pub use models::{AiModels, DEFAULT_PROVIDER, DuplicateName};
+#[cfg(feature = "config")]
+pub use settings::{
+    AiSettings, Effort, MaxTokensField, PROPERTIES, ProviderKind, ProviderSettings,
+};
