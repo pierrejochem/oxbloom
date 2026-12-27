@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+#[cfg(feature = "ai")]
+mod ai;
 #[cfg(feature = "amqp")]
 mod amqp;
 mod autoconfig;
@@ -85,6 +87,8 @@ pub(crate) fn builtin() -> Vec<Arc<dyn FailureAnalyzer>> {
         analyzers.push(Arc::new(kafka::KafkaConfigAnalyzer));
         analyzers.push(Arc::new(kafka::KafkaStartAnalyzer));
     }
+    #[cfg(feature = "ai")]
+    analyzers.push(Arc::new(ai::AiConfigAnalyzer));
     analyzers
 }
 

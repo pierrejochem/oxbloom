@@ -8,6 +8,8 @@
 
 #[cfg(feature = "actuator")]
 mod actuator;
+#[cfg(feature = "ai")]
+mod ai;
 #[cfg(feature = "amqp")]
 mod amqp;
 #[cfg(feature = "cache")]
@@ -53,6 +55,10 @@ mod trace;
 
 #[cfg(feature = "actuator")]
 pub use actuator::ActuatorAutoConfiguration;
+#[cfg(feature = "ai")]
+pub use ai::AiAutoConfiguration;
+#[cfg(feature = "ai")]
+pub(crate) use ai::AiBuildError;
 #[cfg(feature = "amqp")]
 pub use amqp::AmqpAutoConfiguration;
 #[cfg(feature = "amqp")]
@@ -139,7 +145,8 @@ use crate::autoconfig::AutoConfigurations;
 /// `ActuatorAutoConfiguration`; with `web`,
 /// `RequestLogAutoConfiguration` and then `WebServerAutoConfiguration` (after the others when
 /// several features are on); with `tasks`, `TasksAutoConfiguration` and then
-/// `RetryAutoConfiguration`; with `http-client`, `HttpClientAutoConfiguration`; with `oauth2`,
+/// `RetryAutoConfiguration`; with `http-client`, `HttpClientAutoConfiguration`; with `ai`,
+/// `AiAutoConfiguration`; with `oauth2`,
 /// `OAuth2ClientAutoConfiguration`; with any of `data-postgres`, `data-mysql` and
 /// `data-sqlite`, `DataAutoConfiguration`; with `redis`, `RedisAutoConfiguration`; with `cache`,
 /// `CacheAutoConfiguration`; with `amqp`, `AmqpAutoConfiguration`; with `kafka`,
@@ -153,7 +160,7 @@ use crate::autoconfig::AutoConfigurations;
 /// use oxbloom_config::Config;
 ///
 /// // `security` adds four auto-configurations, `ssl` one, `metrics` one, `tracing` one, `actuator` one, `web`
-/// // two, `tasks` two, `http-client` one, `oauth2` one, the `data-*` features one together, `redis`
+/// // two, `tasks` two, `http-client` one, `ai` one, `oauth2` one, the `data-*` features one together, `redis`
 /// // one, `cache` one, `amqp` one and `kafka` one.
 /// let expected = 4 * usize::from(cfg!(feature = "security"))
 ///     + usize::from(cfg!(feature = "ssl"))
@@ -163,6 +170,7 @@ use crate::autoconfig::AutoConfigurations;
 ///     + 2 * usize::from(cfg!(feature = "web"))
 ///     + 2 * usize::from(cfg!(feature = "tasks"))
 ///     + usize::from(cfg!(feature = "http-client"))
+///     + usize::from(cfg!(feature = "ai"))
 ///     + usize::from(cfg!(feature = "oauth2"))
 ///     + usize::from(cfg!(any(
 ///         feature = "data-postgres",
@@ -308,6 +316,12 @@ use crate::autoconfig::AutoConfigurations;
 ///     assert_eq!(keys(all(), "amqp."), oxbloom_messaging::amqp::PROPERTIES.len());
 ///     assert_eq!(keys(all().exclude::<AmqpAutoConfiguration>(), "amqp."), 0);
 /// }
+/// #[cfg(feature = "ai")]
+/// {
+///     use oxbloom_boot::AiAutoConfiguration;
+///     assert_eq!(keys(all(), "ai."), oxbloom_ai::PROPERTIES.len());
+///     assert_eq!(keys(all().exclude::<AiAutoConfiguration>(), "ai."), 0);
+/// }
 /// #[cfg(feature = "kafka")]
 /// {
 ///     use oxbloom_boot::KafkaAutoConfiguration;
@@ -345,6 +359,8 @@ pub fn auto_configurations() -> AutoConfigurations {
         .add::<RetryAutoConfiguration>();
     #[cfg(feature = "http-client")]
     let list = list.add::<HttpClientAutoConfiguration>();
+    #[cfg(feature = "ai")]
+    let list = list.add::<AiAutoConfiguration>();
     #[cfg(feature = "oauth2")]
     let list = list.add::<OAuth2ClientAutoConfiguration>();
     #[cfg(any(

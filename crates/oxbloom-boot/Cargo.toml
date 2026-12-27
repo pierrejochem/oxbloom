@@ -35,6 +35,10 @@ tasks = ["dep:oxbloom-tasks"]
 # `HttpClientAutoConfiguration`: the `dyn HttpClient` bean of the `http.client` keys. The client
 # crate's `config` feature brings `reqwest` and `retry`, so `http.client.retry.*` works.
 http-client = ["dep:oxbloom-http-client", "oxbloom-http-client/config", "oxbloom-observability?/http-client"]
+# `AiAutoConfiguration`: the `AiModels` registry of the `ai.*` keys and of the `dyn
+# ChatModelSource` beans. It brings no adapter: the application turns on `openai` or `anthropic`
+# of `oxbloom-ai`. With `ssl`, `ai.ssl-bundle` names a bundle.
+ai = ["dep:oxbloom-ai", "oxbloom-ai/config"]
 # `security.oauth2.*` metadata, OAuth2 login in `SecurityAutoConfiguration` over the
 # `dyn HttpClient` bean, and the OAuth2 client of `oxbloom-security`.
 oauth2 = ["security", "http-client", "oxbloom-security/oauth2", "dep:serde"]
@@ -78,6 +82,7 @@ cache-redis = ["cache", "redis", "oxbloom-cache/redis", "oxbloom-test/redis"]
 
 [dependencies]
 oxbloom-actuator = { version = "0.1.0", path = "../oxbloom-actuator", optional = true }
+oxbloom-ai = { version = "0.1.0", path = "../oxbloom-ai", optional = true }
 oxbloom-cache = { version = "0.1.0", path = "../oxbloom-cache", optional = true }
 oxbloom-config = { version = "0.1.0", path = "../oxbloom-config", features = ["di"] }
 oxbloom-core = { version = "0.1.0", path = "../oxbloom-core" }
@@ -130,6 +135,10 @@ tokio-rustls = { version = "0.26.6", default-features = false }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["std", "fmt"] }
 trybuild = "1.0.122"
+
+[[test]]
+name = "ai"
+required-features = ["ai", "oxbloom-ai/anthropic", "oxbloom-ai/openai"]
 
 [[test]]
 name = "metrics_autoconfig"

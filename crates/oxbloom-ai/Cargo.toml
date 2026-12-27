@@ -55,6 +55,10 @@ name = "settings"
 required-features = ["config"]
 
 [[test]]
+name = "build"
+required-features = ["config"]
+
+[[test]]
 name = "openai"
 required-features = ["openai", "config"]
 

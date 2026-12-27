@@ -17,8 +17,8 @@
 //! records the requests it gets. The feature `oauth2` turns on `http-client` and adds
 //! `FakeProvider`, an OpenID Connect provider over `MockHttpClient` that signs id tokens with a
 //! key generated at construction, with `FakeUser`, `Fault` and `TokenRequest`.
-//! The feature `ai` adds `MockChatModel`, a scripted `oxbloom_ai::ChatModel` that records the
-//! requests it gets.
+//! The feature `ai` forwards to boot's feature of the same name and adds `MockChatModel`, a
+//! scripted `oxbloom_ai::ChatModel` that records the requests it gets.
 //! The feature `data` adds `TestDatabase`, a uniquely named in-memory SQLite database with a
 //! `[data]` snippet for `ContextRunner`; `data-postgres` and `data-mysql` add
 //! `TestDatabase::postgres` and `TestDatabase::mysql`, which create a throwaway database on the

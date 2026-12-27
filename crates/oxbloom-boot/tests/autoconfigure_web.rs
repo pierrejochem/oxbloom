@@ -531,7 +531,8 @@ async fn auto_configurations_order_by_feature() {
     // both; `tasks` adds `TasksAutoConfiguration`
     // and `RetryAutoConfiguration`; `http-client` adds `HttpClientAutoConfiguration`; `oauth2`
     // adds `OAuth2ClientAutoConfiguration`; any `data-*` feature adds `DataAutoConfiguration`;
-    // `redis` adds `RedisAutoConfiguration` and `cache` adds `CacheAutoConfiguration`.
+    // `redis` adds `RedisAutoConfiguration`, `cache` adds `CacheAutoConfiguration` and `ai` adds
+    // `AiAutoConfiguration`.
     let ssl = usize::from(cfg!(feature = "ssl"));
     let actuator = usize::from(cfg!(feature = "actuator"));
     let metrics = usize::from(cfg!(feature = "metrics"));
@@ -548,6 +549,7 @@ async fn auto_configurations_order_by_feature() {
     let cache = usize::from(cfg!(feature = "cache"));
     let amqp = usize::from(cfg!(feature = "amqp"));
     let kafka = usize::from(cfg!(feature = "kafka"));
+    let ai = usize::from(cfg!(feature = "ai"));
     // `security` has four auto-configurations and `web` two.
     assert_eq!(
         auto_configurations().len(),
@@ -563,6 +565,7 @@ async fn auto_configurations_order_by_feature() {
             + cache
             + amqp
             + kafka
+            + ai
     );
     #[allow(unused_mut)]
     let mut after = vec![ConfigRef::of::<SecurityAutoConfiguration>()];

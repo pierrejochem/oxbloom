@@ -149,6 +149,11 @@
 //! KafkaListeners` bean, the listener container, with failure reports for an invalid `kafka`
 //! key, an unreachable cluster, a missing topic and two listeners on one topic.
 //!
+//! Cargo feature `ai` adds `AiAutoConfiguration`, which registers the `oxbloom_ai::AiModels`
+//! registry with the providers of the `ai.*` keys and the models of the `dyn ChatModelSource`
+//! beans, with failure reports for an invalid `ai` key and for two providers with one name. The
+//! application turns on the adapters, the features `openai` and `anthropic` of `oxbloom-ai`.
+//!
 //! Cargo feature `logging` installs the `oxbloom_logging` subscriber, configured by the
 //! `logging.*` keys, and registers its `LoggingSystem` as a bean so levels can be changed at
 //! runtime. Turn it off with `OxbloomApplicationBuilder::logging(false)` or
@@ -206,7 +211,8 @@ mod autoconfig;
     feature = "redis",
     feature = "cache",
     feature = "amqp",
-    feature = "kafka"
+    feature = "kafka",
+    feature = "ai"
 ))]
 mod autoconfigure;
 mod banner;
@@ -230,6 +236,8 @@ pub use arguments::ApplicationArguments;
 pub use autoconfig::{AutoConfiguration, AutoConfigurations, ConfigRef};
 #[cfg(feature = "actuator")]
 pub use autoconfigure::ActuatorAutoConfiguration;
+#[cfg(feature = "ai")]
+pub use autoconfigure::AiAutoConfiguration;
 #[cfg(feature = "amqp")]
 pub use autoconfigure::AmqpAutoConfiguration;
 #[cfg(feature = "cache")]
@@ -261,7 +269,8 @@ pub use autoconfigure::TracingAutoConfiguration;
     feature = "redis",
     feature = "cache",
     feature = "amqp",
-    feature = "kafka"
+    feature = "kafka",
+    feature = "ai"
 ))]
 pub use autoconfigure::auto_configurations;
 #[cfg(any(
