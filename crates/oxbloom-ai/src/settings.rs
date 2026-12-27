@@ -219,7 +219,7 @@ impl ProviderSettings {
     }
 
     /// Whether the host of `base_url` is `localhost` or a loopback address, `http` or `https`.
-    #[cfg(feature = "openai")]
+    #[cfg(any(feature = "openai", feature = "anthropic"))]
     pub(crate) fn is_loopback(&self) -> bool {
         Url::parse(&self.base_url).is_ok_and(|url| is_loopback(&url))
     }

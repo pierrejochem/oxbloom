@@ -72,7 +72,8 @@ pub(crate) fn status_error(status: u16, retry_after: Option<Duration>) -> (AiErr
 }
 
 /// The value of a `Retry-After` header in seconds. An HTTP date is not read. A number too large
-/// for a `u64` gives [`Duration::MAX`].
+/// for a `u64` gives [`Duration::MAX`]. The SDK of Anthropic reads the header itself.
+#[cfg(any(feature = "openai", test))]
 pub(crate) fn parse_retry_after(value: &str) -> Option<Duration> {
     let value = value.trim();
     if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {

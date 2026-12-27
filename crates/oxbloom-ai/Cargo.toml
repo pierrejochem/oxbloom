@@ -9,12 +9,14 @@ rust-version.workspace = true
 default = []
 # The adapter for the OpenAI-compatible chat protocol.
 openai = ["config", "dep:tokio", "dep:oxbloom-http-client"]
-# The adapter for Anthropic. So far it brings only `config`.
-anthropic = ["config", "dep:tokio"]
+# The adapter for Anthropic, on the official SDK.
+anthropic = ["config", "dep:tokio", "dep:oxbloom-http-client", "dep:anthropic"]
 # `AiSettings`: the `ai.*` keys of `oxbloom-config`.
 config = ["dep:oxbloom-config", "dep:serde", "dep:url", "dep:rustls"]
 
 [dependencies]
+# The official SDK, without its own HTTP client and TLS. Pinned: a beta update can add body logs.
+anthropic = { version = "=0.5.0", default-features = false, features = ["rt-tokio"], optional = true }
 # The `ChatModel` trait is used as a trait object, so its async method is boxed.
 async-trait = "0.1.92"
 # The `ai.*` keys.
@@ -51,3 +53,7 @@ required-features = ["config"]
 [[test]]
 name = "openai"
 required-features = ["openai", "config"]
+
+[[test]]
+name = "anthropic"
+required-features = ["anthropic", "config"]

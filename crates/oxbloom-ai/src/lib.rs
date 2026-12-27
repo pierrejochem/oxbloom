@@ -5,8 +5,8 @@
 //!
 //! Without a feature the crate has the types, the trait and the registry and depends on no HTTP
 //! client. The feature `config` reads the `ai.*` keys into an `AiSettings`. The feature `openai`
-//! adds `OpenAiModel`, the adapter for the OpenAI-compatible chat protocol; `anthropic` is for
-//! the adapter of Anthropic. Both turn on `config`.
+//! adds `OpenAiModel`, the adapter for the OpenAI-compatible chat protocol; `anthropic` adds
+//! `AnthropicModel`, the adapter for Anthropic on its official SDK. Both turn on `config`.
 //!
 //! # Examples
 //!
@@ -45,20 +45,24 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "anthropic")]
+mod anthropic;
 mod chat;
 mod error;
-#[cfg(feature = "openai")]
+#[cfg(any(feature = "openai", feature = "anthropic"))]
 mod http;
 mod message;
 mod models;
 #[cfg(feature = "openai")]
 mod openai;
-// Only an adapter calls the retry loop, and `openai` is the one there is.
-#[cfg(feature = "openai")]
+// Only an adapter calls the retry loop.
+#[cfg(any(feature = "openai", feature = "anthropic"))]
 mod retry;
 #[cfg(feature = "config")]
 mod settings;
 
+#[cfg(feature = "anthropic")]
+pub use self::anthropic::AnthropicModel;
 pub use chat::{
     ChatModel, ChatModelSource, ChatRequest, ChatResponse, NamedChatModel, StopReason, Usage,
 };
