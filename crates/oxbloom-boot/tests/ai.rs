@@ -78,8 +78,9 @@ fn runner(toml: impl Into<String>) -> ContextRunner {
         .auto_configuration::<AiAutoConfiguration>()
 }
 
-/// The report of the failed boot; checks that the key is in no error of the chain.
-fn report(view: &FailureView<'_>) -> String {
+/// The report of the failed boot; checks that neither it, the output nor any error of the chain
+/// holds the key of [`two_providers`] or a text of `forbidden`.
+fn report(view: &FailureView<'_>, forbidden: &[&str]) -> String {
     let report = view.error().analysis().expect("a report").to_string();
     let mut texts = vec![report.clone(), view.output().contents()];
     let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(view.error());
@@ -89,7 +90,9 @@ fn report(view: &FailureView<'_>) -> String {
         cause = error.source();
     }
     for text in texts {
-        assert!(!text.contains(SECRET), "{text}");
+        for forbidden in forbidden.iter().chain([&SECRET]) {
+            assert!(!text.contains(forbidden), "{text}");
+        }
     }
     report
 }
@@ -163,7 +166,7 @@ async fn a_name_clash_fails_the_boot() {
             assert_eq!(view.error().phase(), StartupPhase::Container);
             let clash = view.error().find_cause::<DuplicateName>().unwrap();
             assert_eq!(clash.name, "local");
-            let report = report(view);
+            let report = report(view, &[]);
             assert!(report.contains("`local`"), "{report}");
             assert!(report.contains("`ChatModelSource`"), "{report}");
         })
@@ -173,6 +176,11 @@ async fn a_name_clash_fails_the_boot() {
 #[tokio::test]
 async fn a_bad_key_fails_the_boot_with_a_report() {
     for (extra, key, value) in [
+        (
+            "api-key = \"sk-hidden\\n\"",
+            "`ai.providers.local.api-key`",
+            "hidden",
+        ),
         (
             "base-url = \"http://hidden.example/v1\"",
             "`ai.providers.local.base-url`",
@@ -197,9 +205,8 @@ async fn a_bad_key_fails_the_boot_with_a_report() {
         runner(format!("{}{extra}\n", two_providers()))
             .run_failing(move |view| {
                 assert!(view.error().find_cause::<ConfigError>().is_some());
-                let report = report(view);
+                let report = report(view, &[value]);
                 assert!(report.contains(key), "{report}");
-                assert!(!report.contains(value), "{report}");
             })
             .await;
     }
@@ -223,12 +230,14 @@ async fn an_unknown_ssl_bundle_fails_the_boot() {
     // Listed last on purpose: the bundles must still be there.
     .auto_configuration::<SslAutoConfiguration>()
     .run_failing(|view| {
-        let report = report(view);
+        let report = report(view, &["nope", "BEGIN CERTIFICATE"]);
         assert!(
-            report.contains("`ai.providers.local.ssl-bundle`"),
+            report.contains(
+                "The AI key `ai.providers.local.ssl-bundle` is not usable (names an SSL bundle \
+                 that does not exist; available bundles: llm)."
+            ),
             "{report}"
         );
-        assert!(report.contains("available bundles: llm"), "{report}");
     })
     .await;
 }
