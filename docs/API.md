@@ -8378,7 +8378,7 @@ assert_eq!(Message::assistant("Hello").text(), "Hello");
 
 #### `ChatResponse`: `new`, `text`; `StopReason`, `Usage`
 
-The `message`, the `stop_reason` (`End`, `MaxTokens`, `StopSequence`, `ToolUse`, `Refusal` or `Other`), the token `usage` and the `model` that answered. It converts into a `Message` for the next request. After a refusal fallback, `usage` adds up the tokens of all attempts. The `Debug` output shows the model name cut and without control or invisible characters.
+The `message`, the `stop_reason` (`End`, `MaxTokens`, `StopSequence`, `ToolUse`, `Refusal` or `Other`), the token `usage` and the `model` that answered. It converts into a `Message` for the next request. After a refusal fallback, `usage` adds up the tokens of all attempts. The `Debug` output shows the model name cut and without control or format characters.
 
 ```rust
 use oxbloom_ai::{ChatResponse, Message, StopReason, Usage};
@@ -8467,7 +8467,7 @@ builder
 
 #### `AiSettings::from_config`, `ProviderSettings`, `ProviderKind`, `MaxTokensField`, `Effort`, `PROPERTIES` (feature `config`)
 
-The `ai.*` keys as a list of `providers`, `default` first. An error names the key and never the value. `ProviderSettings::config_prefix` is `ai` or `ai.providers.<name>`, and `is_loopback` tells whether the host of `base_url` is `localhost`, a name below `.localhost` or a loopback address, `http` or `https`. The keys are listed in the [guide](guide/38-ai.md#configuration).
+The `ai.*` keys as a list of `providers`, `default` first. An error names the key and never the value. `ProviderSettings::config_prefix` is `ai` or `ai.providers.<name>`, and `is_loopback` tells whether the host of `base_url` is `localhost`, a name below `.localhost`, or a loopback or unspecified address, `http` or `https`. It decides about the proxy; plain `http` is allowed for fewer hosts. The keys are listed in the [guide](guide/38-ai.md#configuration).
 
 ```rust
 use oxbloom_ai::{AiSettings, PROPERTIES, ProviderKind};

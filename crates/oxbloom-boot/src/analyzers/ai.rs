@@ -53,8 +53,8 @@ impl FailureAnalyzer for AiConfigAnalyzer {
             description,
             "Fix the `ai` section. Every provider needs `kind` (`anthropic` or `openai`) and \
              `model`, and `anthropic` needs `api-key`. An `api-key` is not blank and has visible \
-             ASCII characters, spaces and tabs only, so no line break. `base-url` is an `https` URL, or `http` \
-             to a loopback host, without user info, query or fragment; `timeout` is a duration \
+             ASCII characters, spaces and tabs only, so no line break. `base-url` is an `https` \
+             URL, or `http` to a loopback host, without user info, query or fragment; `timeout` is a duration \
              such as `60s` above zero; `max-retries` is at most 10; `max-tokens` and \
              `max-response-bytes` are above zero; `max-tokens-field` (only `openai`) is \
              `max_tokens` or `max_completion_tokens`; `effort` (only `anthropic`) is `low`, \

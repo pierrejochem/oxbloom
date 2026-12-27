@@ -251,18 +251,18 @@ impl fmt::Debug for ChatResponse {
 const MAX_MODEL_NAME: usize = 128;
 
 /// A model name as it is logged. It may come from a server, so it is cut and has no control
-/// characters and no invisible ones, such as those that change the direction of the text.
+/// characters and no format characters, such as those that change the direction of the text.
 pub(crate) fn shown_model(model: &str) -> String {
     model
         .chars()
-        .filter(|&c| !c.is_control() && !is_invisible(c))
+        .filter(|&c| !c.is_control() && !is_format(c))
         .take(MAX_MODEL_NAME)
         .collect()
 }
 
 /// Whether `c` is a line or paragraph separator, or in the Unicode category `Cf` (format), which
 /// has the bidirectional controls.
-fn is_invisible(c: char) -> bool {
+fn is_format(c: char) -> bool {
     matches!(c,
         '\u{ad}' | '\u{600}'..='\u{605}' | '\u{61c}' | '\u{6dd}' | '\u{70f}'
         | '\u{890}'..='\u{891}' | '\u{8e2}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
