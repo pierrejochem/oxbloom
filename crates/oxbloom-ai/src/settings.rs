@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::net::IpAddr;
 use std::time::Duration;
 
 use oxbloom_config::{Config, ConfigError, Secret};
@@ -199,8 +200,9 @@ impl ProviderSettings {
         }
     }
 
-    /// Whether the host of `base_url` is `localhost`, a name below `.localhost` or a loopback
-    /// address, `http` or `https`. A name may end with a dot.
+    /// Whether the host of `base_url` is `localhost`, a name below `.localhost`, or a loopback or
+    /// unspecified address, `http` or `https`. A name may end with a dot, and an IPv4 address may
+    /// be mapped to IPv6. This is wider than the hosts for which `base-url` may be `http`.
     /// A client passed to `with_client` of an adapter must not use a proxy when this is true,
     /// or the key and the prompt leave the machine.
     ///
@@ -230,7 +232,7 @@ impl ProviderSettings {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn is_loopback(&self) -> bool {
-        Url::parse(&self.base_url).is_ok_and(|url| is_loopback(&url) || is_localhost_name(&url))
+        Url::parse(&self.base_url).is_ok_and(|url| bypasses_proxy(&url))
     }
 }
 
@@ -526,7 +528,8 @@ fn base_url(value: &str) -> Result<Url, &'static str> {
 }
 
 /// Whether the host of `url` is `localhost` or a loopback address, so that `http` is allowed.
-/// [`is_localhost_name`] is not enough for that: some resolvers ask a DNS server for such a name.
+/// [`bypasses_proxy`] is not enough for that: some resolvers ask a DNS server for a name below
+/// `localhost`.
 fn is_loopback(url: &Url) -> bool {
     match url.host() {
         Some(Host::Domain(domain)) => domain == "localhost",
@@ -536,12 +539,19 @@ fn is_loopback(url: &Url) -> bool {
     }
 }
 
-/// Whether the host of `url` is `localhost` or a name below it, with or without a final dot.
-fn is_localhost_name(url: &Url) -> bool {
-    url.domain().is_some_and(|domain| {
-        let domain = domain.strip_suffix('.').unwrap_or(domain);
-        domain == "localhost" || domain.ends_with(".localhost")
-    })
+/// Whether a proxy must not be used for `url`: the host is `localhost` or a name below it, with or
+/// without a final dot, or a loopback or unspecified address, also as an IPv4-mapped one.
+fn bypasses_proxy(url: &Url) -> bool {
+    let address = match url.host() {
+        Some(Host::Domain(domain)) => {
+            let domain = domain.strip_suffix('.').unwrap_or(domain);
+            return domain == "localhost" || domain.ends_with(".localhost");
+        }
+        Some(Host::Ipv4(address)) => IpAddr::V4(address),
+        Some(Host::Ipv6(address)) => IpAddr::V6(address).to_canonical(),
+        None => return false,
+    };
+    address.is_loopback() || address.is_unspecified()
 }
 
 /// Every configuration key this crate reads, as `(key, type, default, description)`, in the

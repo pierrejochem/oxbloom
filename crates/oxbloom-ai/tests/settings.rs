@@ -150,14 +150,29 @@ fn http_is_allowed_for_loopback_hosts_only() {
     }
     assert!(openai("base-url = \"https://localhost\"").is_loopback());
     assert!(!openai("").is_loopback());
-    // Only a name that is certain to stay on the machine may go without TLS, but none of these
+    // Only a host that is certain to stay on the machine may go without TLS, but none of these
     // may go through a proxy.
-    for host in ["localhost.", "llm.localhost", "a.LLM.Localhost."] {
+    for host in [
+        "localhost.",
+        "llm.localhost",
+        "a.LLM.Localhost.",
+        "0.0.0.0",
+        "[::]",
+        "[::ffff:127.0.0.1]",
+        "[::ffff:0.0.0.0]",
+    ] {
         let url = format!("base-url = \"https://{host}/v1\"");
         assert!(openai(&url).is_loopback(), "{host}");
         openai_refuses(&url.replace("https", "http"), "base-url");
     }
-    for host in ["notlocalhost", "localhost.example", "localhost.."] {
+    for host in [
+        "notlocalhost",
+        "localhost.example",
+        "localhost..",
+        "10.0.0.1",
+        "[::2]",
+        "[::ffff:10.0.0.1]",
+    ] {
         let url = format!("base-url = \"https://{host}/v1\"");
         assert!(!openai(&url).is_loopback(), "{host}");
     }
