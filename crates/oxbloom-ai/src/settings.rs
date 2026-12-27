@@ -208,7 +208,6 @@ impl ProviderSettings {
     /// ```
     /// use oxbloom_ai::AiSettings;
     /// use oxbloom_config::Config;
-    /// use oxbloom_http_client::ClientBuilder;
     ///
     /// let config = Config::from_str(
     ///     "[ai]\nkind = \"openai\"\nmodel = \"m\"\nbase-url = \"https://localhost:8443/v1\"",
@@ -216,11 +215,17 @@ impl ProviderSettings {
     /// let provider = &AiSettings::from_config(&config)?.providers[0];
     /// assert!(provider.is_loopback());
     ///
+    /// // The client, with the feature `openai` or `anthropic`.
+    /// # #[cfg(any(feature = "openai", feature = "anthropic"))]
+    /// # {
+    /// use oxbloom_http_client::ClientBuilder;
+    ///
     /// let mut builder = ClientBuilder::new().follow_redirects(0);
     /// if provider.is_loopback() {
     ///     builder = builder.no_proxy();
     /// }
     /// let client = builder.build()?;
+    /// # }
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn is_loopback(&self) -> bool {
