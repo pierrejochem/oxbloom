@@ -207,6 +207,7 @@ jobs:
           cargo test -p oxbloom-ai --all-features
           cargo test -p oxbloom-ai --no-default-features --features openai
           cargo test -p oxbloom-ai --no-default-features --features anthropic
+          cargo test -p oxbloom-ai --doc --no-default-features --features config
       - name: oxbloom-ai builds with each feature
         run: |
           cargo build -p oxbloom-ai --no-default-features
