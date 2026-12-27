@@ -1,0 +1,58 @@
+//! Chat with large language models in Oxbloom, with several providers at the same time.
+//!
+//! A provider implements [`ChatModel`]. [`AiModels`] holds the providers of an application by
+//! name. No key, prompt or reply appears in a log line, an error or `Debug` output of this crate.
+//!
+//! Without a feature the crate has the types, the trait and the registry and depends on no HTTP
+//! client. The features `openai` and `anthropic` are for the adapters of these providers.
+//!
+//! # Examples
+//!
+//! ```
+//! use std::sync::Arc;
+//! use async_trait::async_trait;
+//! use oxbloom_ai::{
+//!     AiError, AiModels, ChatModel, ChatRequest, ChatResponse, Message, NamedChatModel,
+//!     StopReason, Usage,
+//! };
+//!
+//! struct Echo;
+//!
+//! #[async_trait]
+//! impl ChatModel for Echo {
+//!     async fn chat(&self, request: ChatRequest) -> Result<ChatResponse, AiError> {
+//!         let text = request.messages.last().map(Message::text).unwrap_or_default();
+//!         Ok(ChatResponse::new(
+//!             Message::assistant(text),
+//!             StopReason::End,
+//!             Usage::default(),
+//!             "echo",
+//!         ))
+//!     }
+//! }
+//!
+//! # #[tokio::main(flavor = "current_thread")]
+//! # async fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let models = AiModels::new(vec![NamedChatModel::new("echo", Arc::new(Echo))])?;
+//! let model = models.get("echo").ok_or("no such provider")?;
+//! let reply = model.chat(ChatRequest::user("Hi")).await?;
+//! assert_eq!(reply.text(), "Hi");
+//! # Ok(())
+//! # }
+//! ```
+
+#![forbid(unsafe_code)]
+
+mod chat;
+mod error;
+mod message;
+mod models;
+#[cfg(any(feature = "openai", feature = "anthropic"))]
+mod retry;
+
+pub use chat::{
+    ChatModel, ChatModelSource, ChatRequest, ChatResponse, NamedChatModel, StopReason, Usage,
+};
+pub use error::AiError;
+pub use message::{ContentPart, Message, Role};
+pub use models::{AiModels, DEFAULT_PROVIDER, DuplicateName};

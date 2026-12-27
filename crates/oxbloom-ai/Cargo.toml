@@ -1,0 +1,30 @@
+[package]
+name = "oxbloom-ai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+# The adapter for the OpenAI-compatible chat protocol. So far it brings only the retry loop.
+openai = ["dep:tokio"]
+# The adapter for Anthropic. So far it brings only the retry loop.
+anthropic = ["dep:tokio"]
+
+[dependencies]
+# The `ChatModel` trait is used as a trait object, so its async method is boxed.
+async-trait = "0.1.92"
+# The value of a provider-specific content part.
+serde_json = "1.0.154"
+# The timer of the retry loop.
+tokio = { version = "1.54.1", features = ["time"], optional = true }
+# The span of each call.
+tracing = "0.1.44"
+
+[dev-dependencies]
+# The doc examples and test models implement `ChatModel`.
+async-trait = "0.1.92"
+tokio = { version = "1.54.1", features = ["macros", "rt", "test-util"] }
+# `tests/models.rs` captures the span of a call.
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["std", "registry"] }

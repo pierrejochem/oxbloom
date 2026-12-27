@@ -1,0 +1,361 @@
+use std::fmt;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+
+use crate::{AiError, Message};
+
+/// A request to a model. `Debug` output shows no content.
+///
+/// ```
+/// use oxbloom_ai::ChatRequest;
+///
+/// let request = ChatRequest::user("What is a bloom filter?")
+///     .system("Answer in one sentence.")
+///     .max_tokens(200);
+/// assert_eq!(request.messages.len(), 1);
+/// ```
+#[derive(Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct ChatRequest {
+    /// The instructions for the model.
+    pub system: Option<String>,
+    /// The conversation, oldest message first.
+    pub messages: Vec<Message>,
+    /// The model to use instead of the configured one.
+    pub model: Option<String>,
+    /// The most tokens the reply may have.
+    pub max_tokens: Option<u32>,
+    /// The sampling temperature.
+    pub temperature: Option<f32>,
+}
+
+impl ChatRequest {
+    /// An empty request.
+    ///
+    /// ```
+    /// use oxbloom_ai::ChatRequest;
+    ///
+    /// assert!(ChatRequest::new().messages.is_empty());
+    /// ```
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A request with one user message.
+    ///
+    /// ```
+    /// use oxbloom_ai::ChatRequest;
+    ///
+    /// assert_eq!(ChatRequest::user("Hi").messages[0].text(), "Hi");
+    /// ```
+    pub fn user(text: impl Into<String>) -> Self {
+        Self::new().message(Message::user(text))
+    }
+
+    /// Sets the instructions for the model.
+    ///
+    /// ```
+    /// use oxbloom_ai::ChatRequest;
+    ///
+    /// let request = ChatRequest::new().system("Be brief.");
+    /// assert_eq!(request.system.as_deref(), Some("Be brief."));
+    /// ```
+    pub fn system(mut self, system: impl Into<String>) -> Self {
+        self.system = Some(system.into());
+        self
+    }
+
+    /// Adds a message at the end of the conversation.
+    ///
+    /// ```
+    /// use oxbloom_ai::{ChatRequest, Message};
+    ///
+    /// let request = ChatRequest::user("Hi")
+    ///     .message(Message::assistant("Hello"))
+    ///     .message(Message::user("Bye"));
+    /// assert_eq!(request.messages.len(), 3);
+    /// ```
+    pub fn message(mut self, message: Message) -> Self {
+        self.messages.push(message);
+        self
+    }
+
+    /// Uses this model instead of the configured one.
+    ///
+    /// ```
+    /// use oxbloom_ai::ChatRequest;
+    ///
+    /// let request = ChatRequest::new().model("some-model");
+    /// assert_eq!(request.model.as_deref(), Some("some-model"));
+    /// ```
+    pub fn model(mut self, model: impl Into<String>) -> Self {
+        self.model = Some(model.into());
+        self
+    }
+
+    /// Limits the tokens of the reply.
+    ///
+    /// ```
+    /// use oxbloom_ai::ChatRequest;
+    ///
+    /// assert_eq!(ChatRequest::new().max_tokens(100).max_tokens, Some(100));
+    /// ```
+    pub fn max_tokens(mut self, max_tokens: u32) -> Self {
+        self.max_tokens = Some(max_tokens);
+        self
+    }
+
+    /// Sets the sampling temperature.
+    ///
+    /// ```
+    /// use oxbloom_ai::ChatRequest;
+    ///
+    /// assert_eq!(ChatRequest::new().temperature(0.2).temperature, Some(0.2));
+    /// ```
+    pub fn temperature(mut self, temperature: f32) -> Self {
+        self.temperature = Some(temperature);
+        self
+    }
+}
+
+impl fmt::Debug for ChatRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ChatRequest")
+            .field("system_len", &self.system.as_ref().map(String::len))
+            .field("messages", &self.messages)
+            .field("model", &self.model)
+            .field("max_tokens", &self.max_tokens)
+            .field("temperature", &self.temperature)
+            .finish()
+    }
+}
+
+/// Why the model stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum StopReason {
+    /// The reply is complete.
+    End,
+    /// The token limit was reached; the reply is cut.
+    MaxTokens,
+    /// A stop sequence was written.
+    StopSequence,
+    /// The model asks for a tool.
+    ToolUse,
+    /// The model refused to answer.
+    Refusal,
+    /// Any other reason.
+    Other,
+}
+
+/// The tokens a call used.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Usage {
+    /// The tokens of the request.
+    pub input_tokens: u64,
+    /// The tokens of the reply.
+    pub output_tokens: u64,
+}
+
+impl Usage {
+    /// The usage of one call.
+    ///
+    /// ```
+    /// use oxbloom_ai::Usage;
+    ///
+    /// assert_eq!(Usage::new(3, 4).output_tokens, 4);
+    /// ```
+    pub fn new(input_tokens: u64, output_tokens: u64) -> Self {
+        Self {
+            input_tokens,
+            output_tokens,
+        }
+    }
+}
+
+/// The reply of a model. It converts into a [`Message`], to send it back in the next request.
+/// `Debug` output shows no content.
+#[derive(Clone, PartialEq)]
+#[non_exhaustive]
+pub struct ChatResponse {
+    /// The message of the model, with the role [`Role::Assistant`](crate::Role::Assistant).
+    pub message: Message,
+    /// Why the model stopped.
+    pub stop_reason: StopReason,
+    /// The tokens the call used.
+    pub usage: Usage,
+    /// The model that answered.
+    pub model: String,
+}
+
+impl ChatResponse {
+    /// A reply, as a provider or a test builds it.
+    ///
+    /// ```
+    /// use oxbloom_ai::{ChatResponse, Message, StopReason, Usage};
+    ///
+    /// let response =
+    ///     ChatResponse::new(Message::assistant("Hello"), StopReason::End, Usage::new(1, 2), "m");
+    /// let history: Message = response.into();
+    /// assert_eq!(history.text(), "Hello");
+    /// ```
+    pub fn new(
+        message: Message,
+        stop_reason: StopReason,
+        usage: Usage,
+        model: impl Into<String>,
+    ) -> Self {
+        Self {
+            message,
+            stop_reason,
+            usage,
+            model: model.into(),
+        }
+    }
+
+    /// The text of the reply.
+    ///
+    /// ```
+    /// use oxbloom_ai::{ChatResponse, Message, StopReason, Usage};
+    ///
+    /// let response =
+    ///     ChatResponse::new(Message::assistant("Hello"), StopReason::End, Usage::default(), "m");
+    /// assert_eq!(response.text(), "Hello");
+    /// ```
+    pub fn text(&self) -> String {
+        self.message.text()
+    }
+}
+
+impl From<ChatResponse> for Message {
+    fn from(response: ChatResponse) -> Self {
+        response.message
+    }
+}
+
+impl fmt::Debug for ChatResponse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ChatResponse")
+            .field("message", &self.message)
+            .field("stop_reason", &self.stop_reason)
+            .field("usage", &self.usage)
+            .field("model", &self.model)
+            .finish()
+    }
+}
+
+/// A model that answers chat requests. An application adds its own provider by implementing it.
+///
+/// ```
+/// use async_trait::async_trait;
+/// use oxbloom_ai::{
+///     AiError, ChatModel, ChatRequest, ChatResponse, Message, StopReason, Usage,
+/// };
+///
+/// struct Echo;
+///
+/// #[async_trait]
+/// impl ChatModel for Echo {
+///     async fn chat(&self, request: ChatRequest) -> Result<ChatResponse, AiError> {
+///         let last = request.messages.last().ok_or(AiError::InvalidRequest)?;
+///         Ok(ChatResponse::new(
+///             Message::assistant(last.text()),
+///             StopReason::End,
+///             Usage::default(),
+///             "echo",
+///         ))
+///     }
+/// }
+///
+/// # #[tokio::main(flavor = "current_thread")]
+/// # async fn main() -> Result<(), AiError> {
+/// let reply = Echo.chat(ChatRequest::user("Hi")).await?;
+/// assert_eq!(reply.text(), "Hi");
+/// assert_eq!((Echo.kind(), Echo.model()), ("custom", None));
+/// # Ok(())
+/// # }
+/// ```
+#[async_trait]
+pub trait ChatModel: Send + Sync {
+    /// Sends the conversation and waits for the whole reply.
+    async fn chat(&self, request: ChatRequest) -> Result<ChatResponse, AiError>;
+
+    /// The kind of provider, for the span of a call.
+    fn kind(&self) -> &str {
+        "custom"
+    }
+
+    /// The configured model, for the span of a failed call.
+    fn model(&self) -> Option<&str> {
+        None
+    }
+}
+
+/// A model and the name it is selected by.
+#[derive(Clone)]
+#[non_exhaustive]
+pub struct NamedChatModel {
+    /// The name of the provider.
+    pub name: String,
+    /// The model.
+    pub model: Arc<dyn ChatModel>,
+}
+
+impl NamedChatModel {
+    /// Gives `model` a name.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// # use async_trait::async_trait;
+    /// use oxbloom_ai::{AiError, ChatModel, ChatRequest, ChatResponse, NamedChatModel};
+    ///
+    /// # struct Local;
+    /// # #[async_trait]
+    /// # impl ChatModel for Local {
+    /// #     async fn chat(&self, _: ChatRequest) -> Result<ChatResponse, AiError> {
+    /// #         Err(AiError::Unsupported)
+    /// #     }
+    /// # }
+    /// let named = NamedChatModel::new("local", Arc::new(Local));
+    /// assert_eq!(named.name, "local");
+    /// ```
+    pub fn new(name: impl Into<String>, model: Arc<dyn ChatModel>) -> Self {
+        Self {
+            name: name.into(),
+            model,
+        }
+    }
+}
+
+/// Supplies the models an application adds to the configured ones.
+///
+/// ```
+/// use std::sync::Arc;
+/// # use async_trait::async_trait;
+/// use oxbloom_ai::{
+///     AiError, ChatModel, ChatModelSource, ChatRequest, ChatResponse, NamedChatModel,
+/// };
+///
+/// # struct Local;
+/// # #[async_trait]
+/// # impl ChatModel for Local {
+/// #     async fn chat(&self, _: ChatRequest) -> Result<ChatResponse, AiError> {
+/// #         Err(AiError::Unsupported)
+/// #     }
+/// # }
+/// struct OwnModels;
+///
+/// impl ChatModelSource for OwnModels {
+///     fn chat_models(&self) -> Vec<NamedChatModel> {
+///         vec![NamedChatModel::new("local", Arc::new(Local))]
+///     }
+/// }
+///
+/// assert_eq!(OwnModels.chat_models().len(), 1);
+/// ```
+pub trait ChatModelSource: Send + Sync {
+    /// The models and their names.
+    fn chat_models(&self) -> Vec<NamedChatModel>;
+}
