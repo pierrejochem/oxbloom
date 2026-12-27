@@ -1338,6 +1338,8 @@ Delivered on branch `m6c-kafka`:
 
 Limits and open items: no transactions, batch listeners, retry topics, schema registry, metrics, trace propagation, Kerberos, OAuth or named clusters; `TlsMaterial` is read once; the client of a consumer with a fatal error is leaked.
 
+Gate numbers at the end of M6c (commit `84b55eb`, with `RUSTFLAGS="-D warnings"`, `CARGO_INCREMENTAL=0` and stripped symbols): every `run:` step of CI passes, including clippy, `cargo fmt --all --check`, `cargo doc --workspace --all-features --no-deps`, the feature builds and the dependency tree checks; `cargo test --workspace --all-features` 5451 passed, 0 failed, 168 ignored; `cargo test --workspace` 4555 passed, 0 failed, 46 ignored (counted by summing the `test result` lines, doctests included); `make check-examples` 80 passed, 0 failed; `make test-db` 160 passed, 0 failed; the boot stack probes are unchanged at 238 KB passing and 237 KB overflowing with no features, and 239 KB passing and 238 KB overflowing with all features. The build cache was removed twice during the run because of the 16 GB tmpfs.
+
 ## Recommended order
 
 1. **C2 Configuration v2.** Smallest dependencies, fixes open defects, and every other slice reads config.
