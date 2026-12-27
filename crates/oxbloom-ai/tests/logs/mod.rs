@@ -5,6 +5,7 @@ use std::fmt::Debug;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use http::{HeaderMap, StatusCode};
@@ -48,6 +49,29 @@ impl HttpClient for Scripted {
             .in_scope(|| tracing::info!(target: "client", "client event"));
         let result = self.0.lock().unwrap().pop_front();
         result.expect("one result per attempt")
+    }
+}
+
+/// Logs like [`Scripted`], never answers, and logs once more when its future is dropped.
+struct Stuck;
+
+impl Drop for Stuck {
+    fn drop(&mut self) {
+        tracing::info!(target: "client", "client future dropped");
+    }
+}
+
+/// The client whose futures are [`Stuck`].
+struct NeverAnswers;
+
+#[async_trait]
+impl HttpClient for NeverAnswers {
+    async fn execute(&self, _: Request) -> Result<Response, HttpClientError> {
+        let _stuck = Stuck;
+        tokio::task::yield_now().await;
+        tracing::info_span!(target: "client", "client.request")
+            .in_scope(|| tracing::info!(target: "client", "client event"));
+        std::future::pending().await
     }
 }
 
@@ -102,7 +126,8 @@ pub async fn chat(results: Vec<Result<Response, HttpClientError>>) -> Result<Str
     ask(AnthropicModel::with_client(settings, client)).await
 }
 
-/// One call per kind of outcome, the last one through the real HTTP client.
+/// One call per kind of outcome, the last one through the real HTTP client. The client gets 11
+/// requests. It does not finish two of them: the SDK drops one, the caller the other.
 pub async fn every_outcome() {
     let reply = Ok(REPLY.to_owned());
     assert_eq!(chat(vec![ok()]).await, reply);
@@ -134,6 +159,20 @@ pub async fn every_outcome() {
     let failed = || Err(HttpClientError::Connect);
     let result = chat(vec![failed(), failed()]).await;
     assert_eq!(result, Err(AiError::Unavailable));
+
+    let stuck = |timeout: Duration| {
+        let mut settings = settings(&format!("https://{HOST}/{PATH}"));
+        settings.timeout = timeout;
+        ask(AnthropicModel::with_client(
+            settings,
+            Arc::new(NeverAnswers),
+        ))
+    };
+    let result = stuck(Duration::from_millis(50)).await;
+    assert_eq!(result, Err(AiError::Timeout));
+    let call = stuck(Duration::from_secs(600));
+    let result = tokio::time::timeout(Duration::from_millis(50), call).await;
+    assert!(result.is_err(), "the caller gave up");
 
     let settings = settings(&format!("http://{}/{PATH}", server()));
     assert_eq!(
