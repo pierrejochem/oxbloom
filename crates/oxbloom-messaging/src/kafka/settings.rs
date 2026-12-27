@@ -282,7 +282,10 @@ impl KafkaSettings {
             retry_delay: retry.delay.unwrap_or(DEFAULT_RETRY_DELAY),
         };
         if settings.sasl.is_some() && !settings.tls {
-            tracing::warn!("`kafka.sasl` without `kafka.tls`: the connection is not encrypted");
+            tracing::warn!(
+                target: "oxbloom::kafka",
+                "`kafka.sasl` without `kafka.tls`: the connection is not encrypted"
+            );
         }
         Ok(settings)
     }

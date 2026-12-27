@@ -167,6 +167,7 @@ cargo build -p oxbloom-boot --no-default-features --features kafka
 cargo build -p oxbloom-boot --no-default-features --features kafka,actuator
 cargo build -p oxbloom-boot --no-default-features --features kafka,ssl
 cargo build -p oxbloom-boot --no-default-features --features kafka,actuator,ssl
+cargo build -p oxbloom-boot --no-default-features --features kafka,metrics
 cargo build -p oxbloom-actuator --no-default-features --features kafka
 cargo test -p oxbloom-actuator --features kafka
 cargo test -p oxbloom-test --features kafka

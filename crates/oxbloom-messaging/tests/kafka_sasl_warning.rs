@@ -27,7 +27,8 @@ impl tracing::Subscriber for Events {
     fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
     fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
     fn event(&self, event: &tracing::Event<'_>) {
-        let mut line = event.metadata().level().to_string();
+        let metadata = event.metadata();
+        let mut line = format!("{} {}", metadata.level(), metadata.target());
         event.record(
             &mut |field: &tracing::field::Field, value: &dyn std::fmt::Debug| {
                 line += &format!(" {field}={value:?}");
@@ -46,7 +47,7 @@ fn sasl_without_tls_logs_one_warning() {
     tracing::subscriber::with_default(events.clone(), || settings(sasl));
     let lines = events.0.lock().unwrap().clone();
     assert_eq!(lines.len(), 1, "{lines:?}");
-    assert!(lines[0].starts_with("WARN") && !lines[0].contains("hunter2"));
+    assert!(lines[0].starts_with("WARN oxbloom::kafka ") && !lines[0].contains("hunter2"));
 
     let events = Events::default();
     tracing::subscriber::with_default(events.clone(), || settings(&format!("tls = true\n{sasl}")));

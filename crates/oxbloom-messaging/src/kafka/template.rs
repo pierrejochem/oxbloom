@@ -286,7 +286,10 @@ impl KafkaTemplate {
             if handle.producer.client().fatal_error().is_none() {
                 return Ok(handle.clone());
             }
-            tracing::warn!("the Kafka producer met a fatal error and is replaced");
+            tracing::warn!(
+                target: "oxbloom::kafka",
+                "the Kafka producer met a fatal error and is replaced"
+            );
         }
         check_settings(&self.settings, &self.tls)?;
         let broken = current.take();

@@ -47,7 +47,7 @@ The body is JSON. The producer is idempotent and waits for all in-sync replicas 
 | `TooLarge` | The client or the cluster does not take the size. |
 | `InvalidTopic` | The cluster refuses the topic name. |
 | `Timeout` | No confirmation in time. **The record may still have arrived**, so publishing again can store it twice. A dropped `publish` future is the same. |
-| `Connect` | No confirmation in time and a broker refused the TLS or SASL handshake, or the client cannot be built. The record may still have arrived. |
+| `Connect` | No confirmation in time, a broker has refused the TLS or SASL handshake and the producer has had no confirmation yet; or the client cannot be built. The record may still have arrived. |
 | `Tls`, `BundleWithoutTls` | The TLS configuration is unusable. |
 | `Publish` | Every other failure. |
 | `Serialize` | The value cannot be written as JSON. |
@@ -99,7 +99,7 @@ A method is `async`, takes `&self`, the message by value (any `DeserializeOwned`
 
 **Delivery is at least once.** After a rebalance, a lost connection, a crash or a shutdown a record can come again, so handlers must tolerate a repeat. Topic, partition and offset together identify a record.
 
-The records of one partition run one after another, in order. An offset is committed only after the handler returned `Ok`, or after the cluster confirmed the dead-letter copy. It never passes a record that is not done. Commits go out every second, so after a crash the records of about the last second can run again.
+The records of one partition run one after another, in order. An offset is committed only after the handler returned `Ok`, or after the cluster confirmed the dead-letter copy. The one exception is a record of a `.dlq` topic that does not decode: it is skipped and committed (see [Dead-letter topics](#dead-letter-topics)). An offset never passes any other record that is not done. Commits go out every second, so after a crash the records of about the last second can run again.
 
 - After an error or a panic the record runs again after `kafka.retry.delay`, up to `kafka.retry.attempts` runs in total. Then it is copied to the dead-letter topic.
 - A body that does not decode is copied at once.

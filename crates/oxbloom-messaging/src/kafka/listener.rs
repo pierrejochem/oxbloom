@@ -131,6 +131,10 @@ impl Record {
     /// The header `name`, or `None` when it is missing or not a UTF-8 text. When the name
     /// repeats, the last one counts. The name is case-sensitive.
     ///
+    /// A header name that is not UTF-8, which any producer can send, is skipped, but the client
+    /// library panics while it is skipped. In a build with `panic = "abort"` this method then
+    /// ends the process.
+    ///
     /// # Examples
     ///
     /// ```
@@ -258,8 +262,8 @@ impl Listener {
     /// body and headers, and in addition the headers `x-oxbloom-original-topic`,
     /// `x-oxbloom-original-partition` and `x-oxbloom-original-offset`. It does not have the text
     /// of the error. A copy that fails, as when the dead-letter topic does not take the size, is
-    /// repeated after pauses that grow from `kafka.retry.delay` to 30 seconds; the handler does
-    /// not run again for it.
+    /// repeated after pauses that grow from `kafka.retry.delay` to 30 seconds, or that stay at
+    /// `kafka.retry.delay` when it is longer; the handler does not run again for it.
     ///
     /// A `topic` that ends in `.dlq` has no dead-letter topic. A record whose handler fails there
     /// runs again until it succeeds, after pauses that grow in the same way. One that does not
