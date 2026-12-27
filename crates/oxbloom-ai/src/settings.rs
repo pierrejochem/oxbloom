@@ -217,6 +217,12 @@ impl ProviderSettings {
     pub fn is_loopback_http(&self) -> bool {
         Url::parse(&self.base_url).is_ok_and(|url| url.scheme() == "http" && is_loopback(&url))
     }
+
+    /// Whether the host of `base_url` is `localhost` or a loopback address, `http` or `https`.
+    #[cfg(feature = "openai")]
+    pub(crate) fn is_loopback(&self) -> bool {
+        Url::parse(&self.base_url).is_ok_and(|url| is_loopback(&url))
+    }
 }
 
 /// The providers of the `ai.*` keys.

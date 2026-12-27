@@ -1,8 +1,5 @@
 //! The retry loop of the adapters: only a failed connection, 429 and 503 are repeated.
 
-// The adapters do not call into this module yet.
-#![cfg_attr(not(test), allow(dead_code))]
-
 use std::collections::hash_map::RandomState;
 use std::future::Future;
 use std::hash::BuildHasher;

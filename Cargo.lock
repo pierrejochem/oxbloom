@@ -2407,7 +2407,9 @@ name = "oxbloom-ai"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "http",
  "oxbloom-config",
+ "oxbloom-http-client",
  "rustls",
  "serde",
  "serde_json",

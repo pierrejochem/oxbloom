@@ -7,10 +7,10 @@ rust-version.workspace = true
 
 [features]
 default = []
-# The adapter for the OpenAI-compatible chat protocol. So far it brings only the retry loop.
-openai = ["dep:tokio"]
-# The adapter for Anthropic. So far it brings only the retry loop.
-anthropic = ["dep:tokio"]
+# The adapter for the OpenAI-compatible chat protocol.
+openai = ["config", "dep:tokio", "dep:oxbloom-http-client"]
+# The adapter for Anthropic. So far it brings only `config`.
+anthropic = ["config", "dep:tokio"]
 # `AiSettings`: the `ai.*` keys of `oxbloom-config`.
 config = ["dep:oxbloom-config", "dep:serde", "dep:url", "dep:rustls"]
 
@@ -19,10 +19,12 @@ config = ["dep:oxbloom-config", "dep:serde", "dep:url", "dep:rustls"]
 async-trait = "0.1.92"
 # The `ai.*` keys.
 oxbloom-config = { version = "0.1.0", path = "../oxbloom-config", optional = true }
+# The client of the adapters; `reqwest` over rustls with aws-lc-rs, `json` for the request body.
+oxbloom-http-client = { version = "0.1.0", path = "../oxbloom-http-client", default-features = false, features = ["json", "reqwest"], optional = true }
 # Only to name `rustls::ClientConfig`, the TLS material of an `ssl-bundle`; aws-lc-rs, never ring.
 rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"], optional = true }
 serde = { version = "1.0.229", features = ["derive"], optional = true }
-# The value of a provider-specific content part.
+# The value of a provider-specific content part and the wire format of the adapters.
 serde_json = "1.0.154"
 # The timer of the retry loop.
 tokio = { version = "1.54.1", features = ["time"], optional = true }
@@ -34,6 +36,8 @@ url = { version = "2.5.8", optional = true }
 [dev-dependencies]
 # The doc examples and test models implement `ChatModel`.
 async-trait = "0.1.92"
+# The status and headers of the scripted responses in the adapter tests.
+http = "1.5.0"
 tokio = { version = "1.54.1", features = ["macros", "rt", "test-util"] }
 # The configuration directory of `tests/settings.rs`.
 tempfile = "3.27.0"
@@ -43,3 +47,7 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 [[test]]
 name = "settings"
 required-features = ["config"]
+
+[[test]]
+name = "openai"
+required-features = ["openai", "config"]
