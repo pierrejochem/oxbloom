@@ -44,8 +44,9 @@ Code that needs a client should take `Arc<dyn HttpClient>`, not `ReqwestClient`,
 | Redirects followed | 0 | `follow_redirects` |
 | `User-Agent` | none | `user_agent` |
 | TLS | the platform certificate verifier | `tls(Arc<rustls::ClientConfig>)` |
+| Proxy | from the environment | `no_proxy` |
 
-The body is read incrementally. The call fails with `TooLarge` as soon as the limit is passed, and a `Content-Length` above the limit is refused before the body is read. No `Referer` and no cookies are sent. Proxies come from the environment only: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` are read when the client is built, and there is no setter.
+The body is read incrementally. The call fails with `TooLarge` as soon as the limit is passed, and a `Content-Length` above the limit is refused before the body is read. No `Referer` and no cookies are sent. Proxies come from the environment only: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` are read when the client is built, and they apply to loopback addresses too unless `NO_PROXY` names them. There is no setter for a proxy, but `no_proxy()` makes the client ignore the variables and connect directly.
 
 A request can set its own `timeout`, which replaces the client's default for that call.
 
@@ -62,7 +63,9 @@ A 307 or 308 upgrade from `http` to `https` is stopped as well, because the sche
 
 ## Errors
 
-`HttpClientError` is `Timeout`, `Network`, `TooLarge`, `BadStatus(StatusCode)`, `Build`, `Decode` and `InvalidRequest`. The text of each is fixed and never holds a URL, a header, a body or a status code, and the `Debug` output of the request, response and client types never shows them either, so a log line cannot leak a token that sat in a query string.
+`HttpClientError` is `Timeout`, `Connect`, `Network`, `TooLarge`, `BadStatus(StatusCode)`, `Build`, `Decode` and `InvalidRequest`. The text of each is fixed and never holds a URL, a header, a body or a status code, and the `Debug` output of the request, response and client types never shows them either, so a log line cannot leak a token that sat in a query string.
+
+`Connect` means that the connection could not be opened: the name lookup, TCP, TLS or the tunnel of a proxy failed. Nothing of the request was sent, so even a `POST` can be sent again. `Network` is every other transport failure, and the server may have received the request. A connect timeout is `Timeout`, not `Connect`. A client that follows redirects never reports `Connect`, only `Network`, because the connection that failed may belong to a later hop, after the first server already got the request.
 
 A request that `reqwest` cannot build, such as one with an unparsable URL or a scheme other than `http` or `https` (`file:///etc/passwd`, `ftp://...`), is `InvalidRequest` and not `Network`: fix the request, do not retry. With redirects on, a server-controlled redirect whose `Location` is malformed or names a scheme other than `http` or `https` also surfaces as `InvalidRequest`, so the variant does not always mean that your request is wrong. Credentials in the URL (`https://user:password@host/`) are turned into an `Authorization: Basic` header; prefer setting the header yourself. A bad header name or value does not fail `Request::header`, which returns the request; it marks the request invalid, and `Request::validate()` (called by every client before sending) returns `InvalidRequest`. `Request::set_header` returns the error at once.
 
@@ -76,7 +79,7 @@ With the feature `otlp` of `oxbloom-boot`, the exporter of the span export posts
 
 ## Retry
 
-`RetryingClient` (feature `retry`) wraps another client and uses the `RetryPolicy` of `oxbloom-tasks`. Only `GET`, `HEAD`, `PUT`, `DELETE` and `OPTIONS` are retried; a `POST` or `PATCH` is sent once. `Network` and `Timeout` errors and the statuses 502, 503 and 504 are retried. When the attempts run out after a retryable status, the last response is returned, not an error. Each attempt gets the inner client's full timeout, so the worst case is about `max_attempts` times the timeout plus the waits.
+`RetryingClient` (feature `retry`) wraps another client and uses the `RetryPolicy` of `oxbloom-tasks`. Only `GET`, `HEAD`, `PUT`, `DELETE` and `OPTIONS` are retried; a `POST` or `PATCH` is sent once. `Connect`, `Network` and `Timeout` errors and the statuses 502, 503 and 504 are retried. When the attempts run out after a retryable status, the last response is returned, not an error. Each attempt gets the inner client's full timeout, so the worst case is about `max_attempts` times the timeout plus the waits.
 
 ## Testing with `MockHttpClient`
 
@@ -172,8 +175,8 @@ A bean that needs the client injects `Arc<dyn HttpClient>`. The JWKS fetcher can
 
 ## Limits
 
-- **HTTP/1.1 only.** `reqwest` is built without default features, so HTTP/2 is not available. A TLS configuration that offers ALPN `h2` can negotiate it and the call then fails with `Network`.
-- **No proxy setter and no per-host clients.** Proxies come from the environment variables. A different policy per host needs a client per policy.
+- **HTTP/1.1 only.** `reqwest` is built without default features, so HTTP/2 is not available. Do not pass a TLS configuration that offers ALPN `h2`: when the server accepts it, the call panics inside the HTTP library (`http2 feature is not enabled`) instead of returning an error. The configurations of `oxbloom-ssl` offer no `h2`.
+- **No proxy setter and no per-host clients.** Proxies come from the environment variables, and `no_proxy` turns them off for a client. A different policy per host needs a client per policy.
 - **The retry settings apply only with `retry.max-attempts`.** Setting `retry.initial` alone does nothing. There is no per-request retry override.
 - **Retries multiply the worst-case time**, because every attempt gets the full timeout.
 - **Redirects are off by default.** When they are on, a 307 or 308 to another origin and any redirect from `https` to `http` are not followed; on a followed cross-origin redirect the credential headers are dropped, but other headers are kept.

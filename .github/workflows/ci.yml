@@ -144,6 +144,8 @@ jobs:
           cargo build -p oxbloom-boot --no-default-features --features kafka,ssl
           cargo build -p oxbloom-boot --no-default-features --features kafka,actuator,ssl
           cargo build -p oxbloom-boot --no-default-features --features kafka,metrics
+          cargo build -p oxbloom-boot --no-default-features --features ai
+          cargo build -p oxbloom-boot --no-default-features --features ai,ssl
       - name: oxbloom-messaging with all features
         run: cargo test -p oxbloom-messaging --all-features
       - name: oxbloom-messaging builds with each feature
@@ -200,6 +202,36 @@ jobs:
           cargo build -p oxbloom-cache --no-default-features --features redis
       - name: oxbloom-boot with the cache-redis feature
         run: cargo test -p oxbloom-boot --features cache-redis
+      - name: oxbloom-ai with all features
+        run: cargo test -p oxbloom-ai --all-features
+      - name: oxbloom-ai builds with each feature
+        run: |
+          cargo build -p oxbloom-ai --no-default-features
+          cargo build -p oxbloom-ai --no-default-features --features config
+          cargo build -p oxbloom-ai --no-default-features --features openai
+          cargo build -p oxbloom-ai --no-default-features --features anthropic
+      - name: oxbloom-test with the ai feature
+        run: cargo test -p oxbloom-test --features ai
+      - name: The anthropic crate comes only with its feature
+        run: |
+          has_anthropic() { tree=$(cargo tree "$@" --prefix none) || exit 1; grep -q '^anthropic v' <<< "$tree"; }
+          # The feature must bring it, or the checks below would prove nothing.
+          has_anthropic -p oxbloom-ai --features anthropic || { echo "the crate anthropic was not found with its feature"; exit 1; }
+          for args in "-p oxbloom-ai --features openai,config" "-p oxbloom-boot --features ai -e no-dev" "--workspace"; do
+            if has_anthropic $args; then
+              echo "unexpected crate anthropic in: cargo tree $args"
+              exit 1
+            fi
+          done
+      # With `log-always`, the prompts that the Anthropic SDK logs would reach the `log` crate (ADR 0107).
+      - name: tracing/log-always stays off
+        run: |
+          tree=$(cargo tree -e features -i tracing --workspace --all-features)
+          grep -q '^tracing v' <<< "$tree" || { echo "cargo tree did not list tracing"; exit 1; }
+          if grep 'log-always' <<< "$tree"; then
+            echo "the feature log-always of tracing is on"
+            exit 1
+          fi
       - name: oxbloom-test with the web feature
         run: cargo test -p oxbloom-test --features web
       - name: oxbloom-test with the web and tls features

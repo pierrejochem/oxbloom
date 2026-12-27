@@ -41,6 +41,7 @@ history.
 | `oxbloom-redis` | Redis (module M5a). `RedisSettings` (`redis.*` keys, `PROPERTIES`), `RedisClient` (connects on first use, call inside Tokio), `RedisConnection` (implements `redis::aio::ConnectionLike`; wraps the `ConnectionManager`, caps every command with `command-timeout` and replaces the manager after a refused connect; never hand out the raw manager), `TlsMaterial`, `RedisError` with fixed text, the re-export `redis`. Feature `ssl` adds `TlsMaterial::from_bundle`; feature `session` adds `RedisSessionStore` (no per-user index). No error, log or `Debug` output holds the URL, a session id or a Redis error text. Tests that need a server are named `redis_conformance_*` and `#[ignore]`d. |
 | `oxbloom-cache` | Cache (module M5b). `CacheManager`, `Cache` (`get`, `put`, `evict`, `clear`, `get_or_load`), `CacheStore`, `MemoryStore` (`moka`), `NoopStore`, `CacheSettings` (`cache.*` keys, `PROPERTIES`), `CacheError` with fixed text, the attributes `cacheable` and `cache_evict` (in `oxbloom-macros/src/cache.rs`; `__private` is what they call). Feature `redis` adds `RedisStore`. Rules: no key or value in a log, error or `Debug` (manual `Debug`, `moka`'s prints entries); a failing cache never fails `get_or_load` or an attributed method; the cache stays inside the `#[method_security]` checks, and only `pre_authorize` combines with `cacheable`; cache names hold no `:`. Compile-fail cases in `tests/ui`. See ADR 0103. |
 | `oxbloom-messaging` | Messaging. AMQP (module M6a), behind the feature `amqp`: `AmqpSettings` (`amqp.*` keys, `PROPERTIES`), `check_settings`, `check_connection`, `TlsMaterial` (`from_bundle` with feature `ssl`), `RabbitTemplate` (publisher confirms, `mandatory`), `ListenerContainer` (own supervision; `lapin`'s automatic recovery is never enabled), `Listener`, `Delivery`, `HandlerError`, `AmqpListeners`, `AmqpError` with fixed text, the attributes `amqp_listeners` and `amqp_listener` (in `oxbloom-macros/src/amqp.rs`). Rules: no URL, password, body or header value in a log, error or `Debug`; never pass a `lapin` error text on; nothing waits on the broker without a bound; names over 255 bytes are refused before `lapin`, which panics on them. Tests that need a broker are named `amqp_conformance_*` and `#[ignore]`d. `TestRabbit` is in `oxbloom-test` (feature `amqp`); `lapin` there stays behind the feature. Background jobs (module M6b, `src/jobs`): `Job` with `#[derive(Job)]`, `Jobs`, `JobContext`, `wait_queue_name`, `Listener::job`, `#[job_handlers]` and `#[job_handler]` (in `oxbloom-macros/src/job.rs` and `job_handlers.rs`), `ListenerContainer::with_meters` (feature `metrics`). Rules: a job is acknowledged only after its retry publish is confirmed; a retried message carries only the attempt header. See ADR 0104 and ADR 0105. Kafka (module M6c, `src/kafka`), behind the feature `kafka` (`rdkafka` with a vendored OpenSSL, the only way OpenSSL enters the tree): `KafkaSettings` (`kafka.*` keys, `PROPERTIES`), `check_settings`, `check_connection`, `TlsMaterial`, `KafkaTemplate`, `ListenerContainer` (one OS thread per consumer; only that thread touches the consumer), `Listener`, `Record`, `HandlerError`, `KafkaListeners`, `KafkaError` with fixed text, the attributes `kafka_listeners` and `kafka_listener` (in `oxbloom-macros/src/kafka.rs`). Rules: no password, key or record body in a log, error or `Debug`; never pass an `rdkafka` error text on; never log a `ClientConfig`; an offset is stored only for a record that is done; a consumer with a fatal error is leaked, not dropped. Tests that need a broker are named `kafka_conformance_*` and `#[ignore]`d. `TestKafka` is in `oxbloom-test` (feature `kafka`). See ADR 0106. |
+| `oxbloom-ai` | Chat with large language models (slice AI 1): `ChatModel`, `ChatRequest`, `ChatResponse`, `Message`, `ContentPart`, `AiError` with fixed text, `AiModels`, `NamedChatModel`, `ChatModelSource`; feature `config`: `AiSettings` (`ai.*` keys, `PROPERTIES`) and `build_model`; feature `openai`: `OpenAiModel`; feature `anthropic`: `AnthropicModel` on the official SDK. Rules: no prompt, reply, key or configured value in a log, error, span or `Debug`; never keep, log or format an error of the SDK or of `serde_json`; every call of the SDK runs in `silenced` and the HTTP client inside it in `audible` (`src/anthropic/quiet.rs`); the SDK version is pinned with `=`, and an update needs the log tests; retry only `Connect`, 429 and 503, never a timeout; no model name in the code; no test calls a provider, the `live_*` tests are `#[ignore]`d. `MockChatModel` is in `oxbloom-test` (feature `ai`). See ADR 0107. |
 | `oxbloom-cli` | `oxbloom new` / `oxbloom list` project generator |
 | `examples/todos` | A CRUD REST API (`#[controller]` with the verb macros, in-memory store, `Json<T>` for its answers, `Request::json_valid` (feature `validation` of `oxbloom-web`) for its bodies with a 422 problem from the validation errors, `HttpError` for its 404 and 400 answers, `SecurityCustomizer`, `tracing` events at target `todos`), with tests in `tests/api.rs` and `tests/logging.rs`. `make run-todos`. |
 | `examples/hello` | Runnable demo of the current features (`#[configuration]`/`#[bean]`, trait and `Vec` injection with `primary`/`order`, a lazy bean with `pre_destroy`, `application.toml` with a `dev` profile, runner, listener, exit code, a `SecurityCustomizer` and `dyn Controller` (the chain and `WebServer` are auto-configured), custom `FailureAnalyzer`, an `#[auto_configuration]` default with a user override behind `hello.custom-greeter`), with in-process tests in `tests/app.rs` and `tests/auto.rs`. Keep it in sync when features land. |
@@ -171,6 +172,15 @@ cargo build -p oxbloom-boot --no-default-features --features kafka,metrics
 cargo build -p oxbloom-actuator --no-default-features --features kafka
 cargo test -p oxbloom-actuator --features kafka
 cargo test -p oxbloom-test --features kafka
+cargo test -p oxbloom-ai --all-features
+cargo build -p oxbloom-ai
+cargo build -p oxbloom-ai --features config
+cargo build -p oxbloom-ai --features openai
+cargo build -p oxbloom-ai --features anthropic
+cargo build -p oxbloom-boot --no-default-features --features ai
+cargo build -p oxbloom-boot --no-default-features --features ai,ssl
+cargo test -p oxbloom-test --features ai
+# also run the CI steps "The anthropic crate comes only with its feature" and "tracing/log-always stays off"
 cargo test -p oxbloom-cache --all-features
 cargo build -p oxbloom-cache --no-default-features
 cargo build -p oxbloom-cache --no-default-features --features redis
@@ -265,10 +275,11 @@ Per slice, or per task that changes public behavior:
 ## Planned work (not started, do not describe as available)
 
 Slices 7a, 7b, 8 (method security) and 9 (parts A: HTTP client, B: OAuth2 login, C: OAuth2 client) are done;
-health and observability, database, jobs/queue/scheduler, React integration, `oxbloom-ai`,
+health and observability, database, jobs/queue/scheduler, React integration, the later slices of `oxbloom-ai`
+(streaming, tools and structured output, embeddings; chat is done, ADR 0107),
 `oxbloom add`, MVC web style, DI scopes (transient, request). See `docs/ROADMAP-core.md`.
 
-`oxbloom-ai` rules when you get there: provider-neutral traits, adapters behind features or
+`oxbloom-ai` rules for these slices too: provider-neutral traits, adapters behind features or
 crates, mock provider for tests (no API key needed), keys only from environment, timeouts and
 bounded retries, tool calls never run on model output alone: the application decides and approves.
 

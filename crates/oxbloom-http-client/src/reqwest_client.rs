@@ -208,10 +208,10 @@ impl ClientBuilder {
     /// trusts only those CAs. Build it with the `aws-lc-rs` provider; the client is built
     /// once from the configuration as it is at [`ClientBuilder::build`].
     ///
-    /// This client speaks HTTP/1.1 only: a configuration whose ALPN offers `h2` can
-    /// negotiate HTTP/2 with the server, and the request then fails with
-    /// [`HttpClientError::Network`]. The client does not reject a configuration built on the
-    /// `ring` provider, so callers must build it on `aws-lc-rs` themselves.
+    /// This client speaks HTTP/1.1 only: do not pass a configuration whose ALPN offers `h2`. When
+    /// a server accepts it, the request panics inside the HTTP library. The client does not
+    /// reject a configuration built on the `ring` provider, so callers must build it on
+    /// `aws-lc-rs` themselves.
     ///
     /// # Examples
     ///

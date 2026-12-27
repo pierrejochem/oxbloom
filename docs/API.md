@@ -16,7 +16,7 @@ Only what is implemented and tested is documented as available. Anything else is
 | `oxbloom-security` | Filter-chain security, JWT resource server, password login with HTTP Basic, sessions, form login, remember-me, method security, OAuth2 and OpenID Connect login | `HttpSecurity`, `PasswordEncoder`, `Argon2PasswordEncoder`, `DelegatingPasswordEncoder`, `UserDetails`, `UserDetailsService`, `InMemoryUserDetailsService`, `DaoAuthenticationProvider`, `SecurityFilterChain`, `JwtDecoderBuilder`, `JwksSource`, `Authentication`, `jwt_decoder_from_config`, `jwks_ssl_bundle`, `Session`, `SessionFilter`, `SessionStore`, `CookieSessionBackend`, `FormLogin`, `FormLoginConfig`, `is_safe_redirect_target`, `ReqwestJwksFetcher` with `with_tls` and `with_client` (feature `jwks`), `OAuth2Login`, `OAuth2Settings`, `ClientRegistration`, `ProviderConfig` and `ClientAuthentication` (feature `oauth2`) |
 | `oxbloom-boot` | Application entry point: lifecycle events, runners, services, signals, exit codes, banner, failure analysis, auto-configuration and the conditions report | `OxbloomApplication`, `OxbloomApplicationBuilder`, `ApplicationArguments`, `RunListener`, `ApplicationRunner`, `CommandLineRunner`, `Service`, `ExitCodeGenerator`, `ShutdownHandle`, `StartupError`, `StartupPhase`, `ServiceError`, `RunnerError`, `ExitStatus`, `Banner`, `FailureAnalysis`, `FailureAnalyzer`, `AutoConfiguration`, `AutoConfigurations`, `ConfigRef`, `auto_configuration`, `Conditions`, `Configuration`, `PropertyMetadata`, `boot_properties`, `WebServer`, `BindError`, `WebServerAutoConfiguration` and `RequestLogAutoConfiguration` (feature `web`), `RedisAutoConfiguration` (feature `redis`), `CacheAutoConfiguration` (feature `cache`), `AmqpAutoConfiguration` (feature `amqp`), `auto_configurations` (feature `security` or `web`), `JwtDecoderAutoConfiguration`, `PasswordEncoderAutoConfiguration`, `SecurityAutoConfiguration` and `SecurityCustomizer` (feature `security`), `WebServer::with_ssl` and `SslAutoConfiguration` (feature `ssl`), `ActuatorAutoConfiguration` (feature `actuator`), `TasksAutoConfiguration`, `RetryAutoConfiguration` and `SchedulerService` (feature `tasks`), `OxbloomApplicationBuilder::logging` (feature `logging`), `async_trait` |
 | `oxbloom-logging` | `tracing` subscriber from the `logging.*` keys: levels, groups, console format and color, rotating file output, JSON lines, runtime change | `Level`, `ParseLevelError`, `ConsoleFormat`, `ConsoleColor`, `FileRotation`, `FileFormat`, `JsonField`, `LoggingError`, `LoggingSystem`, `PROPERTIES` |
-| `oxbloom-test` | Test support (dev-dependency): run an application context through the real boot lifecycle, captured output, temporary config directories, controllable clocks, a test client and whole applications on port 0 | `ContextRunner`, `ContextView`, `FailureView`, `Captured`, `Log`, `TempConfigDir`, `FixedClock`, `ManualClock`, `TestClient`, `TestResponse`, `TestApp` and `RunningApp` (feature `web`), `TestClient::connect_tls` and `RunningApp::client_tls` (feature `tls`), `MockHttpClient` and `MockResponse` (feature `http-client`), `FakeProvider`, `FakeUser`, `Fault` and `TokenRequest` (feature `oauth2`), `TestRedis` (feature `redis`), `TestRabbit` (feature `amqp`) |
+| `oxbloom-test` | Test support (dev-dependency): run an application context through the real boot lifecycle, captured output, temporary config directories, controllable clocks, a test client and whole applications on port 0 | `ContextRunner`, `ContextView`, `FailureView`, `Captured`, `Log`, `TempConfigDir`, `FixedClock`, `ManualClock`, `TestClient`, `TestResponse`, `TestApp` and `RunningApp` (feature `web`), `TestClient::connect_tls` and `RunningApp::client_tls` (feature `tls`), `MockHttpClient` and `MockResponse` (feature `http-client`), `FakeProvider`, `FakeUser`, `Fault` and `TokenRequest` (feature `oauth2`), `TestRedis` (feature `redis`), `TestRabbit` (feature `amqp`), `TestKafka` (feature `kafka`), `MockChatModel` (feature `ai`) |
 | `oxbloom-ssl` | Named SSL bundles from the `ssl.*` keys (PEM and PKCS#12), reloaded when their files change, with certificate validity warnings | `SslBundles`, `SslBundle`, `SslError`, `CertValidity`, `ReloadTask`, `PROPERTIES` |
 | `oxbloom-actuator` | Operational endpoints: availability state, health indicators, build and platform info, runtime log levels, a certificate validity indicator | `Availability`, `Liveness`, `Readiness`, `Status`, `Health`, `HealthIndicator`, `HealthRunner`, `BuildInfo`, `build_info!`, `build::emit`, `Platform`, `Info`, `InfoContributor`, `ActuatorSettings`, `ActuatorController` (feature `web`), `SslHealthIndicator` (feature `ssl`), `RedisHealthIndicator` (feature `redis`), `RabbitHealthIndicator` (feature `amqp`); the metrics endpoints (feature `metrics`) |
 | `oxbloom-tasks` | Task scheduling and retry: fixed-rate, fixed-delay and cron triggers with zones, the `Scheduler`, `RetryPolicy` with backoff and jitter, and the `#[scheduling]`, `#[scheduled]` and `#[retryable]` macros | `Trigger`, `CronExpr`, `Zone`, `TriggerError`, `parse_duration`, `Task`, `Scheduling`, `Outcome`, `TaskError`, `BoxFuture`, `RunFn`, `Scheduler`, `SchedulerConfig`, `TaskStatus`, `TasksSettings`, `RetryPolicy`, `Backoff`, `Jitter`, `RetryDefaults`, `RetryError`, `defaults`, `set_defaults`, `reset_defaults`, `scheduling`, `scheduled`, `retryable` |
@@ -27,6 +27,7 @@ Only what is implemented and tested is documented as available. Anything else is
 | `oxbloom-redis` | Redis: the `redis.*` settings, a reconnecting connection that bounds every command, TLS from SSL bundles and, with the feature `session`, a session store | `RedisSettings`, `RedisClient`, `RedisConnection`, `RedisError`, `TlsMaterial`, `PROPERTIES`, `redis`, `RedisSessionStore` (feature `session`) |
 | `oxbloom-cache` | Cache abstraction: named caches with a time to live, stores in memory and (feature `redis`) in Redis, and the attributes `#[cacheable]` and `#[cache_evict]` | `CacheManager`, `Cache`, `CacheStore`, `MemoryStore`, `NoopStore`, `RedisStore`, `CacheSettings`, `CacheType`, `CacheOverride`, `CacheError`, `PROPERTIES`, `cacheable`, `cache_evict` |
 | `oxbloom-messaging` | AMQP messaging with RabbitMQ (feature `amqp`): a publisher with confirms, listeners with recovery and dead-letter queues, background jobs with delayed retries | `AmqpSettings`, `RabbitTemplate`, `ListenerContainer`, `Listener`, `Delivery`, `HandlerError`, `AmqpListeners`, `AmqpError`, `TlsMaterial`, `check_settings`, `check_connection`, `PROPERTIES`, `amqp_listeners`, `amqp_listener`, `Job`, `Jobs`, `JobContext`, `wait_queue_name`, `job_handlers`, `job_handler` |
+| `oxbloom-ai` | Chat with large language models: a provider-neutral trait, a registry of named providers, adapters for Anthropic (feature `anthropic`) and OpenAI-compatible servers (feature `openai`), the `ai.*` settings (feature `config`) | `ChatModel`, `AiModels`, `DuplicateName`, `DEFAULT_PROVIDER`, `NamedChatModel`, `ChatModelSource`, `ChatRequest`, `ChatResponse`, `StopReason`, `Usage`, `Message`, `Role`, `ContentPart`, `AiError`, `AiSettings`, `ProviderSettings`, `ProviderKind`, `MaxTokensField`, `Effort`, `PROPERTIES`, `build_model` and `BuildError` (feature `config`), `OpenAiModel` (feature `openai`), `AnthropicModel` (feature `anthropic`) |
 | `oxbloom-cli` | `oxbloom` binary: project generator | `new`, `list` |
 | `examples/todos` | A CRUD REST API on the web, security and logging stack (controller with `#[post]`, `#[get]`, `#[put]`, `#[patch]`, `#[delete]`, a thread-safe in-memory store, `Json<T>` for its answers, `Request::json_valid` (feature `validation` of `oxbloom-web`) for its bodies, `tracing` events at the target `todos`, a scheduled cleanup task) | `cargo run -p todos -- --server.port=0` or `make run-todos` |
 | `examples/hello` | A small application that uses the current features (configuration and beans, trait injection, lifecycle, runners, listeners, exit codes, security and `WebServer` auto-configured through a `SecurityCustomizer` and a `dyn Controller`, a custom failure analyzer, an auto-configuration with a user override) | `cargo run -p hello -- --server.port=0` |
@@ -46,7 +47,7 @@ SSL bundle errors. `oxbloom-web/tls` adds `App::serve_tls`. `oxbloom-ssl/di` imp
 `oxbloom_di::Lifecycle` for `SslBundles`. `oxbloom-boot/actuator` (it turns `web` on) enables `oxbloom-actuator/web` and adds
 `ActuatorAutoConfiguration`; with `logging` or `ssl` it also enables `oxbloom-actuator/logging` or
 `oxbloom-actuator/ssl`. `oxbloom-boot/metrics` (it turns `actuator` on) enables `oxbloom-actuator/metrics` and `oxbloom-observability/web` and adds `MetricsAutoConfiguration`, and `oxbloom-actuator/metrics` (it turns `web` on) adds `ActuatorController::with_metrics`; `oxbloom-observability/web` adds `MetricsFilter`; `oxbloom-observability/tracing` (it turns `web` on and adds `tokio` with only `rt`) adds `TraceContext`, `TracingFilter` and `TracingSettings`, and `oxbloom-observability/http-client` (it turns `tracing` on) adds `TracePropagation`; `oxbloom-observability/otlp` (it turns `http-client` on and adds `serde_json`, `http` and the `sync` and `time` features of `tokio`) adds `OtlpExporter` and makes `OtlpSettings` read the `management.tracing.otlp` keys; `oxbloom-boot/otlp` (it turns on `tracing`, `http-client` and `oxbloom-observability/otlp`) adds `OtlpExporterService` and the exporter wiring of `TracingAutoConfiguration`; `oxbloom-boot/tracing` (it turns `web` on) enables `oxbloom-observability/tracing` and `oxbloom-actuator?/tracing` and adds `TracingAutoConfiguration`, and `oxbloom-actuator/tracing` accepts the `management.tracing` keys; `oxbloom-boot/tasks` adds `oxbloom-tasks`, `TasksAutoConfiguration`, `RetryAutoConfiguration` and
-`SchedulerService`; the macros `#[scheduling]`, `#[scheduled]` and `#[retryable]` have no feature flag. `oxbloom-http-client/json` (default) adds `Body::Json`; `reqwest` (default) adds `ClientBuilder` and `ReqwestClient`; `retry` adds `RetryingClient` and `oxbloom-tasks`; `config` (it implies `reqwest` and `retry`) adds `HttpClientSettings`. `oxbloom-boot/http-client` enables `oxbloom-http-client/config` and adds `HttpClientAutoConfiguration` and a built-in analyzer for invalid `http.client` configuration; `oxbloom-test/http-client` adds `MockHttpClient` and `MockResponse`. `oxbloom-data/postgres`, `mysql` and `sqlite` turn on the `sqlx` driver and rustls with `aws-lc-rs` and the platform roots; `oxbloom-data/retry` adds `transaction_with_retry` and does not change `transaction`. `oxbloom-boot/data-postgres`, `data-mysql` and `data-sqlite` enable `oxbloom-data` with that driver and `retry` and add `DataAutoConfiguration`, `DataService`, the default pool bean and a built-in analyzer for invalid `data` configuration; with `actuator` they enable `oxbloom-actuator/data` (`DataHealthIndicator`). `oxbloom-test/data` adds `TestDatabase` over SQLite (it turns on `oxbloom-boot/data-sqlite`); `data-postgres` and `data-mysql` add the server-backed databases. `oxbloom-redis/ssl` adds `TlsMaterial::from_bundle` and `oxbloom-redis/session` adds `RedisSessionStore`. `oxbloom-boot/redis` adds `RedisAutoConfiguration` and two failure analyzers, and with `actuator` enables `oxbloom-actuator/redis` (`RedisHealthIndicator`); `oxbloom-boot/session-redis` (it turns `redis` and `security` on) registers the Redis session store; `oxbloom-test/redis` adds `TestRedis` and turns on `oxbloom-boot/session-redis`. `oxbloom-cache/redis` adds `RedisStore`; `oxbloom-boot/cache` adds `CacheAutoConfiguration` with the memory and no-op stores, and `oxbloom-boot/cache-redis` (it turns `cache` and `redis` on) adds the Redis store. `oxbloom-messaging/amqp` adds the whole crate, `oxbloom-messaging/ssl` `TlsMaterial::from_bundle` and `oxbloom-messaging/metrics` `ListenerContainer::with_meters` (`oxbloom-boot/metrics` turns it on with `amqp`); `oxbloom-boot/amqp` adds `AmqpAutoConfiguration` and two failure analyzers, and with `actuator` enables `oxbloom-actuator/amqp` (`RabbitHealthIndicator`); `oxbloom-test/amqp` adds `TestRabbit` and turns on `oxbloom-boot/amqp`. `oxbloom-web/validation` (off by default; it turns on `json`) adds `Request::json_valid` and `impl From<ValidationErrors> for HttpError`; `oxbloom-validation` has no features. `oxbloom-test/tls` adds `TestClient::connect_tls` and
+`SchedulerService`; the macros `#[scheduling]`, `#[scheduled]` and `#[retryable]` have no feature flag. `oxbloom-http-client/json` (default) adds `Body::Json`; `reqwest` (default) adds `ClientBuilder` and `ReqwestClient`; `retry` adds `RetryingClient` and `oxbloom-tasks`; `config` (it implies `reqwest` and `retry`) adds `HttpClientSettings`. `oxbloom-boot/http-client` enables `oxbloom-http-client/config` and adds `HttpClientAutoConfiguration` and a built-in analyzer for invalid `http.client` configuration; `oxbloom-test/http-client` adds `MockHttpClient` and `MockResponse`. `oxbloom-ai` has no default feature; `config` adds the `ai.*` settings and `build_model`, and `openai` and `anthropic` (each implies `config`) add one adapter each. `oxbloom-boot/ai` enables `oxbloom-ai/config` and adds `AiAutoConfiguration` and a built-in analyzer for the `ai` configuration, but no adapter; `oxbloom-test/ai` adds `MockChatModel`. `oxbloom-data/postgres`, `mysql` and `sqlite` turn on the `sqlx` driver and rustls with `aws-lc-rs` and the platform roots; `oxbloom-data/retry` adds `transaction_with_retry` and does not change `transaction`. `oxbloom-boot/data-postgres`, `data-mysql` and `data-sqlite` enable `oxbloom-data` with that driver and `retry` and add `DataAutoConfiguration`, `DataService`, the default pool bean and a built-in analyzer for invalid `data` configuration; with `actuator` they enable `oxbloom-actuator/data` (`DataHealthIndicator`). `oxbloom-test/data` adds `TestDatabase` over SQLite (it turns on `oxbloom-boot/data-sqlite`); `data-postgres` and `data-mysql` add the server-backed databases. `oxbloom-redis/ssl` adds `TlsMaterial::from_bundle` and `oxbloom-redis/session` adds `RedisSessionStore`. `oxbloom-boot/redis` adds `RedisAutoConfiguration` and two failure analyzers, and with `actuator` enables `oxbloom-actuator/redis` (`RedisHealthIndicator`); `oxbloom-boot/session-redis` (it turns `redis` and `security` on) registers the Redis session store; `oxbloom-test/redis` adds `TestRedis` and turns on `oxbloom-boot/session-redis`. `oxbloom-cache/redis` adds `RedisStore`; `oxbloom-boot/cache` adds `CacheAutoConfiguration` with the memory and no-op stores, and `oxbloom-boot/cache-redis` (it turns `cache` and `redis` on) adds the Redis store. `oxbloom-messaging/amqp` adds the whole crate, `oxbloom-messaging/ssl` `TlsMaterial::from_bundle` and `oxbloom-messaging/metrics` `ListenerContainer::with_meters` (`oxbloom-boot/metrics` turns it on with `amqp`); `oxbloom-boot/amqp` adds `AmqpAutoConfiguration` and two failure analyzers, and with `actuator` enables `oxbloom-actuator/amqp` (`RabbitHealthIndicator`); `oxbloom-test/amqp` adds `TestRabbit` and turns on `oxbloom-boot/amqp`. `oxbloom-web/validation` (off by default; it turns on `json`) adds `Request::json_valid` and `impl From<ValidationErrors> for HttpError`; `oxbloom-validation` has no features. `oxbloom-test/tls` adds `TestClient::connect_tls` and
 `RunningApp::client_tls`. With either
 feature, `oxbloom_boot::auto_configurations()` lists the auto-configurations of the enabled
 features. `oxbloom-boot` always enables `oxbloom-config/di`.
@@ -3954,8 +3955,8 @@ for the enabled features, in dependency order: `JwtDecoderAutoConfiguration`, `P
 `ActuatorAutoConfiguration` with `actuator`, then
 `RequestLogAutoConfiguration` and `WebServerAutoConfiguration` with `web`,
 `TasksAutoConfiguration` and then `RetryAutoConfiguration` with `tasks`,
-`HttpClientAutoConfiguration` with `http-client`, and last `OAuth2ClientAutoConfiguration` with
-`oauth2`. Without any of these features the function does not exist. Remove one entry with
+`HttpClientAutoConfiguration` with `http-client`, `AiAutoConfiguration` with `ai`, and then
+`OAuth2ClientAutoConfiguration` with `oauth2`. Without any of these features the function does not exist. Remove one entry with
 `exclude::<A>()`.
 
 ```rust
@@ -6627,9 +6628,10 @@ Outbound HTTP: the `HttpClient` trait, `Request` and `Response`, a `reqwest` cli
 - The text of every `HttpClientError` is fixed. No error and no `Debug` output holds a URL, a header value or a body.
 - A request that `reqwest` cannot build (for example a bad URL, or a scheme other than `http` or `https` such as `file:` or `ftp:`) is `InvalidRequest`, not `Network`. With redirects on, a server-controlled redirect whose `Location` is malformed or not `http`/`https` is `InvalidRequest` too, so the variant does not always mean the request must be fixed. Credentials in the URL (`https://user:password@host/`) become an `Authorization: Basic` header; prefer headers.
 - `Request::header` cannot fail: a bad header name or value marks the request invalid. Every client calls `Request::validate()` before it sends, and so should an `HttpClient` you write.
-- A `ReqwestClient` has a 10 second total timeout, a 1 MiB body limit, no redirects and no `Referer`, and speaks HTTP/1.1 only. Proxies come from `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY`, read when the client is built; there is no setter.
+- A `ReqwestClient` has a 10 second total timeout, a 1 MiB body limit, no redirects and no `Referer`, and speaks HTTP/1.1 only. Proxies come from `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY`, read when the client is built, and apply to loopback addresses too; there is no setter for a proxy, and `ClientBuilder::no_proxy` ignores the variables.
+- `Connect` means that the connection could not be opened (name lookup, TCP, TLS or proxy tunnel) and that nothing of the request was sent, so it can be sent again. `Network` is any other transport failure, after which the server may have the request. A connect timeout is `Timeout`. A client that follows redirects never reports `Connect`: it reports `Network`, because the failed connection may belong to a later hop.
 - When a request needs more than `follow_redirects(n)` redirects, the last 3xx response is returned. A 307 or 308 to another scheme, host or port, which would send the method and the body again, and any redirect from `https` to `http` are not followed either: the 3xx response is returned. A 307 or 308 upgrade from `http` to `https` is stopped too, because the scheme differs. A `POST` answered by a cross-origin 301 or 302 becomes a `GET` without a body, but a `PUT`, `PATCH` or `DELETE` keeps its method and body on a 301 or 302, so leave redirects off (the default) for requests other than `POST` with a secret in the body. On a followed redirect to another scheme, host or port, `Authorization`, `Cookie`, `Cookie2`, `Proxy-Authorization` and `WWW-Authenticate` are dropped, but other headers such as `X-Api-Key` are kept.
-- `RetryingClient` retries only `GET`, `HEAD`, `PUT`, `DELETE` and `OPTIONS`, on `Network`, `Timeout` and the statuses 502, 503 and 504, and returns the last response when the attempts run out. Each attempt gets the full timeout.
+- `RetryingClient` retries only `GET`, `HEAD`, `PUT`, `DELETE` and `OPTIONS`, on `Connect`, `Network`, `Timeout` and the statuses 502, 503 and 504, and returns the last response when the attempts run out. Each attempt gets the full timeout.
 - The retry settings apply only when `http.client.retry.max-attempts` is set, and the client is wrapped only when it is above 1.
 
 Imports for the examples below:
@@ -6664,7 +6666,7 @@ async fn ping(client: Arc<dyn HttpClient>) -> Result<String, HttpClientError> {
 
 #### `Request` and `Body`
 
-`Request::new(method, url)`, `Request::get(url)` and `Request::post(url)` start a request. The builder methods are `header(name, value)` (replaces an existing value), `body(Body)` and `timeout(Duration)`. `set_header(&mut self, name, value) -> Result<(), HttpClientError>` is for interceptors, and so is `remove_header(&mut self, name: &str) -> bool`, which removes every value of a header in place (the name is matched without regard to case; an invalid name removes nothing and returns `false`). The getters are `method()` (an owned `Method`), `url()`, `headers()`, `body_ref()`, `timeout_value()` and `validate()`. `Body` is `Empty`, `Bytes(Vec<u8>)`, `Form(Vec<(String, String)>)` and, with the feature `json`, `Json(serde_json::Value)`; the matching `Content-Type` is set when you did not set one.
+`Request::new(method, url)`, `Request::get(url)` and `Request::post(url)` start a request. The builder methods are `header(name, value)` (replaces an existing value; the values of `authorization` and `x-api-key` are marked as sensitive, so the `Debug` output of the header map hides them), `body(Body)` and `timeout(Duration)`. `set_header(&mut self, name, value) -> Result<(), HttpClientError>` is for interceptors, and so is `remove_header(&mut self, name: &str) -> bool`, which removes every value of a header in place (the name is matched without regard to case; an invalid name removes nothing and returns `false`). The getters are `method()` (an owned `Method`), `url()`, `headers()`, `body_ref()`, `timeout_value()` and `validate()`. `Body` is `Empty`, `Bytes(Vec<u8>)`, `Form(Vec<(String, String)>)` and, with the feature `json`, `Json(serde_json::Value)`; the matching `Content-Type` is set when you did not set one.
 
 ```rust
 let request = Request::post("https://idp.example.test/token")
@@ -6688,11 +6690,11 @@ assert_eq!(value["n"], 1);
 
 #### `HttpClientError`
 
-`Timeout`, `Network`, `TooLarge`, `BadStatus(StatusCode)`, `Build`, `Decode` and `InvalidRequest`, a `#[non_exhaustive]` enum with fixed text, for example `"the HTTP request timed out"`. `InvalidRequest` is a bad header, a bad URL or a scheme other than `http`/`https`, and also a server-controlled redirect with a malformed or non-http `Location`.
+`Timeout`, `Connect`, `Network`, `TooLarge`, `BadStatus(StatusCode)`, `Build`, `Decode` and `InvalidRequest`, a `#[non_exhaustive]` enum with fixed text, for example `"the HTTP request timed out"`. `InvalidRequest` is a bad header, a bad URL or a scheme other than `http`/`https`, and also a server-controlled redirect with a malformed or non-http `Location`.
 
 #### `ClientBuilder` and `ReqwestClient` (feature `reqwest`, default)
 
-`ClientBuilder::new()` has the defaults above. `timeout(Duration)`, `connect_timeout(Duration)`, `max_body_bytes(usize)`, `follow_redirects(usize)`, `user_agent(&str)` and `tls(Arc<rustls::ClientConfig>)` change them, and `build()` returns `Result<ReqwestClient, HttpClientError>` (`Build` for a bad `User-Agent` or a failed TLS setup). `ReqwestClient` is `Clone` and the clones share the settings. `tls` takes a configuration built on `aws-lc-rs`, for example `SslBundle::client_config`; a configuration whose ALPN offers `h2` makes calls fail with `Network`, because only HTTP/1.1 is built in.
+`ClientBuilder::new()` has the defaults above. `timeout(Duration)`, `connect_timeout(Duration)`, `max_body_bytes(usize)`, `follow_redirects(usize)`, `user_agent(&str)`, `tls(Arc<rustls::ClientConfig>)` and `no_proxy()` (ignore the proxy variables) change them, and `build()` returns `Result<ReqwestClient, HttpClientError>` (`Build` for a bad `User-Agent` or a failed TLS setup). `ReqwestClient` is `Clone` and the clones share the settings. `tls` takes a configuration built on `aws-lc-rs`, for example `SslBundle::client_config`; leave its ALPN list empty or at `http/1.1`: only HTTP/1.1 is built in, and when a server accepts an offered `h2`, the call panics inside the HTTP library instead of returning an error.
 
 ```rust
 let client = ClientBuilder::new()
@@ -8337,6 +8339,220 @@ let toml = kafka.config_snippet();
 kafka.close().await;
 ```
 
+### 4.22 `oxbloom-ai`
+
+Chat with large language models (slice AI 1). The guide chapter is [AI models](guide/38-ai.md#ai-models) and the decisions are in [ADR 0107](adr/0107-ai.md). No error, span or `Debug` output holds a prompt, a reply or the key. Rules to remember:
+
+- A refusal is a successful call with `StopReason::Refusal`, not an error.
+- A call is repeated only after a failed connection, a 429 or a 503. A timed-out call is never repeated, and it may still be billed.
+- An Anthropic call with a `temperature` fails with `InvalidRequest`.
+- The Anthropic SDK sends the key as `Authorization: Bearer`, not as `x-api-key`.
+
+#### `ChatRequest`: `new`, `user`, `system`, `message`, `model`, `max_tokens`, `temperature`
+
+The conversation, oldest message first, with optional settings for this call. The `Debug` output shows lengths, not text.
+
+```rust
+use oxbloom_ai::{ChatRequest, Message};
+
+let request = ChatRequest::user("What is a bloom filter?")
+    .system("Answer in one sentence.")
+    .max_tokens(200);
+assert_eq!(request.messages.len(), 1);
+
+let other = ChatRequest::new().message(Message::user("Hi")).model("some-model").temperature(0.2);
+assert_eq!(other.model.as_deref(), Some("some-model"));
+```
+
+#### `Message`: `new`, `user`, `assistant`, `text`; `Role`, `ContentPart`
+
+A role (`User` or `Assistant`) and a list of parts. `ContentPart::Text` is text; `ContentPart::Provider { kind, value }` is a block that only one kind of provider understands, such as the thinking of an Anthropic model. Provider parts are trusted input: do not build one from client data, and do not move one between two providers of the same kind.
+
+```rust
+use oxbloom_ai::{ContentPart, Message, Role};
+
+let message = Message::new(Role::User, vec![ContentPart::Text("Hi".into())]);
+assert_eq!(message, Message::user("Hi"));
+assert_eq!(Message::assistant("Hello").text(), "Hello");
+```
+
+#### `ChatResponse`: `new`, `text`; `StopReason`, `Usage`
+
+The `message`, the `stop_reason` (`End`, `MaxTokens`, `StopSequence`, `ToolUse`, `Refusal` or `Other`), the token `usage` and the `model` that answered. It converts into a `Message` for the next request. After a refusal fallback, `usage` counts only the attempt that answered.
+
+```rust
+use oxbloom_ai::{ChatResponse, Message, StopReason, Usage};
+
+let response = ChatResponse::new(Message::assistant("Hello"), StopReason::End, Usage::new(1, 2), "m");
+assert_eq!(response.text(), "Hello");
+assert_eq!(response.usage.output_tokens, 2);
+let history: Message = response.into();
+assert_eq!(history.text(), "Hello");
+```
+
+#### `AiError`
+
+`Authentication`, `RateLimited { retry_after }`, `InvalidRequest`, `Unavailable`, `Timeout`, `ResponseTooLarge`, `Decode`, `Unsupported` and `Configuration`, a `#[non_exhaustive]` enum with fixed text and no source.
+
+```rust
+use oxbloom_ai::AiError;
+
+assert_eq!(AiError::Timeout.to_string(), "the call to the provider timed out");
+```
+
+#### `ChatModel`
+
+The trait of a provider: `chat`, and `kind` (default `custom`) and `model` (default `None`) for the span of a call.
+
+```rust
+use async_trait::async_trait;
+use oxbloom_ai::{AiError, ChatModel, ChatRequest, ChatResponse, Message, StopReason, Usage};
+
+struct Echo;
+
+#[async_trait]
+impl ChatModel for Echo {
+    async fn chat(&self, request: ChatRequest) -> Result<ChatResponse, AiError> {
+        let last = request.messages.last().ok_or(AiError::InvalidRequest)?;
+        Ok(ChatResponse::new(Message::assistant(last.text()), StopReason::End, Usage::default(), "echo"))
+    }
+}
+
+assert_eq!(Echo.chat(ChatRequest::user("Hi")).await?.text(), "Hi");
+assert_eq!((Echo.kind(), Echo.model()), ("custom", None));
+```
+
+#### `AiModels`: `new`, `get`, `default_model`, `names`; `NamedChatModel::new`, `DEFAULT_PROVIDER`, `DuplicateName`
+
+The registry. A name that occurs twice is a `DuplicateName`. `default_model` is the one named `DEFAULT_PROVIDER` (`"default"`). Each call through a model of the registry runs in the span `ai.chat`.
+
+```rust
+use std::sync::Arc;
+use oxbloom_ai::{AiModels, ChatRequest, DEFAULT_PROVIDER, NamedChatModel};
+
+let models = AiModels::new(vec![
+    NamedChatModel::new(DEFAULT_PROVIDER, Arc::new(Echo)),
+    NamedChatModel::new("second", Arc::new(Echo)),
+])?;
+assert_eq!(models.names().collect::<Vec<_>>(), ["default", "second"]);
+assert!(models.default_model().is_some());
+let model = models.get("second").ok_or("no such provider")?;
+assert_eq!(model.chat(ChatRequest::user("Hi")).await?.text(), "Hi");
+
+let twice = vec![NamedChatModel::new("a", Arc::new(Echo)), NamedChatModel::new("a", Arc::new(Echo))];
+assert_eq!(AiModels::new(twice).unwrap_err().name, "a");
+```
+
+#### `ChatModelSource`
+
+An application supplies its own models to the registry with a bean that implements this trait.
+
+```rust
+use std::sync::Arc;
+use oxbloom_ai::{ChatModelSource, NamedChatModel};
+
+struct OwnModels;
+
+impl ChatModelSource for OwnModels {
+    fn chat_models(&self) -> Vec<NamedChatModel> {
+        vec![NamedChatModel::new("echo", Arc::new(Echo))]
+    }
+}
+
+// In `configure`:
+builder
+    .instance(OwnModels)
+    .provides(|own: Arc<OwnModels>| -> Arc<dyn ChatModelSource> { own })
+```
+
+#### `AiSettings::from_config`, `ProviderSettings`, `ProviderKind`, `MaxTokensField`, `Effort`, `PROPERTIES` (feature `config`)
+
+The `ai.*` keys as a list of `providers`, `default` first. An error names the key and never the value. `ProviderSettings::config_prefix` is `ai` or `ai.providers.<name>`, and `is_loopback_http` tells whether `base_url` is `http` to `localhost` or a loopback address. The keys are listed in the [guide](guide/38-ai.md#configuration).
+
+```rust
+use oxbloom_ai::{AiSettings, PROPERTIES, ProviderKind};
+use oxbloom_config::Config;
+
+let config = Config::from_str(
+    "[ai.providers.local]\nkind = \"openai\"\nmodel = \"llama3.2\"\nbase-url = \"http://localhost:11434/v1\"",
+)?;
+let settings = AiSettings::from_config(&config)?;
+let local = &settings.providers[0];
+assert_eq!((local.kind, local.config_prefix().as_str()), (ProviderKind::OpenAi, "ai.providers.local"));
+assert!(local.is_loopback_http());
+
+let bad = Config::from_str("[ai]\nkind = \"openai\"\nmodel = \"m\"\nbase-url = \"http://example.com\"")?;
+assert!(AiSettings::from_config(&bad).unwrap_err().to_string().contains("ai.base-url"));
+assert!(PROPERTIES.iter().any(|p| p.0 == "ai.max-retries"));
+```
+
+#### `build_model`, `BuildError` (feature `config`)
+
+Builds the adapter of a provider. `BuildError::FeatureOff` means that the feature of its kind is off, and `BuildError::Client` that the client cannot be built. The second argument is the TLS configuration of the SSL bundle; boot resolves `ssl-bundle`, this function does not.
+
+```rust
+use oxbloom_ai::{AiSettings, BuildError, build_model};
+use oxbloom_config::Config;
+
+let config = Config::from_str("[ai]\nkind = \"openai\"\nmodel = \"m\"")?;
+let mut settings = AiSettings::from_config(&config)?;
+match build_model(settings.providers.remove(0), None) {
+    Ok(model) => assert_eq!(model.model(), Some("m")),
+    Err(error) => assert_eq!(error, BuildError::FeatureOff),
+}
+```
+
+#### `OpenAiModel` (feature `openai`) and `AnthropicModel` (feature `anthropic`): `new`, `with_client`
+
+The adapters. `new(settings, tls)` builds a client with the timeout and the response limit of the settings, without redirects, and without a proxy for `localhost` and loopback addresses. `with_client(settings, client)` sends through your own `Arc<dyn HttpClient>`, for example a mock. Only the timeout then comes from the settings: the response limit, the redirects and the proxy are those of the client, which must not follow redirects.
+
+```rust
+use std::sync::Arc;
+use oxbloom_ai::{AiSettings, AnthropicModel, ChatModel, OpenAiModel};
+use oxbloom_config::Config;
+use oxbloom_http_client::ClientBuilder;
+
+let config = Config::from_str("[ai]\nkind = \"anthropic\"\nmodel = \"m\"\napi-key = \"sk-1\"")?;
+let mut settings = AiSettings::from_config(&config)?;
+let model = AnthropicModel::new(settings.providers.remove(0), None)?;
+assert_eq!((model.kind(), model.model()), ("anthropic", Some("m")));
+
+let config = Config::from_str("[ai]\nkind = \"openai\"\nmodel = \"m\"")?;
+let mut settings = AiSettings::from_config(&config)?;
+let client = Arc::new(ClientBuilder::new().build()?);
+let model = OpenAiModel::with_client(settings.providers.remove(0), client);
+assert_eq!(model.kind(), "openai");
+```
+
+#### `AiAutoConfiguration` (`oxbloom-boot`, feature `ai`)
+
+Registers `AiModels` with the configured providers and the models of every `dyn ChatModelSource` bean, unless the application registers an `AiModels` itself. It has no condition, so without an `ai` section the registry holds only the models of the sources.
+
+```rust
+use oxbloom_boot::{AiAutoConfiguration, OxbloomApplication};
+
+let builder = OxbloomApplication::builder().auto_configuration::<AiAutoConfiguration>();
+```
+
+#### `MockChatModel` (`oxbloom-test`, feature `ai`): `new`, `reply`, `respond`, `fail`, `requests`
+
+A `ChatModel` with queued answers that records the requests. Clones share both. A call without a queued answer fails with `Unavailable`.
+
+```rust
+use oxbloom_ai::{AiError, ChatModel, ChatRequest, ChatResponse, Message, StopReason, Usage};
+use oxbloom_test::MockChatModel;
+
+let mock = MockChatModel::new();
+mock.reply("Hello");
+mock.respond(ChatResponse::new(Message::assistant(""), StopReason::Refusal, Usage::new(3, 0), "m"));
+mock.fail(AiError::Timeout);
+
+assert_eq!(mock.chat(ChatRequest::user("Hi")).await?.text(), "Hello");
+assert_eq!(mock.chat(ChatRequest::user("No")).await?.stop_reason, StopReason::Refusal);
+assert_eq!(mock.chat(ChatRequest::user("Hm")).await, Err(AiError::Timeout));
+assert_eq!(mock.requests().len(), 3);
+```
+
 ## 5. Recipe: a complete small service
 
 A configured greeting, a controller with an injected bean, and a web server started through
@@ -8442,7 +8658,7 @@ watcher (reload polls), and a limit on concurrent TLS handshakes.
 For the actuator: a separate management port, roles per endpoint, `/env`, `/beans` and
 `/threaddump` endpoints, a `diskSpace` indicator, and resetting a log level through `configuredLevel: null`.
 For metrics: binders for tasks, retry, data pools and sessions, percentile and SLO settings, meter filters, other exporters (StatsD, OTLP), and a cache of `Timer` handles on the request path.
-For the HTTP client: HTTP/2, a proxy setter (proxies come from the environment), per-host clients, a request-level retry override, streaming bodies, response interceptors and metrics. For task scheduling: retry, backoff and jitter (C9b), an actuator `/scheduledtasks` endpoint, persistence and
+For the HTTP client: HTTP/2, a proxy setter (proxies come from the environment, and `no_proxy` ignores them), per-host clients, a request-level retry override, streaming bodies, response interceptors and metrics. For `oxbloom-ai`: streaming, tool calling, structured output, embeddings and retrieval, a health indicator, images and documents, routing and failover between providers, a retry after status 529, and Bedrock, Vertex and Foundry. For task scheduling: retry, backoff and jitter (C9b), an actuator `/scheduledtasks` endpoint, persistence and
 catch-up of missed runs, distributed locking, adding or removing tasks at run time, per-task concurrency limits,
 a backward clock clamp for cron tasks, and one duration grammar for configuration and attributes.
 For the data core: repeatable and Flyway-style migration scripts, a baseline, automatic down migration, a migration command line tool (use `sqlx-cli`), concurrent migration of several sources, a dry run, migration profiles, a lock timeout other than `migrations.timeout`, cancelling a timed-out migration statement, ambient transactions, a repository layer or query builder, a qualifier mechanism for pools, pools that follow SSL bundle reloads, and databases other than PostgreSQL, MySQL and SQLite.

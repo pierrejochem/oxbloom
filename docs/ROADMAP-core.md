@@ -1340,6 +1340,17 @@ Limits and open items: no transactions, batch listeners, retry topics, schema re
 
 Gate numbers at the end of M6c (commit `84b55eb`, with `RUSTFLAGS="-D warnings"`, `CARGO_INCREMENTAL=0` and stripped symbols): every `run:` step of CI passes, including clippy, `cargo fmt --all --check`, `cargo doc --workspace --all-features --no-deps`, the feature builds and the dependency tree checks; `cargo test --workspace --all-features` 5451 passed, 0 failed, 168 ignored; `cargo test --workspace` 4555 passed, 0 failed, 46 ignored (counted by summing the `test result` lines, doctests included); `make check-examples` 80 passed, 0 failed; `make test-db` 160 passed, 0 failed; the boot stack probes are unchanged at 238 KB passing and 237 KB overflowing with no features, and 239 KB passing and 238 KB overflowing with all features. The build cache was removed twice during the run because of the 16 GB tmpfs.
 
+## AI 1: chat with LLM providers (done on 2026-12-27)
+
+Delivered on branch `ai-slice1`:
+
+- `oxbloom-ai`: `ChatModel`, `ChatRequest`, `ChatResponse`, `AiError` and the registry `AiModels`; the `ai.*` keys (feature `config`); the adapter for OpenAI-compatible servers (feature `openai`) and the one for Anthropic on its official SDK (feature `anthropic`), with one retry loop.
+- `oxbloom-http-client`: `HttpClientError::Connect`, `ClientBuilder::no_proxy`, and `authorization` and `x-api-key` values marked as sensitive.
+- `oxbloom-boot` feature `ai`: `AiAutoConfiguration`, `ChatModelSource` beans and a failure analyzer. `MockChatModel` in `oxbloom-test` (feature `ai`).
+- Docs: ADR 0107, the guide chapter `docs/guide/38-ai.md`, and updates to the status and roadmap chapters, `docs/API.md`, `README.md`, `AGENT.md` and CI.
+
+Limits and open items: no streaming, tools, structured output, embeddings or health check; status 529 is not retried; the limits of the silenced SDK and of the `log` bridge are in ADR 0107. No test calls a real provider: the two `live_*` tests are ignored and run by hand.
+
 ## Recommended order
 
 1. **C2 Configuration v2.** Smallest dependencies, fixes open defects, and every other slice reads config.
@@ -1350,7 +1361,7 @@ Gate numbers at the end of M6c (commit `84b55eb`, with `RUSTFLAGS="-D warnings"`
 6. **C4 Conditions and auto-configuration** (C4a, the mechanism, and C4b, auto-configuring the existing wiring with property metadata, done).
 7. **C10 Test support** (C10a, the context runner and clock, and C10b, `TestApp`, `TestClient` and slicing, done).
 8. **C7 SSL bundles** (done) and **C8 Availability, info and health** (done), **C9a Tasks and scheduling** (done) and **C9b Retry** (done).
-9. Security Slice 8 (method security, done) and 9 (the HTTP client and module M1, OAuth2 login and the OAuth2 client, done). M2a (metrics, `oxbloom-observability`) and M2b1 (tracing) are done on 2026-12-23, M2b2 (OpenTelemetry export, OTLP) is done on 2026-12-23 as well. M3a (the data core, `oxbloom-data`) and M3b (migrations) are done; M4 (validation, `oxbloom-validation`) is done on 2026-12-23; M5a (Redis and its session store) is done on 2026-12-24 and M5b (the cache) and M6a (AMQP messaging) on 2026-12-25, M6b (background jobs) on 2026-12-26 and M6c (Kafka) on 2026-12-27; next candidates, on the user's request: `oxbloom-ai` and the rest of `IDEA.md`.
+9. Security Slice 8 (method security, done) and 9 (the HTTP client and module M1, OAuth2 login and the OAuth2 client, done). M2a (metrics, `oxbloom-observability`) and M2b1 (tracing) are done on 2026-12-23, M2b2 (OpenTelemetry export, OTLP) is done on 2026-12-23 as well. M3a (the data core, `oxbloom-data`) and M3b (migrations) are done; M4 (validation, `oxbloom-validation`) is done on 2026-12-23; M5a (Redis and its session store) is done on 2026-12-24 and M5b (the cache) and M6a (AMQP messaging) on 2026-12-25, M6b (background jobs) on 2026-12-26 and M6c (Kafka) on 2026-12-27; slice AI 1 (`oxbloom-ai`, chat) is done on 2026-12-27; next candidates, on the user's request: the later slices of `oxbloom-ai` and the rest of `IDEA.md`.
 10. **C11 Service connections** after the database and queue crates exist.
 
 ## Open questions for the design steps

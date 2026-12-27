@@ -22,7 +22,8 @@ pub enum HttpClientError {
     /// of the request may have reached the server.
     Network,
     /// The connection could not be opened (name lookup, TCP, TLS or proxy tunnel). Nothing of
-    /// the request was sent, so sending it again cannot repeat its effect.
+    /// the request was sent, so sending it again cannot repeat its effect. A connection attempt
+    /// that runs into the connect timeout is [`HttpClientError::Timeout`] instead.
     Connect,
     /// The response body is larger than the configured limit.
     TooLarge,
