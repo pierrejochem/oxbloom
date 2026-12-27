@@ -203,7 +203,10 @@ jobs:
       - name: oxbloom-boot with the cache-redis feature
         run: cargo test -p oxbloom-boot --features cache-redis
       - name: oxbloom-ai with all features
-        run: cargo test -p oxbloom-ai --all-features
+        run: |
+          cargo test -p oxbloom-ai --all-features
+          cargo test -p oxbloom-ai --no-default-features --features openai
+          cargo test -p oxbloom-ai --no-default-features --features anthropic
       - name: oxbloom-ai builds with each feature
         run: |
           cargo build -p oxbloom-ai --no-default-features

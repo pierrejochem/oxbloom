@@ -8467,7 +8467,7 @@ builder
 
 #### `AiSettings::from_config`, `ProviderSettings`, `ProviderKind`, `MaxTokensField`, `Effort`, `PROPERTIES` (feature `config`)
 
-The `ai.*` keys as a list of `providers`, `default` first. An error names the key and never the value. `ProviderSettings::config_prefix` is `ai` or `ai.providers.<name>`, and `is_loopback_http` tells whether `base_url` is `http` to `localhost` or a loopback address. The keys are listed in the [guide](guide/38-ai.md#configuration).
+The `ai.*` keys as a list of `providers`, `default` first. An error names the key and never the value. `ProviderSettings::config_prefix` is `ai` or `ai.providers.<name>`, and `is_loopback` tells whether the host of `base_url` is `localhost` or a loopback address, `http` or `https`. The keys are listed in the [guide](guide/38-ai.md#configuration).
 
 ```rust
 use oxbloom_ai::{AiSettings, PROPERTIES, ProviderKind};
@@ -8479,7 +8479,7 @@ let config = Config::from_str(
 let settings = AiSettings::from_config(&config)?;
 let local = &settings.providers[0];
 assert_eq!((local.kind, local.config_prefix().as_str()), (ProviderKind::OpenAi, "ai.providers.local"));
-assert!(local.is_loopback_http());
+assert!(local.is_loopback());
 
 let bad = Config::from_str("[ai]\nkind = \"openai\"\nmodel = \"m\"\nbase-url = \"http://example.com\"")?;
 assert!(AiSettings::from_config(&bad).unwrap_err().to_string().contains("ai.base-url"));
@@ -8504,7 +8504,7 @@ match build_model(settings.providers.remove(0), None) {
 
 #### `OpenAiModel` (feature `openai`) and `AnthropicModel` (feature `anthropic`): `new`, `with_client`
 
-The adapters. `new(settings, tls)` builds a client with the timeout and the response limit of the settings, without redirects, and without a proxy for `localhost` and loopback addresses. `with_client(settings, client)` sends through your own `Arc<dyn HttpClient>`, for example a mock. Only the timeout then comes from the settings: the response limit, the redirects and the proxy are those of the client, which must not follow redirects.
+The adapters. `new(settings, tls)` builds a client with the timeout and the response limit of the settings, without redirects, and without a proxy for `localhost` and loopback addresses. `with_client(settings, client)` sends through your own `Arc<dyn HttpClient>`, for example a mock. Key, base URL, model, token limit and retries still come from the settings. Of the HTTP settings, only the timeout still applies: the response limit, the redirects and the proxy are those of the client. It must not follow redirects, and it must not use a proxy when `ProviderSettings::is_loopback` is true.
 
 ```rust
 use std::sync::Arc;

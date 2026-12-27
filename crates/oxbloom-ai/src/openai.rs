@@ -8,7 +8,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use oxbloom_http_client::{Body, HttpClient, Request, Response};
 use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Number, Value, json};
 
 use crate::http::{provider_client, transport_error};
 use crate::retry::{Attempt, parse_retry_after, status_error, with_retries};
@@ -72,7 +72,8 @@ impl OpenAiModel {
 
     /// A model that sends through `client`. The timeout of `settings` is set on each request.
     /// The response limit, redirects and the proxy are the client's: it must not follow
-    /// redirects, and for a loopback `base-url` it must not use a proxy.
+    /// redirects, and it must not use a proxy when
+    /// [`ProviderSettings::is_loopback`] is true.
     ///
     /// ```
     /// use std::sync::Arc;
@@ -91,7 +92,8 @@ impl OpenAiModel {
         Self { settings, client }
     }
 
-    /// The request for `chat`, or [`AiError::InvalidRequest`] if no message has any text.
+    /// The request for `chat`, or [`AiError::InvalidRequest`] if no message has any text or
+    /// the temperature is not finite.
     fn request(&self, chat: &ChatRequest) -> Result<Request, AiError> {
         let mut messages: Vec<Value> = chat
             .messages
@@ -108,7 +110,7 @@ impl OpenAiModel {
         if messages.is_empty() {
             return Err(AiError::InvalidRequest);
         }
-        if let Some(system) = &chat.system {
+        if let Some(system) = chat.system.as_deref().filter(|system| !system.is_empty()) {
             messages.insert(0, json!({"role": "system", "content": system}));
         }
 
@@ -117,7 +119,9 @@ impl OpenAiModel {
         body.insert("model".into(), model.into());
         body.insert("messages".into(), messages.into());
         if let Some(temperature) = chat.temperature {
-            body.insert("temperature".into(), temperature.into());
+            // JSON has no NaN or infinity: they would be sent as `null`.
+            let number = Number::from_f64(temperature.into()).ok_or(AiError::InvalidRequest)?;
+            body.insert("temperature".into(), Value::Number(number));
         }
         if let Some(max_tokens) = chat.max_tokens.or(self.settings.max_tokens) {
             let field = match self.settings.max_tokens_field {

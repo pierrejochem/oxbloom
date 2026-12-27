@@ -199,28 +199,31 @@ impl ProviderSettings {
         }
     }
 
-    /// Whether `base_url` is `http` to `localhost` or a loopback address. A client of such a
-    /// provider must not use a proxy, or the key and the prompt leave the machine unencrypted.
+    /// Whether the host of `base_url` is `localhost` or a loopback address, `http` or `https`.
+    /// A client passed to `with_client` of an adapter must not use a proxy when this is true,
+    /// or the key and the prompt leave the machine.
     ///
     /// # Examples
     ///
     /// ```
     /// use oxbloom_ai::AiSettings;
     /// use oxbloom_config::Config;
+    /// use oxbloom_http_client::ClientBuilder;
     ///
     /// let config = Config::from_str(
-    ///     "[ai]\nkind = \"openai\"\nmodel = \"m\"\nbase-url = \"http://localhost:11434/v1\"",
+    ///     "[ai]\nkind = \"openai\"\nmodel = \"m\"\nbase-url = \"https://localhost:8443/v1\"",
     /// )?;
-    /// assert!(AiSettings::from_config(&config)?.providers[0].is_loopback_http());
-    /// # Ok::<(), oxbloom_config::ConfigError>(())
+    /// let provider = &AiSettings::from_config(&config)?.providers[0];
+    /// assert!(provider.is_loopback());
+    ///
+    /// let mut builder = ClientBuilder::new().follow_redirects(0);
+    /// if provider.is_loopback() {
+    ///     builder = builder.no_proxy();
+    /// }
+    /// let client = builder.build()?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub fn is_loopback_http(&self) -> bool {
-        Url::parse(&self.base_url).is_ok_and(|url| url.scheme() == "http" && is_loopback(&url))
-    }
-
-    /// Whether the host of `base_url` is `localhost` or a loopback address, `http` or `https`.
-    #[cfg(any(feature = "openai", feature = "anthropic"))]
-    pub(crate) fn is_loopback(&self) -> bool {
+    pub fn is_loopback(&self) -> bool {
         Url::parse(&self.base_url).is_ok_and(|url| is_loopback(&url))
     }
 }

@@ -249,6 +249,30 @@ async fn empty_conversation_is_invalid_and_sends_nothing() {
     }
 }
 
+#[tokio::test]
+async fn sends_no_system_message_for_an_empty_system_prompt() {
+    let client = Scripted::new(vec![response(200, REPLY)]);
+    model("", &client)
+        .chat(ChatRequest::user("Hi").system(""))
+        .await
+        .unwrap();
+    assert_eq!(
+        client.body()["messages"],
+        json!([{"role": "user", "content": "Hi"}])
+    );
+}
+
+#[tokio::test]
+async fn non_finite_temperature_is_invalid_and_sends_nothing() {
+    for temperature in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        let client = Scripted::new(Vec::new());
+        let request = ChatRequest::user("Hi").temperature(temperature);
+        let result = model("", &client).chat(request).await;
+        assert_eq!(result, Err(AiError::InvalidRequest), "{temperature}");
+        assert_eq!(client.calls(), 0);
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn retries_connect_429_503() {
     let client = Scripted::new(vec![

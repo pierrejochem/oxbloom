@@ -93,7 +93,8 @@ impl AnthropicModel {
 
     /// A model that sends through `client`. The timeout of `settings` is set on each request.
     /// The response limit, redirects and the proxy are the client's: it must not follow
-    /// redirects, and for a loopback `base-url` it must not use a proxy.
+    /// redirects, and it must not use a proxy when
+    /// [`ProviderSettings::is_loopback`] is true.
     ///
     /// With settings that have no key or no valid URL, each call fails with
     /// [`AiError::Configuration`].

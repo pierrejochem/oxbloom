@@ -144,12 +144,12 @@ fn http_is_allowed_for_loopback_hosts_only() {
         "http://[::1]:8080/v1",
     ] {
         assert!(
-            openai(&format!("base-url = \"{url}\"")).is_loopback_http(),
+            openai(&format!("base-url = \"{url}\"")).is_loopback(),
             "{url}"
         );
     }
-    assert!(!openai("base-url = \"https://localhost\"").is_loopback_http());
-    assert!(!openai("").is_loopback_http());
+    assert!(openai("base-url = \"https://localhost\"").is_loopback());
+    assert!(!openai("").is_loopback());
     for url in [
         "http://example.com",
         "http://10.0.0.1",
