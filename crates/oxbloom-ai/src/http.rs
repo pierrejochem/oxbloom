@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use oxbloom_http_client::{ClientBuilder, HttpClient, HttpClientError};
+use serde_json::Number;
 
+use crate::settings::fits_a_header;
 use crate::{AiError, ProviderSettings};
 
 /// The client of one provider: its timeout and response limit, TLS from `tls` if given, and no
@@ -26,6 +28,25 @@ pub(crate) fn provider_client(
     }
     let client = builder.build().map_err(|_| AiError::Configuration)?;
     Ok(Arc::new(client))
+}
+
+/// The key of `settings`, or [`AiError::Configuration`] if it cannot be sent in a header.
+/// `AiSettings` refuses such a key, but the field is public.
+pub(crate) fn api_key(settings: &ProviderSettings) -> Result<Option<&str>, AiError> {
+    match &settings.api_key {
+        Some(key) if !fits_a_header(key.expose()) => Err(AiError::Configuration),
+        key => Ok(key.as_ref().map(|key| key.expose().as_str())),
+    }
+}
+
+/// `temperature` as the shortest decimal that reads back as the same `f32`: `0.7`, not
+/// `0.699999988079071`. JSON has no NaN or infinity, so these are an
+/// [`AiError::InvalidRequest`].
+pub(crate) fn temperature(temperature: f32) -> Result<Number, AiError> {
+    let shortest: Option<f64> = temperature.to_string().parse().ok();
+    shortest
+        .and_then(Number::from_f64)
+        .ok_or(AiError::InvalidRequest)
 }
 
 /// The error of a call that got no response, and whether it may be repeated: only when the

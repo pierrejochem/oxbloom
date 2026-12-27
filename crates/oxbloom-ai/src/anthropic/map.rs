@@ -3,10 +3,12 @@
 use ::anthropic::types::beta::AnthropicBeta;
 use ::anthropic::types::beta::messages::{
     BetaContentBlock, BetaContentBlockParam, BetaEffortLevel, BetaFallbacksParam, BetaMessage,
-    BetaMessageParam, BetaOutputConfig, BetaStopReason, BetaTextBlockParam, MessageCreateParams,
+    BetaMessageParam, BetaOutputConfig, BetaStopReason, BetaTextBlockParam, BetaUsage,
+    MessageCreateParams,
 };
-use serde_json::{Number, Value};
+use serde_json::Value;
 
+use crate::http::temperature;
 use crate::{
     AiError, ChatRequest, ChatResponse, ContentPart, Effort, Message, ProviderSettings, Role,
     StopReason, Usage,
@@ -45,10 +47,9 @@ pub(super) fn params(
     if let Some(system) = chat.system.as_deref().filter(|system| !system.is_empty()) {
         params = params.system(system);
     }
-    if let Some(temperature) = chat.temperature {
+    if let Some(value) = chat.temperature {
         // The SDK has no field for it any more.
-        let number = Number::from_f64(temperature.into()).ok_or(AiError::InvalidRequest)?;
-        params = params.extra_field("temperature", Value::Number(number));
+        params = params.extra_field("temperature", Value::Number(temperature(value)?));
     }
     if let Some(effort) = settings.effort {
         let effort = match effort {
@@ -153,15 +154,27 @@ pub(super) fn response(reply: BetaMessage) -> Result<ChatResponse, AiError> {
             _ => {}
         }
     }
-    let tokens = |count: i64| u64::try_from(count).unwrap_or(0);
-    let usage = Usage::new(
-        tokens(reply.usage.input_tokens),
-        tokens(reply.usage.output_tokens),
-    );
     Ok(ChatResponse::new(
         Message::new(Role::Assistant, content),
         stop_reason,
-        usage,
+        usage(&reply.usage),
         reply.model.as_str(),
     ))
+}
+
+/// The tokens of all attempts. After a refusal fallback, the counts of `usage` itself are those of
+/// the last attempt only, and `iterations` has one entry for each.
+fn usage(usage: &BetaUsage) -> Usage {
+    let tokens = |count: i64| u64::try_from(count).unwrap_or(0);
+    match usage.iterations.as_deref() {
+        None | Some([]) => Usage::new(tokens(usage.input_tokens), tokens(usage.output_tokens)),
+        Some(attempts) => attempts.iter().fold(Usage::default(), |sum, attempt| {
+            let input = tokens(attempt.input_tokens().unwrap_or(0));
+            let output = tokens(attempt.output_tokens().unwrap_or(0));
+            Usage::new(
+                sum.input_tokens.saturating_add(input),
+                sum.output_tokens.saturating_add(output),
+            )
+        }),
+    }
 }

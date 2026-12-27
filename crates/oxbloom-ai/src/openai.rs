@@ -8,9 +8,9 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use oxbloom_http_client::{Body, HttpClient, Request, Response};
 use serde::Deserialize;
-use serde_json::{Map, Number, Value, json};
+use serde_json::{Map, Value, json};
 
-use crate::http::{provider_client, transport_error};
+use crate::http::{api_key, provider_client, temperature, transport_error};
 use crate::retry::{Attempt, parse_retry_after, status_error, with_retries};
 use crate::{
     AiError, ChatModel, ChatRequest, ChatResponse, ContentPart, MaxTokensField, Message,
@@ -49,7 +49,8 @@ impl OpenAiModel {
     ///
     /// # Errors
     ///
-    /// Fails with [`AiError::Configuration`] if the client cannot be built.
+    /// Fails with [`AiError::Configuration`] if the key cannot be a header value or the client
+    /// cannot be built.
     ///
     /// ```
     /// use oxbloom_ai::{AiSettings, OpenAiModel};
@@ -66,6 +67,7 @@ impl OpenAiModel {
         settings: ProviderSettings,
         tls: Option<Arc<rustls::ClientConfig>>,
     ) -> Result<Self, AiError> {
+        api_key(&settings)?;
         let client = provider_client(&settings, tls)?;
         Ok(Self { settings, client })
     }
@@ -74,6 +76,12 @@ impl OpenAiModel {
     /// The response limit, redirects and the proxy are the client's: it must not follow
     /// redirects, and it must not use a proxy when
     /// [`ProviderSettings::is_loopback`] is true.
+    ///
+    /// **`max_response_bytes` of `settings` has no effect here**, because a request cannot carry a
+    /// limit. Set it on the client, with `ClientBuilder::max_body_bytes`.
+    ///
+    /// With a key that cannot be a header value, each call fails with
+    /// [`AiError::Configuration`].
     ///
     /// ```
     /// use std::sync::Arc;
@@ -93,7 +101,7 @@ impl OpenAiModel {
     }
 
     /// The request for `chat`, or [`AiError::InvalidRequest`] if no message has any text or
-    /// the temperature is not finite.
+    /// the temperature is not finite, or [`AiError::Configuration`] if the key cannot be sent.
     fn request(&self, chat: &ChatRequest) -> Result<Request, AiError> {
         let mut messages: Vec<Value> = chat
             .messages
@@ -118,10 +126,8 @@ impl OpenAiModel {
         let model = chat.model.as_deref().unwrap_or(&self.settings.model);
         body.insert("model".into(), model.into());
         body.insert("messages".into(), messages.into());
-        if let Some(temperature) = chat.temperature {
-            // JSON has no NaN or infinity: they would be sent as `null`.
-            let number = Number::from_f64(temperature.into()).ok_or(AiError::InvalidRequest)?;
-            body.insert("temperature".into(), Value::Number(number));
+        if let Some(value) = chat.temperature {
+            body.insert("temperature".into(), Value::Number(temperature(value)?));
         }
         if let Some(max_tokens) = chat.max_tokens.or(self.settings.max_tokens) {
             let field = match self.settings.max_tokens_field {
@@ -135,8 +141,8 @@ impl OpenAiModel {
         let mut request = Request::post(url)
             .timeout(self.settings.timeout)
             .body(Body::Json(Value::Object(body)));
-        if let Some(key) = &self.settings.api_key {
-            request = request.header("authorization", &format!("Bearer {}", key.expose()));
+        if let Some(key) = api_key(&self.settings)? {
+            request = request.header("authorization", &format!("Bearer {key}"));
         }
         Ok(request)
     }

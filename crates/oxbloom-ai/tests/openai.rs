@@ -13,7 +13,7 @@ use oxbloom_ai::{
     AiError, AiSettings, ChatModel, ChatRequest, ContentPart, Message, OpenAiModel,
     ProviderSettings, Role, StopReason, Usage,
 };
-use oxbloom_config::Config;
+use oxbloom_config::{Config, Secret};
 use oxbloom_http_client::{Body, HttpClient, HttpClientError, Request, Response};
 use serde_json::{Value, json};
 
@@ -307,6 +307,52 @@ async fn retries_connect_429_503() {
     let result = model("", &client).chat(ChatRequest::user("Hi")).await;
     assert_eq!(result, Err(AiError::Unavailable));
     assert_eq!(client.calls(), 3);
+}
+
+/// A number too large for a duration asks for a long wait as well.
+#[tokio::test(start_paused = true)]
+async fn an_oversized_retry_after_ends_the_retries() {
+    for (value, retry_after) in [
+        ("3600", Duration::from_secs(3600)),
+        ("99999999999999999999999999999999999", Duration::MAX),
+    ] {
+        let mut headers = HeaderMap::new();
+        headers.insert("retry-after", HeaderValue::from_static(value));
+        let limited = Response::new(StatusCode::TOO_MANY_REQUESTS, headers, Vec::new());
+        let client = Scripted::new(vec![Ok(limited)]);
+        let result = model("", &client).chat(ChatRequest::user("Hi")).await;
+        let retry_after = Some(retry_after);
+        assert_eq!(result, Err(AiError::RateLimited { retry_after }));
+        assert_eq!(client.calls(), 1);
+    }
+}
+
+/// `AiSettings` refuses such a key, but the field is public.
+#[tokio::test]
+async fn a_key_that_fits_no_header_is_a_configuration_error() {
+    for key in ["sk-SECRET\n", "sk-SECRET\u{e9}", " "] {
+        let mut settings = settings("");
+        settings.api_key = Some(Secret::new(key.to_owned()));
+        let error = OpenAiModel::new(settings.clone(), None).unwrap_err();
+        assert_eq!(error, AiError::Configuration);
+        assert!(!format!("{error} {error:?}").contains("SECRET"));
+
+        let client = Scripted::new(Vec::new());
+        let model = OpenAiModel::with_client(settings, client.clone());
+        let result = model.chat(ChatRequest::user("Hi")).await;
+        assert_eq!(result, Err(AiError::Configuration));
+        assert_eq!(client.calls(), 0);
+    }
+}
+
+#[tokio::test]
+async fn sends_the_shortest_decimal_of_the_temperature() {
+    for (temperature, wire) in [(0.7, "0.7"), (0.1, "0.1"), (1.0, "1.0"), (0.0, "0.0")] {
+        let client = Scripted::new(vec![response(200, REPLY)]);
+        let request = ChatRequest::user("Hi").temperature(temperature);
+        model("", &client).chat(request).await.unwrap();
+        assert_eq!(client.body()["temperature"].to_string(), wire);
+    }
 }
 
 #[tokio::test(start_paused = true)]

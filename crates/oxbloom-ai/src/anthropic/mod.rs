@@ -17,8 +17,8 @@ use oxbloom_http_client::{HttpClient, HttpClientError};
 
 use self::quiet::silenced;
 use self::transport::Transport;
-use crate::http::{provider_client, transport_error};
-use crate::retry::{Attempt, status_error, with_retries};
+use crate::http::{api_key, provider_client, transport_error};
+use crate::retry::{Attempt, parse_retry_after, status_error, with_retries};
 use crate::{AiError, ChatModel, ChatRequest, ChatResponse, ProviderSettings};
 
 /// A model of Anthropic, called through the official SDK and the beta Messages API. The `Debug`
@@ -36,7 +36,8 @@ use crate::{AiError, ChatModel, ChatRequest, ChatResponse, ProviderSettings};
 /// The SDK logs prompts and replies, so none of its logs reach the subscriber of the application;
 /// those of the HTTP client do. In an application that has no `tracing` subscriber but the feature
 /// `log` of `tracing`, the first call ends the forwarding of all `tracing` events to the `log`
-/// crate. The feature `log-always` of `tracing` must stay off: it would log the prompts.
+/// crate. The feature `log-always` of `tracing` must stay off: it would send the prompts to the
+/// logger of the `log` crate.
 ///
 /// [`ContentPart::Provider`]: crate::ContentPart::Provider
 ///
@@ -67,7 +68,8 @@ impl AnthropicModel {
     ///
     /// # Errors
     ///
-    /// Fails with [`AiError::Configuration`] if the client cannot be built.
+    /// Fails with [`AiError::Configuration`] if the key is missing or cannot be a header value,
+    /// or if the client cannot be built.
     ///
     /// ```
     /// use oxbloom_ai::{AiSettings, AnthropicModel};
@@ -96,7 +98,11 @@ impl AnthropicModel {
     /// redirects, and it must not use a proxy when
     /// [`ProviderSettings::is_loopback`] is true.
     ///
-    /// With settings that have no key or no valid URL, each call fails with
+    /// **`max_response_bytes` of `settings` has no effect here**, because a request cannot carry a
+    /// limit. Set it on the client, with `ClientBuilder::max_body_bytes`.
+    ///
+    /// With settings that have no key, a key that cannot be a header value or no valid URL, each
+    /// call fails with
     /// [`AiError::Configuration`].
     ///
     /// ```
@@ -128,10 +134,10 @@ impl AnthropicModel {
 /// Removing the three of W3C stops them, `baggage` with its application data included; a
 /// propagator with other header names still gets through.
 fn sdk_client(settings: &ProviderSettings, client: Arc<dyn HttpClient>) -> Result<Client, AiError> {
-    let key = settings.api_key.as_ref().ok_or(AiError::Configuration)?;
+    let key = api_key(settings)?.ok_or(AiError::Configuration)?;
     let transport = Transport::new(&settings.base_url, client).ok_or(AiError::Configuration)?;
     ClientBuilder::new()
-        .api_key(key.expose().as_str())
+        .api_key(key)
         .base_url(settings.base_url.as_str())
         .timeout(settings.timeout)
         .max_retries(0)
@@ -163,7 +169,9 @@ fn call_error(error: &CallError) -> (AiError, bool, Option<std::time::Duration>)
         // The API reported an error in a successful response.
         CallError::Api(error) if error.status().is_success() => (AiError::Decode, false),
         CallError::Api(error) => {
-            let after = error.retry_after();
+            // The SDK reads a number that is too large as no wait at all.
+            let header = || error.header("retry-after").and_then(parse_retry_after);
+            let after = error.retry_after().or_else(header);
             let (error, retry) = status_error(error.status().as_u16(), after);
             return (error, retry, after);
         }

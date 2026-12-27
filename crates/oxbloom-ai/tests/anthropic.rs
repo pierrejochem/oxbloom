@@ -13,7 +13,7 @@ use oxbloom_ai::{
     AiError, AiSettings, AnthropicModel, ChatModel, ChatRequest, ChatResponse, ContentPart,
     Message, ProviderSettings, Role, StopReason, Usage,
 };
-use oxbloom_config::Config;
+use oxbloom_config::{Config, Secret};
 use oxbloom_http_client::{Body, HttpClient, HttpClientError, Request, Response};
 use serde_json::{Value, json};
 
@@ -203,6 +203,32 @@ async fn maps_text_stop_reason_usage_and_model() {
     assert_eq!(reply.model, "served");
 }
 
+/// The top-level counts are those of the attempt that answered.
+#[tokio::test]
+async fn usage_counts_every_attempt_of_a_fallback() {
+    let mut body: Value = serde_json::from_str(&reply(json!([fallback()]), "end_turn")).unwrap();
+    let attempt = |kind: &str, input: u32, output: u32| {
+        json!({
+            "type": kind, "model": "m", "input_tokens": input, "output_tokens": output,
+            "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0,
+            "cache_creation": null,
+        })
+    };
+    for (iterations, usage) in [
+        (
+            json!([attempt("message", 5, 1), attempt("fallback_message", 3, 4)]),
+            Usage::new(8, 5),
+        ),
+        (json!([attempt("message", 3, 4)]), Usage::new(3, 4)),
+        (json!([]), Usage::new(3, 4)),
+        (Value::Null, Usage::new(3, 4)),
+    ] {
+        body["usage"]["iterations"] = iterations;
+        let client = Scripted::new(vec![response(200, &body.to_string())]);
+        assert_eq!(chat("", &client).await.unwrap().usage, usage, "{body}");
+    }
+}
+
 #[tokio::test]
 async fn maps_max_tokens_and_tool_use_stop_reasons() {
     for (wire, stop_reason) in [
@@ -323,10 +349,17 @@ async fn retries_connect_429_503_and_nothing_else() {
     assert_eq!(client.calls(), 3);
     assert!(start.elapsed() >= Duration::from_secs(6));
 
-    let client = Scripted::new(vec![limited("3600")]);
-    let retry_after = Some(Duration::from_secs(3600));
-    let result = chat("", &client).await;
-    assert_eq!(result, Err(AiError::RateLimited { retry_after }));
+    // A number too large for a duration asks for a long wait as well.
+    for (value, retry_after) in [
+        ("3600", Duration::from_secs(3600)),
+        ("99999999999999999999999999999999999", Duration::MAX),
+    ] {
+        let client = Scripted::new(vec![limited(value)]);
+        let retry_after = Some(retry_after);
+        let result = chat("", &client).await;
+        assert_eq!(result, Err(AiError::RateLimited { retry_after }));
+        assert_eq!(client.calls(), 1);
+    }
 
     for (result, error) in [
         (Err(HttpClientError::Timeout), AiError::Timeout),
@@ -370,7 +403,7 @@ async fn sends_system_temperature_effort_and_overrides() {
         .system("Be brief.")
         .model("asked")
         .max_tokens(50_000)
-        .temperature(0.5);
+        .temperature(0.7);
     model("effort = \"xhigh\"\nrefusal-fallback = false", &client)
         .chat(request)
         .await
@@ -382,7 +415,7 @@ async fn sends_system_temperature_effort_and_overrides() {
             "max_tokens": 50000,
             "messages": [{"role": "user", "content": [{"type": "text", "text": "Hi"}]}],
             "system": "Be brief.",
-            "temperature": 0.5,
+            "temperature": 0.7,
             "output_config": {"effort": "xhigh"},
         })
     );
@@ -511,18 +544,24 @@ async fn errors_hold_neither_key_nor_body() {
 }
 
 #[tokio::test]
-async fn settings_without_a_key_or_with_a_bad_url_are_a_configuration_error() {
+async fn settings_with_no_or_a_bad_key_or_a_bad_url_are_a_configuration_error() {
     let mut without_key = settings("");
     without_key.api_key = None;
     let mut bad_url = settings("");
     bad_url.base_url = "not a url".into();
-    for settings in [without_key, bad_url] {
+    // `AiSettings` refuses such a key, but the field is public.
+    let mut bad_key = settings("");
+    bad_key.api_key = Some(Secret::new("sk-SECRET\n".to_owned()));
+    let mut foreign_key = settings("");
+    foreign_key.api_key = Some(Secret::new("sk-SECRET\u{e9}".to_owned()));
+    for settings in [without_key, bad_url, bad_key, foreign_key] {
         let client = Scripted::new(Vec::new());
         let model = AnthropicModel::with_client(settings.clone(), client);
         let result = model.chat(ChatRequest::user("Hi")).await;
         assert_eq!(result, Err(AiError::Configuration));
         let error = AnthropicModel::new(settings, None).unwrap_err();
         assert_eq!(error, AiError::Configuration);
+        assert_no_text(&error, &["SECRET"]);
     }
 }
 
