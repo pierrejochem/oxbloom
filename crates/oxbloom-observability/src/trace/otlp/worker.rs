@@ -41,9 +41,9 @@ pub(crate) enum Outcome {
     Retry,
 }
 
-/// Classifies the result of one attempt: 2xx is success; 429, 5xx, a timeout and a network
-/// error are retried; every other status (redirects included) and every other error drops the
-/// batch.
+/// Classifies the result of one attempt: 2xx is success; 429, 5xx, a timeout, a failed
+/// connection and a network error are retried; every other status (redirects included) and
+/// every other error drops the batch.
 pub(crate) fn classify(result: &Result<Response, HttpClientError>) -> Outcome {
     match result {
         Ok(response) => {
@@ -56,7 +56,9 @@ pub(crate) fn classify(result: &Result<Response, HttpClientError>) -> Outcome {
                 Outcome::Drop
             }
         }
-        Err(HttpClientError::Timeout | HttpClientError::Network) => Outcome::Retry,
+        Err(HttpClientError::Timeout | HttpClientError::Network | HttpClientError::Connect) => {
+            Outcome::Retry
+        }
         Err(_) => Outcome::Drop,
     }
 }
@@ -335,7 +337,11 @@ mod tests {
         for code in [429, 500, 503, 599] {
             assert_eq!(classify(&status(code)), Outcome::Retry, "{code}");
         }
-        for error in [HttpClientError::Timeout, HttpClientError::Network] {
+        for error in [
+            HttpClientError::Timeout,
+            HttpClientError::Network,
+            HttpClientError::Connect,
+        ] {
             assert_eq!(classify(&Err(error.clone())), Outcome::Retry, "{error:?}");
         }
         for error in [

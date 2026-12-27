@@ -18,8 +18,12 @@ use std::fmt;
 pub enum HttpClientError {
     /// The request ran into its total or connect timeout.
     Timeout,
-    /// The connection failed or broke off.
+    /// The connection broke off, or another transport failure after it was opened. Part or all
+    /// of the request may have reached the server.
     Network,
+    /// The connection could not be opened (name lookup, TCP, TLS or proxy tunnel). Nothing of
+    /// the request was sent, so sending it again cannot repeat its effect.
+    Connect,
     /// The response body is larger than the configured limit.
     TooLarge,
     /// The server answered with a status that is not 2xx (see `Response::error_for_status`).
@@ -42,6 +46,7 @@ impl fmt::Display for HttpClientError {
         f.write_str(match self {
             Self::Timeout => "the HTTP request timed out",
             Self::Network => "the HTTP request failed because of a network error",
+            Self::Connect => "the HTTP connection could not be opened",
             Self::TooLarge => "the HTTP response body exceeds the size limit",
             Self::BadStatus(_) => "the HTTP response has an error status",
             Self::Build => "the HTTP client could not be built",
@@ -62,6 +67,7 @@ mod tests {
         let all = [
             HttpClientError::Timeout,
             HttpClientError::Network,
+            HttpClientError::Connect,
             HttpClientError::TooLarge,
             HttpClientError::BadStatus(http::StatusCode::NOT_FOUND),
             HttpClientError::Build,

@@ -252,7 +252,7 @@ mod ssl {
         let client: Arc<dyn HttpClient> = client.lock().unwrap().take().unwrap();
         assert_eq!(
             client.execute(Request::get(&url)).await.unwrap_err(),
-            HttpClientError::Network
+            HttpClientError::Connect
         );
 
         // An unknown name lists the available bundles.

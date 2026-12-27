@@ -13,8 +13,8 @@ use crate::{HttpClient, HttpClientError, Request, Response};
 const LABEL: &str = "http-client";
 
 /// An [`HttpClient`] that runs a request again with a [`RetryPolicy`] when the inner client
-/// fails with [`HttpClientError::Network`] or [`HttpClientError::Timeout`], or answers 502,
-/// 503 or 504.
+/// fails with [`HttpClientError::Connect`], [`HttpClientError::Network`] or
+/// [`HttpClientError::Timeout`], or answers 502, 503 or 504.
 ///
 /// Only the idempotent methods `GET`, `HEAD`, `PUT`, `DELETE` and `OPTIONS` are retried; any
 /// other method, `POST` included, is sent once. When the attempts run out on a retryable
@@ -95,7 +95,10 @@ impl Attempt {
     fn is_retryable(&self) -> bool {
         match self {
             Self::Failed(error) => {
-                matches!(error, HttpClientError::Network | HttpClientError::Timeout)
+                matches!(
+                    error,
+                    HttpClientError::Connect | HttpClientError::Network | HttpClientError::Timeout
+                )
             }
             Self::Status(_) => true,
         }

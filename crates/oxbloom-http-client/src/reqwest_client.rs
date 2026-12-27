@@ -45,6 +45,7 @@ pub struct ClientBuilder {
     follow_redirects: usize,
     user_agent: Option<String>,
     tls: Option<Arc<rustls::ClientConfig>>,
+    no_proxy: bool,
 }
 
 impl Default for ClientBuilder {
@@ -84,6 +85,7 @@ impl ClientBuilder {
             follow_redirects: 0,
             user_agent: None,
             tls: None,
+            no_proxy: false,
         }
     }
 
@@ -238,6 +240,25 @@ impl ClientBuilder {
         self
     }
 
+    /// Connects to every server directly: the `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY`
+    /// environment variables are ignored. Without this, they apply even to loopback addresses
+    /// unless `NO_PROXY` names them.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use oxbloom_http_client::ClientBuilder;
+    ///
+    /// let client = ClientBuilder::new().no_proxy().build()?;
+    /// # let _ = client;
+    /// # Ok::<(), oxbloom_http_client::HttpClientError>(())
+    /// ```
+    #[must_use]
+    pub fn no_proxy(mut self) -> Self {
+        self.no_proxy = true;
+        self
+    }
+
     /// Builds the client.
     ///
     /// # Errors
@@ -291,11 +312,15 @@ impl ClientBuilder {
         if let Some(user_agent) = self.user_agent {
             builder = builder.user_agent(user_agent);
         }
+        if self.no_proxy {
+            builder = builder.no_proxy();
+        }
         let client = builder.build().map_err(|_| HttpClientError::Build)?;
         Ok(ReqwestClient {
             client,
             timeout: self.timeout,
             max_body_bytes: self.max_body_bytes,
+            follows_redirects: max > 0,
         })
     }
 }
@@ -308,6 +333,7 @@ impl fmt::Debug for ClientBuilder {
             .field("max_body_bytes", &self.max_body_bytes)
             .field("follow_redirects", &self.follow_redirects)
             .field("custom_tls", &self.tls.is_some())
+            .field("no_proxy", &self.no_proxy)
             .finish_non_exhaustive()
     }
 }
@@ -316,12 +342,16 @@ impl fmt::Debug for ClientBuilder {
 /// [`ClientBuilder`].
 ///
 /// Behavior: the `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` environment
-/// variables are honored (read when the client is built); there is no cookie store; no
+/// variables are honored (read when the client is built) unless [`ClientBuilder::no_proxy`] is
+/// set; there is no cookie store; no
 /// `Referer` header is sent; the body is read incrementally within the size limit; a
 /// timeout is [`HttpClientError::Timeout`]; a bad URL, or a URL whose scheme is not `http`
 /// or `https` (for example `file:` or `ftp:`), is [`HttpClientError::InvalidRequest`], and so
-/// is a followed redirect whose `Location` is malformed or not `http`/`https`; every other
-/// transport failure is [`HttpClientError::Network`]. Credentials in the URL
+/// is a followed redirect whose `Location` is malformed or not `http`/`https`; a connection that
+/// could not be opened is [`HttpClientError::Connect`]; every other transport failure is
+/// [`HttpClientError::Network`]. A client that follows redirects never reports `Connect`,
+/// because the connection that failed may belong to a later hop, after the request was already
+/// sent: it reports `Network`. Credentials in the URL
 /// (`https://user:password@host/`) are turned into a `Basic` authorization header; prefer
 /// headers. Clones share one connection pool.
 ///
@@ -346,6 +376,7 @@ pub struct ReqwestClient {
     client: reqwest::Client,
     timeout: Duration,
     max_body_bytes: usize,
+    follows_redirects: bool,
 }
 
 impl ReqwestClient {
@@ -364,7 +395,7 @@ impl ReqwestClient {
             }
             builder = builder.body(bytes);
         }
-        let mut response = builder.send().await.map_err(map_error)?;
+        let mut response = builder.send().await.map_err(|e| self.map_error(e))?;
         if response
             .content_length()
             .is_some_and(|len| len > self.max_body_bytes as u64)
@@ -372,7 +403,7 @@ impl ReqwestClient {
             return Err(HttpClientError::TooLarge);
         }
         let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(map_error)? {
+        while let Some(chunk) = response.chunk().await.map_err(|e| self.map_error(e))? {
             if body.len() + chunk.len() > self.max_body_bytes {
                 return Err(HttpClientError::TooLarge);
             }
@@ -383,6 +414,22 @@ impl ReqwestClient {
             response.headers().clone(),
             body,
         ))
+    }
+
+    /// Maps a `reqwest` error to fixed text: a timeout, a request that could not be built (for
+    /// example a bad URL), a connection that could not be opened before anything was sent, or
+    /// any other transport failure.
+    fn map_error(&self, error: reqwest::Error) -> HttpClientError {
+        if error.is_timeout() {
+            HttpClientError::Timeout
+        } else if error.is_builder() {
+            HttpClientError::InvalidRequest
+        } else if error.is_connect() && !self.follows_redirects {
+            // With redirects on, the refused connection may be that of a later hop.
+            HttpClientError::Connect
+        } else {
+            HttpClientError::Network
+        }
     }
 }
 
@@ -433,18 +480,6 @@ fn encode(body: &Body) -> Result<Option<Encoded>, HttpClientError> {
             Some("application/json"),
         )),
     })
-}
-
-/// Maps a `reqwest` error to fixed text: a timeout, a request that could not be built (for
-/// example a bad URL), or any other transport failure.
-fn map_error(error: reqwest::Error) -> HttpClientError {
-    if error.is_timeout() {
-        HttpClientError::Timeout
-    } else if error.is_builder() {
-        HttpClientError::InvalidRequest
-    } else {
-        HttpClientError::Network
-    }
 }
 
 #[async_trait]

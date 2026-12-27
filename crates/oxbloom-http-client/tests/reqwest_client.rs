@@ -592,13 +592,13 @@ async fn a_bad_user_agent_fails_the_build() {
 }
 
 #[tokio::test]
-async fn a_refused_connection_gives_network() {
+async fn a_refused_connection_gives_connect() {
     let client = ClientBuilder::new().build().unwrap();
     let error = client
         .execute(Request::get(closed_port_url().await))
         .await
         .unwrap_err();
-    assert_eq!(error, HttpClientError::Network);
+    assert_eq!(error, HttpClientError::Connect);
 }
 
 #[tokio::test]
@@ -770,7 +770,7 @@ async fn a_tls_config_decides_which_ca_is_trusted() {
             .execute(Request::get(url.clone()))
             .await
             .unwrap_err(),
-        HttpClientError::Network
+        HttpClientError::Connect
     );
 
     // Neither does a configuration that trusts another CA.
@@ -780,7 +780,7 @@ async fn a_tls_config_decides_which_ca_is_trusted() {
         .unwrap();
     assert_eq!(
         other.execute(Request::get(url)).await.unwrap_err(),
-        HttpClientError::Network
+        HttpClientError::Connect
     );
 }
 

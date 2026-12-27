@@ -1,6 +1,7 @@
 use std::fmt;
 use std::time::Duration;
 
+use http::header::AUTHORIZATION;
 use http::{HeaderMap, HeaderName, HeaderValue, Method};
 
 use crate::HttpClientError;
@@ -126,6 +127,9 @@ impl Request {
 
     /// Sets a header, replacing an earlier value of the same name.
     ///
+    /// The values of `authorization` and `x-api-key` are marked as sensitive, so `Debug` of
+    /// the header map does not print them.
+    ///
     /// A bad name or value does not panic. It marks the request as invalid, and
     /// [`Request::validate`] then returns [`HttpClientError::InvalidRequest`].
     ///
@@ -166,7 +170,11 @@ impl Request {
     pub fn set_header(&mut self, name: &str, value: &str) -> Result<(), HttpClientError> {
         let name =
             HeaderName::from_bytes(name.as_bytes()).map_err(|_| HttpClientError::InvalidRequest)?;
-        let value = HeaderValue::from_str(value).map_err(|_| HttpClientError::InvalidRequest)?;
+        let mut value =
+            HeaderValue::from_str(value).map_err(|_| HttpClientError::InvalidRequest)?;
+        if name == AUTHORIZATION || name.as_str() == "x-api-key" {
+            value.set_sensitive(true);
+        }
         self.headers.insert(name, value);
         Ok(())
     }
