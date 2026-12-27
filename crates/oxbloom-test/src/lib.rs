@@ -17,6 +17,8 @@
 //! records the requests it gets. The feature `oauth2` turns on `http-client` and adds
 //! `FakeProvider`, an OpenID Connect provider over `MockHttpClient` that signs id tokens with a
 //! key generated at construction, with `FakeUser`, `Fault` and `TokenRequest`.
+//! The feature `ai` adds `MockChatModel`, a scripted `oxbloom_ai::ChatModel` that records the
+//! requests it gets.
 //! The feature `data` adds `TestDatabase`, a uniquely named in-memory SQLite database with a
 //! `[data]` snippet for `ContextRunner`; `data-postgres` and `data-mysql` add
 //! `TestDatabase::postgres` and `TestDatabase::mysql`, which create a throwaway database on the
@@ -27,8 +29,8 @@
 //! `[amqp]` snippet on the broker named by `OXBLOOM_TEST_AMQP_URL`.
 //! The feature `kafka` turns on boot's `kafka` and adds `TestKafka`, unique topic and group names
 //! with a `[kafka]` snippet on the cluster named by `OXBLOOM_TEST_KAFKA_SERVERS`.
-//! `web`, `security`, `logging`, `tls`, `http-client`, `oauth2`, `data`, `redis`, `amqp` and
-//! `kafka` are off by default.
+//! `web`, `security`, `logging`, `tls`, `http-client`, `oauth2`, `ai`, `data`, `redis`, `amqp`
+//! and `kafka` are off by default.
 //!
 //! # Examples
 //!
@@ -56,6 +58,8 @@ mod fake_provider;
 mod kafka;
 mod lifecycle;
 mod log;
+#[cfg(feature = "ai")]
+mod mock_chat;
 #[cfg(feature = "http-client")]
 mod mock_http;
 #[cfg(any(
@@ -87,6 +91,8 @@ pub use fake_provider::{FakeProvider, FakeUser, Fault, TokenRequest};
 #[cfg(feature = "kafka")]
 pub use kafka::TestKafka;
 pub use log::Log;
+#[cfg(feature = "ai")]
+pub use mock_chat::MockChatModel;
 #[cfg(feature = "http-client")]
 pub use mock_http::{MockHttpClient, MockResponse};
 #[cfg(feature = "redis")]

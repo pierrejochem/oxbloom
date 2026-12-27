@@ -2717,6 +2717,7 @@ dependencies = [
  "jsonwebtoken",
  "lapin",
  "oxbloom-actuator",
+ "oxbloom-ai",
  "oxbloom-boot",
  "oxbloom-config",
  "oxbloom-core",
