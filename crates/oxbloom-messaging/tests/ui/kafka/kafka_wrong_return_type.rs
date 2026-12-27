@@ -6,7 +6,7 @@ struct Orders;
 impl Orders {
     #[kafka_listener(topic = "orders")]
     async fn on_order(&self, _order: u32) {
-        
+
     }
 }
 

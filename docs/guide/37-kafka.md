@@ -47,7 +47,7 @@ The body is JSON. The producer is idempotent and waits for all in-sync replicas 
 | `TooLarge` | The client or the cluster does not take the size. |
 | `InvalidTopic` | The cluster refuses the topic name. |
 | `Timeout` | No confirmation in time. **The record may still have arrived**, so publishing again can store it twice. A dropped `publish` future is the same. |
-| `Connect` | No confirmation in time, a broker has refused the TLS or SASL handshake and the producer has had no confirmation yet; or the client cannot be built. The record may still have arrived. |
+| `Connect` | No confirmation in time, a broker has refused the TLS or SASL handshake and the producer has had no confirmation yet; or the client cannot be built without TLS. The record may still have arrived. |
 | `Tls`, `BundleWithoutTls` | The TLS configuration is unusable. |
 | `Publish` | Every other failure. |
 | `Serialize` | The value cannot be written as JSON. |
@@ -111,6 +111,8 @@ The records of one partition run one after another, in order. An offset is commi
 
 When the members of the group change, partitions move between consumers. A consumer commits what is done before it gives a partition up. A running handler of that partition is waited for, up to `kafka.shutdown-timeout`. After that it is left to finish, its offset is not committed, and **the record runs again on the other consumer, possibly while the first run is still going**. A lost partition, as after an expired session, is not waited for.
 
+**Give a handler a time limit of its own.** Oxbloom sets none, and a consumer runs one handler at a time. A handler that never ends blocks every other partition of its consumer, also after its own partition has moved to another one. Health stays `UP`. At stop it is aborted.
+
 Oxbloom uses the classic group protocol with the `cooperative-sticky` assignment. A client of another kind that shares the group must use a compatible assignment, or give it a group of its own.
 
 ### Memory
@@ -151,7 +153,7 @@ In the background, no listener starts until the topics of all listeners are ther
 
 The listeners start after the web server and join their group after that, which can take some seconds. At stop they start no new handler, wait up to `kafka.shutdown-timeout` for the running ones, commit what is done and leave the group. The handlers that still run are aborted, and their records come again.
 
-The application's [shutdown timeout](05-application-lifecycle.md) (30 seconds by default) is one deadline for all services. **Keep `kafka.shutdown-timeout` below it**, with room for the services that stop later.
+The application's [shutdown timeout](05-application-lifecycle.md) (30 seconds by default) is one deadline for all services. **Keep `kafka.shutdown-timeout` below it**, with room for the services that stop later. Boot stops the services one after another. With [AMQP](35-amqp.md) in the same application, `kafka.shutdown-timeout` and `amqp.shutdown-timeout` together should therefore fit in the deadline. Both default to 20 s, which together is more than 30 seconds.
 
 `librdkafka` reconnects by itself after a lost connection. A consumer that ends with a fatal error is replaced, after pauses that grow from 200 ms to 30 s. It leaves the group first. Its old client stays in memory until the process ends, because `librdkafka` cannot close it.
 

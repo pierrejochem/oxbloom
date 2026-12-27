@@ -33,6 +33,8 @@ pub use oxbloom_macros::{amqp_listener, amqp_listeners, job_handler, job_handler
 
 // The examples are here: they need the feature `kafka`, which the tests of `oxbloom-macros`
 // must not turn on.
+/// Marks an `impl` block whose methods consume Kafka topics.
+///
 /// # Examples
 ///
 /// ```
@@ -69,6 +71,8 @@ pub use oxbloom_macros::{amqp_listener, amqp_listeners, job_handler, job_handler
 #[cfg(feature = "kafka")]
 pub use oxbloom_macros::kafka_listeners;
 
+/// Marks a method of a [`kafka_listeners`] block as the listener of a topic.
+///
 /// # Examples
 ///
 /// ```

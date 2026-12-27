@@ -359,8 +359,9 @@ impl Member {
     /// tries. Left alone, the client is idle, but it goes on with its heartbeats and so keeps
     /// its partitions until `max.poll.interval.ms` has passed. That is why it leaves first.
     fn discard(&self, consumer: GroupConsumer) {
-        // Nothing can be committed, so the revoke has no handler to wait for.
-        self.abandon();
+        // Nothing can be committed, so the handler is abandoned and the partitions are
+        // forgotten at once: the revoke then waits neither for it nor for a copy.
+        self.reset();
         consumer.unsubscribe();
         // The polls serve the revoke, and the client then leaves by itself.
         let since = Instant::now();

@@ -151,7 +151,7 @@ fn client_config_in(
 pub(crate) struct LogContext {
     password: Option<Secret<String>>,
     /// Set when a broker refuses the TLS or SASL handshake. Shared with the owner of the
-    /// client, which clears it when a broker confirms something.
+    /// client; only `KafkaTemplate::check` clears it.
     refused: Arc<AtomicBool>,
 }
 

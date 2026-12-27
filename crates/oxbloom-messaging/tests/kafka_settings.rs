@@ -205,3 +205,20 @@ async fn a_closed_port_fails_the_check_within_connect_timeout() {
     let taken = started.elapsed();
     assert!(taken < Duration::from_secs(2), "{taken:?}");
 }
+
+#[test]
+fn a_password_that_is_no_string_is_not_in_the_error() {
+    for value in [
+        "987654321",
+        "-987654321",
+        "98765.4321",
+        "true",
+        "[987654321]",
+    ] {
+        let table = "[kafka.sasl]\nmechanism = \"plain\"\nusername = \"app\"\n";
+        let error = with(&format!("{table}password = {value}")).unwrap_err();
+        let shown = format!("{error} {error:?}");
+        assert!(shown.contains("kafka.sasl.password"), "{shown}");
+        assert!(!shown.contains(value.trim_matches(['[', ']'])), "{shown}");
+    }
+}
