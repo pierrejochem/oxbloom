@@ -57,6 +57,7 @@ pub(crate) fn transport_error(error: &HttpClientError) -> (AiError, bool) {
         HttpClientError::Timeout => (AiError::Timeout, false),
         HttpClientError::TooLarge => (AiError::ResponseTooLarge, false),
         HttpClientError::InvalidRequest => (AiError::InvalidRequest, false),
+        HttpClientError::Unsupported => (AiError::Unsupported, false),
         _ => (AiError::Unavailable, false),
     }
 }

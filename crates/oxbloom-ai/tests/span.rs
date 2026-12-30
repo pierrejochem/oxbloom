@@ -1,6 +1,6 @@
 //! The span `ai.chat` that each call through `AiModels` gets.
 //!
-//! One test only: the interest in a callsite belongs to the process.
+//! The interest in a callsite belongs to the process, so the tests take turns ([`turn`]).
 
 use std::collections::BTreeMap;
 use std::fmt::Debug;
@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use oxbloom_ai::{
-    AiError, AiModels, ChatModel, ChatRequest, ChatResponse, Message, NamedChatModel, Role,
-    StopReason, Usage,
+    AiError, AiModels, ChatEvent, ChatModel, ChatRequest, ChatResponse, ChatStream, Message,
+    NamedChatModel, Role, StopReason, Usage,
 };
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
@@ -37,6 +37,20 @@ impl ChatModel for Scripted {
         ))
     }
 
+    async fn stream(&self, _request: ChatRequest) -> Result<ChatStream, AiError> {
+        let model = self.reply.clone()?;
+        let end = ChatResponse::new(
+            Message::assistant("s3cret-reply"),
+            StopReason::End,
+            Usage::new(3, 4),
+            model,
+        );
+        Ok(ChatStream::new(futures_util::stream::iter([
+            Ok(ChatEvent::Text("s3cret-reply".into())),
+            Ok(ChatEvent::End(end)),
+        ])))
+    }
+
     fn model(&self) -> Option<&str> {
         self.model
     }
@@ -51,6 +65,11 @@ fn scripted(
 }
 
 type Fields = BTreeMap<String, String>;
+
+async fn turn() -> tokio::sync::MutexGuard<'static, ()> {
+    static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    TURN.lock().await
+}
 
 #[derive(Default)]
 struct Seen {
@@ -104,6 +123,7 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Capture {
 
 #[tokio::test]
 async fn each_call_gets_a_span_without_content() {
+    let _turn = turn().await;
     let capture = Capture::default();
     let subscriber = tracing_subscriber::registry().with(capture.clone());
     let _guard = tracing::subscriber::set_default(subscriber);
@@ -173,4 +193,77 @@ async fn each_call_gets_a_span_without_content() {
         seen.events
     );
     assert!(!all.contains("s3cret"), "{all}");
+}
+
+/// The fields of the only `ai.chat` span.
+fn only_span(capture: &Capture) -> Fields {
+    let seen = capture.0.lock().unwrap();
+    let mut spans = seen.spans.iter().filter(|s| s.1 == "ai.chat");
+    let fields = spans.next().expect("a span").3.clone();
+    assert!(spans.next().is_none(), "one span per stream");
+    fields
+}
+
+#[tokio::test]
+async fn the_span_of_a_stream_lasts_until_end_and_records_usage() {
+    let _turn = turn().await;
+    let capture = Capture::default();
+    let subscriber = tracing_subscriber::registry().with(capture.clone());
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    let models = AiModels::new(vec![scripted("s", Some("configured"), Ok("answered"))]).unwrap();
+    let model = models.get("s").unwrap();
+    let mut stream = model
+        .stream(ChatRequest::user("s3cret-prompt"))
+        .await
+        .unwrap();
+    stream.next().await.unwrap().unwrap();
+    assert_eq!(
+        only_span(&capture).get("duration_ms"),
+        None,
+        "still running"
+    );
+    while let Some(event) = stream.next().await {
+        event.unwrap();
+    }
+
+    let span = only_span(&capture);
+    assert_eq!(span["input_tokens"], "3");
+    assert_eq!(span["output_tokens"], "4");
+    assert_eq!(span["stop_reason"], "End");
+    assert!(span.contains_key("duration_ms"));
+    assert!(!span.contains_key("error"));
+    assert!(!format!("{span:?}").contains("s3cret"));
+}
+
+#[tokio::test]
+async fn a_dropped_stream_records_cancelled() {
+    let _turn = turn().await;
+    let capture = Capture::default();
+    let subscriber = tracing_subscriber::registry().with(capture.clone());
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    let models = AiModels::new(vec![scripted("s", None, Ok("answered"))]).unwrap();
+    let model = models.get("s").unwrap();
+    let mut stream = model.stream(ChatRequest::user("hi")).await.unwrap();
+    stream.next().await.unwrap().unwrap();
+    drop(stream);
+
+    let span = only_span(&capture);
+    assert_eq!(span["error"], "cancelled");
+    assert!(span.contains_key("duration_ms"));
+}
+
+#[tokio::test]
+async fn a_stream_that_cannot_open_records_the_error() {
+    let _turn = turn().await;
+    let capture = Capture::default();
+    let subscriber = tracing_subscriber::registry().with(capture.clone());
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    let models = AiModels::new(vec![scripted("s", None, Err(AiError::Timeout))]).unwrap();
+    let model = models.get("s").unwrap();
+    let result = model.stream(ChatRequest::user("hi")).await;
+    assert_eq!(result.err(), Some(AiError::Timeout));
+    assert_eq!(only_span(&capture)["error"], "timeout");
 }

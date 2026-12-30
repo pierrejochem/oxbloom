@@ -379,6 +379,7 @@ fn every_key_has_a_property() {
         "max-retries",
         "max-tokens",
         "max-tokens-field",
+        "stream-idle-timeout",
         "max-response-bytes",
         "ssl-bundle",
         "effort",
@@ -440,4 +441,27 @@ fn an_environment_override_cannot_spell_a_dashed_name() {
         .expect("config");
     let error = AiSettings::from_config(&config).expect_err("refused");
     assert!(error.to_string().contains("ai.providers.my_llm"), "{error}");
+}
+
+#[test]
+fn stream_idle_timeout_defaults_to_60s_and_is_read() {
+    assert_eq!(openai("").stream_idle_timeout, Duration::from_secs(60));
+    assert_eq!(anthropic("").stream_idle_timeout, Duration::from_secs(60));
+    let p = openai("stream-idle-timeout = \"5s\"");
+    assert_eq!(p.stream_idle_timeout, Duration::from_secs(5));
+}
+
+#[test]
+fn a_zero_stream_idle_timeout_is_refused() {
+    openai_refuses("stream-idle-timeout = \"0s\"", "stream-idle-timeout");
+}
+
+#[test]
+fn stream_idle_timeout_is_listed() {
+    for key in [
+        "ai.stream-idle-timeout",
+        "ai.providers.<name>.stream-idle-timeout",
+    ] {
+        assert!(PROPERTIES.iter().any(|p| p.0 == key), "{key}");
+    }
 }

@@ -26,7 +26,7 @@ security = ["oxbloom-boot/security", "dep:oxbloom-security"]
 logging = ["oxbloom-boot/logging"]
 # `MockChatModel`, a scripted `ChatModel` that records the requests it gets; `oxbloom-boot/ai`
 # lets `ContextRunner` and `TestApp` run `AiAutoConfiguration`.
-ai = ["oxbloom-boot/ai", "dep:oxbloom-ai", "dep:async-trait"]
+ai = ["oxbloom-boot/ai", "dep:oxbloom-ai", "dep:async-trait", "dep:futures-util"]
 # `MockHttpClient` and `MockResponse`; `oxbloom-boot/http-client` lets `ContextRunner` and `TestApp::full`
 # run `HttpClientAutoConfiguration`.
 http-client = ["oxbloom-boot/http-client", "dep:oxbloom-http-client", "dep:async-trait", "dep:http", "dep:serde", "dep:serde_json", "dep:bytes", "dep:futures-util"]

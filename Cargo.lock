@@ -2448,6 +2448,8 @@ version = "0.1.0"
 dependencies = [
  "anthropic",
  "async-trait",
+ "futures-core",
+ "futures-util",
  "http",
  "log",
  "oxbloom-config",

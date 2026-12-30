@@ -22,6 +22,7 @@ const OPENAI_TIMEOUT: Duration = Duration::from_secs(120);
 const DEFAULT_MAX_RETRIES: u32 = 2;
 const MOST_MAX_RETRIES: u32 = 10;
 const ANTHROPIC_MAX_TOKENS: u32 = 16_000;
+const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 const DEFAULT_MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 
 /// The protocol of a provider, the value of `kind`.
@@ -147,6 +148,8 @@ pub struct ProviderSettings {
     pub max_tokens_field: MaxTokensField,
     /// The size limit of a response body in bytes. Default 8 MiB.
     pub max_response_bytes: usize,
+    /// The longest wait for the next data of a stream.
+    pub stream_idle_timeout: Duration,
     /// The name of the SSL bundle with the trust roots or client certificate. The caller
     /// resolves the name.
     pub ssl_bundle: Option<String>,
@@ -171,6 +174,7 @@ impl fmt::Debug for ProviderSettings {
             .field("max_tokens", &self.max_tokens)
             .field("max_tokens_field", &self.max_tokens_field)
             .field("max_response_bytes", &self.max_response_bytes)
+            .field("stream_idle_timeout", &self.stream_idle_timeout)
             .field("ssl_bundle", &self.ssl_bundle.as_ref().map(|_| redacted))
             .field("effort", &self.effort)
             .field("refusal_fallback", &self.refusal_fallback)
@@ -279,6 +283,7 @@ struct Raw {
     max_tokens: Option<u32>,
     max_tokens_field: Option<String>,
     max_response_bytes: Option<usize>,
+    stream_idle_timeout: Option<Duration>,
     ssl_bundle: Option<String>,
     effort: Option<String>,
     refusal_fallback: Option<bool>,
@@ -296,6 +301,7 @@ impl Raw {
             && self.max_tokens.is_none()
             && self.max_tokens_field.is_none()
             && self.max_response_bytes.is_none()
+            && self.stream_idle_timeout.is_none()
             && self.ssl_bundle.is_none()
             && self.effort.is_none()
             && self.refusal_fallback.is_none()
@@ -449,6 +455,10 @@ fn provider(name: &str, prefix: &str, raw: Raw) -> Result<ProviderSettings, Conf
     if max_response_bytes == 0 {
         return invalid("max-response-bytes", "must be above zero");
     }
+    let stream_idle_timeout = raw.stream_idle_timeout.unwrap_or(STREAM_IDLE_TIMEOUT);
+    if stream_idle_timeout.is_zero() {
+        return invalid("stream-idle-timeout", "must be longer than zero");
+    }
     let max_tokens_field = match raw.max_tokens_field.as_deref() {
         Some("max_tokens") => MaxTokensField::MaxTokens,
         Some("max_completion_tokens") => MaxTokensField::MaxCompletionTokens,
@@ -495,6 +505,7 @@ fn provider(name: &str, prefix: &str, raw: Raw) -> Result<ProviderSettings, Conf
         max_tokens: raw.max_tokens.or(anthropic.then_some(ANTHROPIC_MAX_TOKENS)),
         max_tokens_field,
         max_response_bytes,
+        stream_idle_timeout,
         ssl_bundle: raw.ssl_bundle,
         effort,
         refusal_fallback: raw.refusal_fallback.unwrap_or(true),
@@ -617,6 +628,12 @@ pub const PROPERTIES: &[(&str, &str, Option<&str>, &str)] = &[
         "`openai` only: `max_tokens` or `max_completion_tokens`, by default the latter for `api.openai.com`.",
     ),
     (
+        "ai.stream-idle-timeout",
+        "Duration",
+        Some("60s"),
+        "The longest wait for the next data of a stream; above zero.",
+    ),
+    (
         "ai.max-response-bytes",
         "usize",
         Some("8388608"),
@@ -687,6 +704,12 @@ pub const PROPERTIES: &[(&str, &str, Option<&str>, &str)] = &[
         "String",
         None,
         "`openai` only: the name of the token limit of a named provider.",
+    ),
+    (
+        "ai.providers.<name>.stream-idle-timeout",
+        "Duration",
+        Some("60s"),
+        "The longest wait for the next data of a stream; above zero.",
     ),
     (
         "ai.providers.<name>.max-response-bytes",

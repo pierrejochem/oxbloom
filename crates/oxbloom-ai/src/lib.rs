@@ -63,6 +63,7 @@ mod openai;
 mod retry;
 #[cfg(feature = "config")]
 mod settings;
+mod stream;
 
 #[cfg(feature = "anthropic")]
 pub use self::anthropic::AnthropicModel;
@@ -80,3 +81,4 @@ pub use openai::OpenAiModel;
 pub use settings::{
     AiSettings, Effort, MaxTokensField, PROPERTIES, ProviderKind, ProviderSettings,
 };
+pub use stream::{ChatEvent, ChatStream};

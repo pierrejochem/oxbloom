@@ -3,11 +3,19 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use async_trait::async_trait;
-use oxbloom_ai::{AiError, ChatModel, ChatRequest, ChatResponse, Message, StopReason, Usage};
+use oxbloom_ai::{
+    AiError, ChatEvent, ChatModel, ChatRequest, ChatResponse, ChatStream, ContentPart, Message,
+    StopReason, Usage,
+};
+
+enum Answer {
+    Whole(Result<ChatResponse, AiError>),
+    Pieces(Vec<String>, Option<AiError>),
+}
 
 #[derive(Default)]
 struct State {
-    answers: VecDeque<Result<ChatResponse, AiError>>,
+    answers: VecDeque<Answer>,
     requests: Vec<ChatRequest>,
 }
 
@@ -80,12 +88,7 @@ impl MockChatModel {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn reply(&self, text: impl Into<String>) {
-        self.respond(ChatResponse::new(
-            Message::assistant(text),
-            StopReason::End,
-            Usage::default(),
-            "mock",
-        ));
+        self.respond(response(text.into()));
     }
 
     /// Queues `response` as it is.
@@ -111,7 +114,7 @@ impl MockChatModel {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn respond(&self, response: ChatResponse) {
-        self.state().answers.push_back(Ok(response));
+        self.state().answers.push_back(Answer::Whole(Ok(response)));
     }
 
     /// Queues a failed call with `error`.
@@ -130,7 +133,51 @@ impl MockChatModel {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn fail(&self, error: AiError) {
-        self.state().answers.push_back(Err(error));
+        self.state().answers.push_back(Answer::Whole(Err(error)));
+    }
+
+    /// Queues an answer that `stream` hands out in `pieces`; `chat` gets them joined.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use oxbloom_test::MockChatModel;
+    ///
+    /// MockChatModel::new().reply_in_pieces(&["Hel", "lo"]);
+    /// ```
+    pub fn reply_in_pieces(&self, pieces: &[&str]) {
+        self.queue_pieces(pieces, None);
+    }
+
+    /// Queues a stream that breaks with `error` after `pieces`; `chat` gets the error.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use oxbloom_ai::AiError;
+    /// use oxbloom_test::MockChatModel;
+    ///
+    /// MockChatModel::new().fail_after(&["Hel"], AiError::Timeout);
+    /// ```
+    pub fn fail_after(&self, pieces: &[&str], error: AiError) {
+        self.queue_pieces(pieces, Some(error));
+    }
+
+    fn queue_pieces(&self, pieces: &[&str], error: Option<AiError>) {
+        let pieces = pieces.iter().map(|&piece| piece.to_owned()).collect();
+        self.state()
+            .answers
+            .push_back(Answer::Pieces(pieces, error));
+    }
+
+    /// Records `request` and takes the next answer.
+    fn next_answer(&self, request: ChatRequest) -> Answer {
+        let mut state = self.state();
+        state.requests.push(request);
+        state
+            .answers
+            .pop_front()
+            .unwrap_or(Answer::Whole(Err(AiError::Unavailable)))
     }
 
     /// The requests received so far, in order, failed calls included.
@@ -153,6 +200,15 @@ impl MockChatModel {
     }
 }
 
+fn response(text: String) -> ChatResponse {
+    ChatResponse::new(
+        Message::assistant(text),
+        StopReason::End,
+        Usage::default(),
+        "mock",
+    )
+}
+
 impl fmt::Debug for MockChatModel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let state = self.state();
@@ -168,12 +224,37 @@ impl ChatModel for MockChatModel {
     /// Records the request and takes the next queued answer, or fails with
     /// [`AiError::Unavailable`].
     async fn chat(&self, request: ChatRequest) -> Result<ChatResponse, AiError> {
-        let mut state = self.state();
-        state.requests.push(request);
-        state
-            .answers
-            .pop_front()
-            .unwrap_or(Err(AiError::Unavailable))
+        match self.next_answer(request) {
+            Answer::Whole(answer) => answer,
+            Answer::Pieces(pieces, None) => Ok(response(pieces.concat())),
+            Answer::Pieces(_, Some(error)) => Err(error),
+        }
+    }
+
+    async fn stream(&self, request: ChatRequest) -> Result<ChatStream, AiError> {
+        let events = match self.next_answer(request) {
+            Answer::Whole(answer) => {
+                let response = answer?;
+                let content = &response.message.content;
+                let text = content.iter().filter_map(|part| match part {
+                    ContentPart::Text(text) => Some(ChatEvent::Text(text.clone())),
+                    _ => None,
+                });
+                let parts = content
+                    .iter()
+                    .filter(|part| !matches!(part, ContentPart::Text(_)))
+                    .map(|part| ChatEvent::Part(part.clone()));
+                let mut events: Vec<_> = text.chain(parts).map(Ok).collect();
+                events.push(Ok(ChatEvent::End(response)));
+                events
+            }
+            Answer::Pieces(pieces, error) => {
+                let end = error.map_or_else(|| Ok(ChatEvent::End(response(pieces.concat()))), Err);
+                let pieces = pieces.into_iter().map(|piece| Ok(ChatEvent::Text(piece)));
+                pieces.chain([end]).collect()
+            }
+        };
+        Ok(ChatStream::new(futures_util::stream::iter(events)))
     }
 
     fn kind(&self) -> &str {

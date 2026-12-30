@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use crate::{AiError, Message};
+use crate::{AiError, ChatStream, Message};
 
 /// A request to a model. `Debug` output shows no content.
 ///
@@ -306,6 +306,39 @@ fn is_format(c: char) -> bool {
 pub trait ChatModel: Send + Sync {
     /// Sends the conversation and waits for the whole reply.
     async fn chat(&self, request: ChatRequest) -> Result<ChatResponse, AiError>;
+
+    /// Sends `request` and returns as soon as the provider has accepted it; the answer is read
+    /// from the stream while it is written. A model without streaming returns
+    /// [`AiError::Unsupported`].
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`chat`](Self::chat); a failure after the start is an item of the stream.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use oxbloom_ai::{AiError, ChatModel, ChatRequest, ChatResponse};
+    ///
+    /// struct Buffered;
+    ///
+    /// #[async_trait::async_trait]
+    /// impl ChatModel for Buffered {
+    ///     async fn chat(&self, _request: ChatRequest) -> Result<ChatResponse, AiError> {
+    ///         Err(AiError::Unavailable)
+    ///     }
+    /// }
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().build()?.block_on(async {
+    /// let result = Buffered.stream(ChatRequest::user("Hi")).await;
+    /// assert_eq!(result.err(), Some(AiError::Unsupported));
+    /// # });
+    /// # Ok::<(), std::io::Error>(())
+    /// ```
+    async fn stream(&self, request: ChatRequest) -> Result<ChatStream, AiError> {
+        drop(request);
+        Err(AiError::Unsupported)
+    }
 
     /// The kind of provider, for the span of a call.
     fn kind(&self) -> &str {

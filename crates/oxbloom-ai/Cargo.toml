@@ -20,6 +20,8 @@ anthropic = { version = "=0.5.0", default-features = false, features = ["rt-toki
 # The `ChatModel` trait is used as a trait object, so its async method is boxed. The doc examples
 # and test models implement it.
 async-trait = "0.1.92"
+# `ChatStream` is a `Stream`.
+futures-core = "0.3"
 # The `ai.*` keys.
 oxbloom-config = { version = "0.1.0", path = "../oxbloom-config", optional = true }
 # The client of the adapters; `reqwest` over rustls with aws-lc-rs, `json` for the request body.
@@ -37,6 +39,7 @@ tracing = "0.1.44"
 url = { version = "2.5.8", optional = true }
 
 [dev-dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 # The status and headers of the scripted responses in the adapter tests.
 http = "1.5.0"
 # `tests/anthropic_log_bridge.rs` installs a logger.

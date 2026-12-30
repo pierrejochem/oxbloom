@@ -5,12 +5,16 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Instant;
 
+use std::pin::Pin;
+use std::task::{Context, Poll};
+
 use async_trait::async_trait;
+use futures_core::Stream;
 use tracing::field::{Empty, debug};
-use tracing::{Instrument, info_span};
+use tracing::{Instrument, Span, info_span};
 
 use crate::chat::shown_model;
-use crate::{AiError, ChatModel, ChatRequest, ChatResponse, NamedChatModel};
+use crate::{AiError, ChatEvent, ChatModel, ChatRequest, ChatResponse, ChatStream, NamedChatModel};
 
 /// The name of the provider configured at `ai.*`.
 pub const DEFAULT_PROVIDER: &str = "default";
@@ -140,9 +144,9 @@ struct Traced {
     model: Arc<dyn ChatModel>,
 }
 
-#[async_trait]
-impl ChatModel for Traced {
-    async fn chat(&self, request: ChatRequest) -> Result<ChatResponse, AiError> {
+impl Traced {
+    /// The span of a call, and whether the model of the request is already known.
+    fn span(&self, request: &ChatRequest) -> (Span, bool) {
         let span = info_span!(
             target: "oxbloom::ai",
             "ai.chat",
@@ -156,28 +160,60 @@ impl ChatModel for Traced {
             duration_ms = Empty,
         );
         let asked = request.model.as_deref().or(self.model.model());
-        let asked_known = asked.is_some();
         if let Some(model) = asked {
             span.record("model", shown_model(model));
         }
+        (span, asked.is_some())
+    }
+}
+
+fn record_duration(span: &Span, start: Instant) {
+    let duration_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+    span.record("duration_ms", duration_ms);
+}
+
+fn record_response(span: &Span, asked_known: bool, response: &ChatResponse) {
+    if !asked_known {
+        span.record("model", shown_model(&response.model));
+    }
+    span.record("input_tokens", response.usage.input_tokens);
+    span.record("output_tokens", response.usage.output_tokens);
+    span.record("stop_reason", debug(response.stop_reason));
+}
+
+#[async_trait]
+impl ChatModel for Traced {
+    async fn chat(&self, request: ChatRequest) -> Result<ChatResponse, AiError> {
+        let (span, asked_known) = self.span(&request);
         let start = Instant::now();
         let result = self.model.chat(request).instrument(span.clone()).await;
-        let duration_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
-        span.record("duration_ms", duration_ms);
+        record_duration(&span, start);
         match &result {
-            Ok(response) => {
-                if !asked_known {
-                    span.record("model", shown_model(&response.model));
-                }
-                span.record("input_tokens", response.usage.input_tokens);
-                span.record("output_tokens", response.usage.output_tokens);
-                span.record("stop_reason", debug(response.stop_reason));
-            }
+            Ok(response) => record_response(&span, asked_known, response),
             Err(error) => {
                 span.record("error", error.kind());
             }
         }
         result
+    }
+
+    async fn stream(&self, request: ChatRequest) -> Result<ChatStream, AiError> {
+        let (span, asked_known) = self.span(&request);
+        let mut traced = TracedStream {
+            inner: None,
+            span: span.clone(),
+            asked_known,
+            start: Instant::now(),
+            ended: false,
+        };
+        match self.model.stream(request).instrument(span).await {
+            Ok(inner) => traced.inner = Some(inner),
+            Err(error) => {
+                traced.end(Err(&error));
+                return Err(error);
+            }
+        }
+        Ok(ChatStream::new(traced))
     }
 
     fn kind(&self) -> &str {
@@ -186,5 +222,57 @@ impl ChatModel for Traced {
 
     fn model(&self) -> Option<&str> {
         self.model.model()
+    }
+}
+
+/// A stream inside its span, which ends with the stream.
+struct TracedStream {
+    inner: Option<ChatStream>,
+    span: Span,
+    asked_known: bool,
+    start: Instant,
+    ended: bool,
+}
+
+impl TracedStream {
+    fn end(&mut self, result: Result<&ChatResponse, &AiError>) {
+        record_duration(&self.span, self.start);
+        match result {
+            Ok(response) => record_response(&self.span, self.asked_known, response),
+            Err(error) => {
+                self.span.record("error", error.kind());
+            }
+        }
+        self.ended = true;
+    }
+}
+
+impl Stream for TracedStream {
+    type Item = Result<ChatEvent, AiError>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let this = &mut *self;
+        let Some(inner) = this.inner.as_mut() else {
+            return Poll::Ready(None);
+        };
+        let item = this.span.in_scope(|| Pin::new(inner).poll_next(cx));
+        match &item {
+            Poll::Ready(Some(Ok(ChatEvent::End(response)))) => this.end(Ok(response)),
+            Poll::Ready(Some(Err(error))) => this.end(Err(error)),
+            _ => {}
+        }
+        item
+    }
+}
+
+impl Drop for TracedStream {
+    fn drop(&mut self) {
+        // Only a stream that was opened can be cancelled.
+        if !self.ended && self.inner.is_some() {
+            record_duration(&self.span, self.start);
+            self.span.record("error", "cancelled");
+        }
+        let inner = self.inner.take();
+        self.span.in_scope(|| drop(inner));
     }
 }
