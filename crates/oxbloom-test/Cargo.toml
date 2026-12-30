@@ -15,6 +15,7 @@ web = [
     "dep:hyper",
     "dep:hyper-util",
     "dep:http-body-util",
+    "dep:futures-util",
     "tokio/net",
     "tokio/sync",
 ]
@@ -92,6 +93,7 @@ tokio-rustls = { version = "0.26.6", default-features = false, optional = true }
 url = { version = "2.5.8", optional = true }
 
 [dev-dependencies]
+futures-util = "0.3"
 bytes = "1.12.1"
 # The data conformance suites (`tests/data_conformance*.rs`, `tests/data_migrate_conformance*.rs`):
 # the `DataHealthIndicator`, the actuator health endpoint of a `TestApp`, the retry policy of

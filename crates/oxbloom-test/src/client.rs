@@ -10,6 +10,8 @@
 //! the cause. Header values and bodies never appear in a panic message, so a bearer token
 //! cannot leak into a test log.
 
+use futures_util::StreamExt;
+use oxbloom_web::take_event_stream;
 use std::error::Error as StdError;
 use std::fmt;
 use std::io;
@@ -907,7 +909,7 @@ impl RequestBuilder<'_> {
                     req.query = path.split_once('?').map(|(_, q)| q.to_owned());
                     req.headers = headers;
                     req.body = body;
-                    Ok(app.handle_from(req, Some(client.peer)).await)
+                    buffered(app.handle_from(req, Some(client.peer)).await).await
                 }
                 Transport::Served(served) => {
                     remote(&served.http, served.addr, method, &path, headers, body).await
@@ -923,6 +925,18 @@ impl RequestBuilder<'_> {
             Err(_) => panic!("{label} {target} failed: no answer within 10 seconds"),
         }
     }
+}
+
+/// Reads the event stream of a response to its end, as a client on the network would.
+async fn buffered(mut res: Response) -> Result<Response, String> {
+    if let Some(mut events) = take_event_stream(&mut res) {
+        let mut body = Vec::new();
+        while let Some(chunk) = events.next().await {
+            body.extend_from_slice(&chunk.map_err(|e| cause(&e))?);
+        }
+        *res.body_mut() = body.into();
+    }
+    Ok(res)
 }
 
 /// Returns `path` without its query string.
@@ -974,7 +988,8 @@ fn cause(error: &dyn StdError) -> String {
 
 /// The answer to a [`TestClient`] request, the same type for every transport.
 ///
-/// It wraps an [`oxbloom_web::Response`] (`http::Response<Bytes>`) whose body is fully read.
+/// It wraps an [`oxbloom_web::Response`] (`http::Response<Bytes>`) whose body is fully read; an event stream is read
+/// to its end, so the body holds the events as sent.
 ///
 /// # Examples
 ///
