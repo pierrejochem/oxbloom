@@ -901,12 +901,16 @@ async fn dispatch(
 
 fn to_hyper(mut res: Response, mut stop: watch::Receiver<()>) -> hyper::Response<ServerBody> {
     match take_event_stream(&mut res) {
-        Some(events) => res.map(|_| ServerBody::Events {
-            events: Some(events),
-            stop: Box::pin(async move {
-                let _ = stop.changed().await;
-            }),
-        }),
+        Some(events) => {
+            // A length taken from the empty body would cut every event off.
+            res.headers_mut().remove(http::header::CONTENT_LENGTH);
+            res.map(|_| ServerBody::Events {
+                events: Some(events),
+                stop: Box::pin(async move {
+                    let _ = stop.changed().await;
+                }),
+            })
+        }
         None => res.map(|body| ServerBody::Whole(Full::new(body))),
     }
 }

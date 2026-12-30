@@ -365,3 +365,30 @@ async fn a_panic_breaks_the_answer_off() {
     assert!(!answer.ends_with("0\r\n\r\n"), "{answer}");
     assert!(!answer.contains("SECRET"), "{answer}");
 }
+
+/// Sets the length of the body it sees, which for a stream is zero.
+struct SetLength;
+
+#[async_trait::async_trait]
+impl Filter for SetLength {
+    async fn filter(&self, req: Request, next: Next<'_>) -> Response {
+        let mut res = next.run(req).await;
+        let length = HeaderValue::from(res.body().len());
+        res.headers_mut().insert("content-length", length);
+        res
+    }
+}
+
+#[tokio::test]
+async fn a_content_length_set_by_a_filter_does_not_cut_the_stream() {
+    let (route, _) = events_route(HttpMethod::Get, StatusCode::OK);
+    let (addr, _stop, _server) = serve(app_with(route).filter(SetLength)).await;
+    let mut client = TcpStream::connect(addr).await.unwrap();
+    client
+        .write_all(b"GET /events HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n")
+        .await
+        .unwrap();
+    let answer = read_rest(&mut client).await;
+    assert!(!answer.contains("content-length"), "{answer}");
+    assert!(answer.contains("data: "), "{answer}");
+}

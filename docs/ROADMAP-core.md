@@ -1361,9 +1361,23 @@ Delivered on branch `ai-slice2`:
 - `oxbloom-ai`: `ChatModel::stream` with `ChatStream` and `ChatEvent`, both adapters, the key `stream-idle-timeout`, and `MockChatModel::reply_in_pieces` and `fail_after`.
 - Docs: ADR 0108, the streaming section of the guide chapter, and updates to the HTTP client, status and roadmap chapters, `docs/API.md` and `AGENT.md`. CI already tests both adapter features.
 
-Limits and open items: server-sent events in `oxbloom-web` (AI 2b); no tools, structured output, embeddings or health check; `BearerRetryClient` cannot stream. The two `live_stream_*` tests are ignored and run by hand.
+Limits and open items: server-sent events in `oxbloom-web` followed in AI 2b; no tools, structured output, embeddings or health check; `BearerRetryClient` cannot stream. The two `live_stream_*` tests are ignored and run by hand.
 
 Gate numbers at the end of AI 2a, on toolchain **1.100.1, not the pinned 1.99.1** (which could not be downloaded): the commands under "Verification" in `AGENT.md` with `RUSTFLAGS="-D warnings"`. Code that this slice does not touch fails with 1.100.1 in three ways: the new lint `clippy::needless_bool` in `oxbloom-data`, `unused_must_use` in `oxbloom-boot/tests/failure.rs`, and six compile-failure snapshots. With the two lints allowed, clippy passes and `cargo test --workspace --all-features` has 5670 passed, 6 failed (the snapshots), 172 ignored; `cargo test -p oxbloom-ai --all-features` 166 passed, 0 failed, 4 ignored; `make check-examples` 80 passed, 0 failed. CI passed on `c4f5d98`.
+
+## AI 2b: server-sent events (done on 2026-12-30)
+
+Delivered on branch `sse`:
+
+- `oxbloom-web`: `Sse`, `Event`, `EventStream`, `EventStreamError` and `take_event_stream`, keep-alive, streams that end at shutdown, and a broken connection after a panic (ADR 0109). No feature flag; one new dependency, `futures-core`.
+- `oxbloom-test`: `TestClient` reads an event stream to its end.
+- Docs: ADR 0109, a note on ADR 0059, the guide chapter 40, `docs/API.md` and `AGENT.md`.
+
+Limits: no limit on open streams and no write timeout, so a client that stops reading keeps its connection through shutdown until `shutdown_timeout`; events not yet written when a stream panics are lost; no other streaming bodies and no WebSockets.
+
+Deferred minors: the compression filter skips a stream only because its body is empty; the keep-alive timer restart and the panic log line have no test; a new timer is allocated after every event; `take_event_stream` needs a tokio runtime with time enabled and does not say so; the docs of `TestClient::send` do not say that it hangs on an endless stream; the guide does not say that Rust's panic hook still prints the message, or that without keep-alive a client that vanished is never noticed; `render_error`'s doc comment is in the wrong order; `oxbloom-test` pins `futures-util` as `0.3`.
+
+Gate numbers at the end of AI 2b, on toolchain **1.100.1, not the pinned 1.99.1**: the commands under "Verification" in `AGENT.md` and the three CI dependency checks. As in AI 2a, clippy needs `needless_bool` and `unused_must_use` allowed and the only test failures are the compile-failure snapshots. `cargo test --workspace --all-features` has 5701 passed, 6 failed (the snapshots), 172 ignored; `make check-examples` and `cargo doc` pass. The developer site (`mdbook build`) was not built locally.
 
 ## Recommended order
 

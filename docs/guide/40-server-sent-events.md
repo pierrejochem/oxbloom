@@ -58,7 +58,7 @@ Call `ChatModel::stream` in the handler, before you return `Sse`: an error there
 - The server takes the next event only when it can write, so a slow browser does not fill memory.
 - **Keep-alive:** after 15 seconds without an event a comment is sent; see `Sse::keep_alive` and `no_keep_alive`.
 - **Disconnect:** the stream is dropped, and with it for example the request to the model. On a quiet stream the server notices no later than with the next keep-alive.
-- **Shutdown:** open streams end when it starts, and do not wait for `shutdown_timeout`. The browser sees an end without your `done` event.
+- **Shutdown:** open streams end when it starts. Only a client that has stopped reading can hold one until `shutdown_timeout`. The browser sees an end without your `done` event.
 - **Panic:** the connection is broken off, so the answer does not look complete. Events that were not written yet are lost. The panic message is not logged by the server.
 - **The stream runs outside the request.** There is no security principal or trace context inside it; read what you need before.
 
