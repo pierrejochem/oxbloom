@@ -1363,7 +1363,7 @@ Delivered on branch `ai-slice2`:
 
 Limits and open items: server-sent events in `oxbloom-web` (AI 2b); no tools, structured output, embeddings or health check; `BearerRetryClient` cannot stream. The two `live_stream_*` tests are ignored and run by hand.
 
-Gate numbers at the end of AI 2a, on toolchain **1.100.1, not the pinned 1.99.1** (which could not be downloaded): the commands under "Verification" in `AGENT.md` with `RUSTFLAGS="-D warnings"`. Code that this slice does not touch fails with 1.100.1 in three ways: the new lint `clippy::needless_bool` in `oxbloom-data`, `unused_must_use` in `oxbloom-boot/tests/failure.rs`, and six compile-failure snapshots. With the two lints allowed, clippy passes and `cargo test --workspace --all-features` has 5669 passed, 6 failed (the snapshots), 172 ignored; `cargo test -p oxbloom-ai --all-features` 165 passed, 0 failed, 4 ignored; `make check-examples` 80 passed, 0 failed. The gates on 1.99.1 are still to run.
+Gate numbers at the end of AI 2a, on toolchain **1.100.1, not the pinned 1.99.1** (which could not be downloaded): the commands under "Verification" in `AGENT.md` with `RUSTFLAGS="-D warnings"`. Code that this slice does not touch fails with 1.100.1 in three ways: the new lint `clippy::needless_bool` in `oxbloom-data`, `unused_must_use` in `oxbloom-boot/tests/failure.rs`, and six compile-failure snapshots. With the two lints allowed, clippy passes and `cargo test --workspace --all-features` has 5670 passed, 6 failed (the snapshots), 172 ignored; `cargo test -p oxbloom-ai --all-features` 166 passed, 0 failed, 4 ignored; `make check-examples` 80 passed, 0 failed. The gates on 1.99.1 are still to run.
 
 ## Recommended order
 

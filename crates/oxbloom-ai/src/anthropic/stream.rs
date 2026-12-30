@@ -1,10 +1,13 @@
 //! A reply that is read while it is written. The SDK builds the message from the events.
 
 use std::collections::VecDeque;
+use std::time::Duration;
 
 use ::anthropic::StreamError;
 use ::anthropic::streaming::BetaMessageStream;
-use ::anthropic::types::beta::messages::MessageCreateParams;
+use ::anthropic::types::beta::messages::{
+    BetaMessage, BetaMessageStreamEvent, MessageCreateParams,
+};
 use ::anthropic::{CallError, Client};
 use futures_util::stream;
 use oxbloom_http_client::HttpClientError;
@@ -14,6 +17,10 @@ use super::{call_error, map};
 use crate::http::transport_error;
 use crate::retry::Attempt;
 use crate::{AiError, ChatEvent, ChatStream, ContentPart};
+
+/// The longest wait for the response to close after `message_stop`, which lets the connection
+/// be used again.
+const CLOSE_WAIT: Duration = Duration::from_secs(1);
 
 /// Asks for a stream once, and returns as soon as the reply has started.
 pub(super) async fn open(client: &Client, params: &MessageCreateParams) -> Attempt<ChatStream> {
@@ -62,12 +69,16 @@ async fn next(mut state: State) -> Option<(Result<ChatEvent, AiError>, State)> {
                         let piece = ChatEvent::Text(piece.to_owned());
                         return Some((Ok(piece), State::Reading(reply)));
                     }
+                    _ if matches!(event, BetaMessageStreamEvent::MessageStop(_)) => {
+                        match complete(*reply).await.and_then(ending) {
+                            Ok(events) => State::Ending(events),
+                            Err(error) => return Some((Err(error), State::Failed)),
+                        }
+                    }
                     _ => State::Reading(reply),
                 },
-                Ok(None) => match ending(*reply).await {
-                    Ok(events) => State::Ending(events),
-                    Err(error) => return Some((Err(error), State::Failed)),
-                },
+                // A response that ends before `message_stop` is an error of the SDK.
+                Ok(None) => return Some((Err(AiError::Unavailable), State::Failed)),
                 Err(error) => return Some((Err(stream_error(&error)), State::Failed)),
             },
             State::Ending(mut events) => {
@@ -79,12 +90,21 @@ async fn next(mut state: State) -> Option<(Result<ChatEvent, AiError>, State)> {
     }
 }
 
+/// The message after `message_stop`.
+///
+/// A gateway may hold the response open. The answer is complete all the same, so the end of the
+/// response is waited for only briefly.
+async fn complete(mut reply: BetaMessageStream) -> Result<BetaMessage, AiError> {
+    let close = async { while let Ok(Some(_)) = reply.try_next().await {} };
+    if tokio::time::timeout(CLOSE_WAIT, close).await.is_ok() {
+        let message = reply.final_message().await;
+        return message.map_err(|error| stream_error(&error));
+    }
+    reply.message_so_far().cloned().ok_or(AiError::Decode)
+}
+
 /// The blocks that only Anthropic understands, then the whole answer.
-async fn ending(reply: BetaMessageStream) -> Result<VecDeque<ChatEvent>, AiError> {
-    let message = reply
-        .final_message()
-        .await
-        .map_err(|error| stream_error(&error))?;
+fn ending(message: BetaMessage) -> Result<VecDeque<ChatEvent>, AiError> {
     let response = map::response(message)?;
     let mut events: VecDeque<_> = response
         .message

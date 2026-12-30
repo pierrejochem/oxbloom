@@ -987,6 +987,19 @@ async fn an_error_event_is_unavailable_and_shows_no_text() {
     assert_eq!(events, [text("Hel"), Err(AiError::Unavailable)]);
 }
 
+/// A gateway may hold the response open after the last event.
+#[tokio::test(start_paused = true)]
+async fn message_stop_ends_the_answer_while_the_body_stays_open() {
+    let mut reply = sse(&hello_events()).unwrap();
+    reply.hangs = true;
+    let client = streaming(vec![Ok(reply)]);
+    let started = tokio::time::Instant::now();
+    let events = stream_events("stream-idle-timeout = \"30s\"", &client).await;
+    assert_eq!(events.len(), 3, "{events:?}");
+    assert_eq!(end(&events).message.text(), "Hello");
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
 #[tokio::test(start_paused = true)]
 async fn silence_is_a_timeout() {
     let mut events = hello_events();
