@@ -4,6 +4,8 @@
 - **Date:** 2026-11-01
 - **Source:** [C6b-2: CORS, compression and static resources](../superpowers/specs/2026-11-01-web-cors-compression-static-design.md)
 
+Amended by [ADR 0109](0109-server-sent-events.md): a response of server-sent events is sent as a stream.
+
 ## Context
 
 The web layer uses `Full<Bytes>` bodies and has no streaming. Compression and static files are usually built on streams.

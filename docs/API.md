@@ -10,7 +10,7 @@ Only what is implemented and tested is documented as available. Anything else is
 |---|---|---|
 | `oxbloom-core` | Shared types | `HttpMethod`, `InvalidHttpMethod`, `Clock`, `SystemClock` |
 | `oxbloom-macros` | Procedural macros | `#[controller]`, `#[get]`, `#[post]`, `#[put]`, `#[patch]`, `#[delete]`, `#[head]`, `#[options]`, `#[component]`, `#[configuration]`, `#[bean]` (with condition options), `#[auto_configuration]` (used through `oxbloom-boot`), `#[scheduling]`, `#[scheduled]` and `#[retryable]` (used through `oxbloom-tasks`) and `#[derive(Validate)]` (used through `oxbloom-validation`) |
-| `oxbloom-web` | Router, request/response, Hyper server, filters | `App`, `Router`, `RouterConfig`, `Route`, `Request`, `Response`, `IntoResponse`, `Controller`, `RouteError`, `Filter`, `Next`, `Ordered`, `order` (with `order::CORS`, `order::NEGOTIATION` and `order::COMPRESSION`), `RequestLogFilter`, `CorsConfig`, `CorsFilter`, `CorsError`, `CompressionConfig`, `CompressionLevel`, `CompressionFilter`, `codecs`, `StaticResources`, `ResourceSource`, `DiskResources`, `EmbeddedResources`, `Resource`, `ResourceError`, `Json` and `JsonBody` (feature `json`), `HttpError`, `ErrorValue`, `ErrorAttributes`, `RequestInfo`, `ErrorRenderer`, `ProblemRenderer`, `ClientInfo`, `Scheme`, `ForwardedConfig`, `ForwardStrategy`, `TrustedProxies`, `ProxyParseError`, `App::serve_tls` (feature `tls`), `Request::json_valid` and `impl From<ValidationErrors> for HttpError` (feature `validation`) |
+| `oxbloom-web` | Router, request/response, Hyper server, filters | `App`, `Router`, `RouterConfig`, `Route`, `Request`, `Response`, `IntoResponse`, `Controller`, `RouteError`, `Filter`, `Next`, `Ordered`, `order` (with `order::CORS`, `order::NEGOTIATION` and `order::COMPRESSION`), `RequestLogFilter`, `CorsConfig`, `CorsFilter`, `CorsError`, `CompressionConfig`, `CompressionLevel`, `CompressionFilter`, `codecs`, `StaticResources`, `ResourceSource`, `DiskResources`, `EmbeddedResources`, `Resource`, `ResourceError`, `Json` and `JsonBody` (feature `json`), `HttpError`, `ErrorValue`, `ErrorAttributes`, `RequestInfo`, `ErrorRenderer`, `ProblemRenderer`, `ClientInfo`, `Scheme`, `ForwardedConfig`, `ForwardStrategy`, `TrustedProxies`, `ProxyParseError`, `App::serve_tls` (feature `tls`), `Request::json_valid` and `impl From<ValidationErrors> for HttpError` (feature `validation`), `Sse`, `Event`, `EventStream`, `EventStreamError`, `take_event_stream` |
 | `oxbloom-di` | Singleton dependency injection: traits, collections, lifecycle, lazy beans, bean factories, profiles, conditions and groups | `ContainerBuilder`, `Container`, `Resolver`, `Component`, `Configuration`, `Lifecycle`, `ShutdownReport`, `DestroyFailure`, `Inject`, `BeanFn`, `TryBeanFn`, `DiError`, `ErrorSource`, `Environment`, `ConditionContext`, `ConditionOutcome`, `Conditions`, `ConditionReport`, `ConditionRecord` |
 | `oxbloom-config` | Typed config: TOML + imports, profiles, env and CLI sources, placeholders, origins | `Config`, `ConfigBuilder`, `Secret`, `ConfigError`, `Origin`, `DataSize`, `ConfigWarning` |
 | `oxbloom-security` | Filter-chain security, JWT resource server, password login with HTTP Basic, sessions, form login, remember-me, method security, OAuth2 and OpenID Connect login | `HttpSecurity`, `PasswordEncoder`, `Argon2PasswordEncoder`, `DelegatingPasswordEncoder`, `UserDetails`, `UserDetailsService`, `InMemoryUserDetailsService`, `DaoAuthenticationProvider`, `SecurityFilterChain`, `JwtDecoderBuilder`, `JwksSource`, `Authentication`, `jwt_decoder_from_config`, `jwks_ssl_bundle`, `Session`, `SessionFilter`, `SessionStore`, `CookieSessionBackend`, `FormLogin`, `FormLoginConfig`, `is_safe_redirect_target`, `ReqwestJwksFetcher` with `with_tls` and `with_client` (feature `jwks`), `OAuth2Login`, `OAuth2Settings`, `ClientRegistration`, `ProviderConfig` and `ClientAuthentication` (feature `oauth2`) |
@@ -1231,6 +1231,19 @@ Android), Apple systems, FreeBSD, OpenBSD and NetBSD; other unix targets rely on
 case-insensitive file system `/ADMIN/x` can serve `admin/x`, which a case-sensitive raw rule does not match. A 405
 carries `Allow: GET, HEAD, OPTIONS`. `If-None-Match` and `If-Modified-Since` give 304. Not supported: streaming
 bodies, range requests, directory listings, SPA fallback, pre-compressed files.
+
+#### `Sse`, `Event`, `EventStream`, `EventStreamError`, `take_event_stream`
+
+Server-sent events. `Sse::new(stream)` takes a `Stream<Item = Event>` and implements `IntoResponse`: status 200, `text/event-stream`, an empty body and the stream attached, which the server sends after the filters. `keep_alive(Duration)` (default 15 seconds, zero turns it off) and `no_keep_alive()` set the comment on a quiet stream. `Event::data(text)` and `Event::comment(text)` build an event; `event`, `id` and `retry` set those fields. A line break in data or a comment starts a new line; CR, LF and NUL are removed from a name and an id. `take_event_stream(&mut response)` gives the `EventStream` of encoded chunks, for tests and other servers; its only error is `EventStreamError`, after a panic. The guide chapter is [Server-sent events](guide/40-server-sent-events.md#server-sent-events) and the decision is [ADR 0109](adr/0109-server-sent-events.md).
+
+```rust
+use oxbloom_web::{Event, IntoResponse, Sse, take_event_stream};
+
+let events = futures_util::stream::iter([Event::data("Hello"), Event::data("").event("done")]);
+let mut response = Sse::new(events).into_response();
+assert!(response.body().is_empty());
+assert!(take_event_stream(&mut response).is_some());
+```
 
 #### `RequestLogFilter`
 
