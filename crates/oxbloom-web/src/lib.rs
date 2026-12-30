@@ -59,6 +59,7 @@ mod request_log;
 mod response;
 mod route;
 mod router;
+mod sse;
 mod static_files;
 #[cfg(feature = "validation")]
 mod validation;
@@ -82,6 +83,7 @@ pub use request_log::RequestLogFilter;
 pub use response::{IntoResponse, Response};
 pub use route::{BoxFuture, Handler, Route};
 pub use router::{MatchSlot, RouteError, Router, RouterConfig};
+pub use sse::{Event, EventStream, EventStreamError, Sse, take_event_stream};
 pub use static_files::{
     DiskResources, EmbeddedResources, Resource, ResourceError, ResourceSource, StaticResources,
 };

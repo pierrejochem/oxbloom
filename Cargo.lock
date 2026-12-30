@@ -2821,6 +2821,8 @@ dependencies = [
  "brotli",
  "bytes",
  "flate2",
+ "futures-core",
+ "futures-util",
  "http",
  "http-body-util",
  "hyper",
