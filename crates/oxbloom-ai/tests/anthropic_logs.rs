@@ -143,6 +143,25 @@ async fn prompts_and_replies_never_reach_a_subscriber() {
         "{lines:?}"
     );
 
+    // The same for streams, also the one that is dropped half-read. The client is heard while
+    // its body is read.
+    logs::every_stream().await;
+    let lines = global.take();
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line.target.starts_with("anthropic"))
+            .count(),
+        0
+    );
+    logs::assert_no_leak(&lines, |line| &line.target);
+    let heard = |text: &str| {
+        let in_call =
+            |line: &&Line| line.fields.contains(text) && line.parent.as_deref() == Some("ai.chat");
+        lines.iter().filter(in_call).count()
+    };
+    assert!(heard("client chunk") >= 6, "{lines:?}");
+
     // An application that uses the SDK itself still gets its logs, although the same callsites
     // were first reached while they were silenced. This comes before another subscriber is made,
     // because that makes `tracing` ask again who wants which callsite.

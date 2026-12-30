@@ -1,9 +1,12 @@
 //! The transport of the SDK over `oxbloom-http-client`.
 
+use std::future::poll_fn;
 use std::sync::Arc;
+use std::time::Duration;
 
 use ::anthropic::transport::{self, AttemptOptions, TransportError, http};
-use oxbloom_http_client::{Body, HttpClient, HttpClientError, Request};
+use futures_util::stream;
+use oxbloom_http_client::{Body, ByteStream, HttpClient, HttpClientError, Request};
 use url::{Origin, Url};
 
 use super::quiet::audible;
@@ -13,13 +16,39 @@ use super::quiet::audible;
 pub(super) struct Transport {
     origin: Origin,
     client: Arc<dyn HttpClient>,
+    /// The limits of a reply that is read while it arrives; `None` reads it whole.
+    stream: Option<Limits>,
+}
+
+#[derive(Clone, Copy)]
+struct Limits {
+    /// The longest wait for more data.
+    idle: Duration,
+    /// The longest body, also for a client that has no limit of its own.
+    max_bytes: usize,
 }
 
 impl Transport {
     /// `None` if `base_url` is not a URL.
     pub(super) fn new(base_url: &str, client: Arc<dyn HttpClient>) -> Option<Self> {
         let origin = Url::parse(base_url).ok()?.origin();
-        Some(Self { origin, client })
+        Some(Self {
+            origin,
+            client,
+            stream: None,
+        })
+    }
+
+    /// A transport that returns the body of a reply while it arrives.
+    pub(super) fn streaming(
+        base_url: &str,
+        client: Arc<dyn HttpClient>,
+        idle: Duration,
+        max_bytes: usize,
+    ) -> Option<Self> {
+        let mut transport = Self::new(base_url, client)?;
+        transport.stream = Some(Limits { idle, max_bytes });
+        Some(transport)
     }
 
     /// The request for the client, with every header of `request`.
@@ -69,20 +98,55 @@ impl transport::HttpClient for Transport {
         request: http::Request<transport::Body>,
         options: AttemptOptions,
     ) -> Result<http::Response<transport::Body>, TransportError> {
-        let request = self.request(request, &options)?;
+        let mut request = self.request(request, &options)?;
         // The SDK runs silenced; the client of the application does not.
-        let reply = audible(self.client.execute(request))
-            .await
-            .map_err(|error| match error {
-                HttpClientError::Connect => TransportError::connect(error),
-                HttpClientError::Timeout => TransportError::timeout(error),
-                _ => TransportError::other(error),
-            })?;
-        let mut response = http::Response::new(reply.bytes().to_vec().into());
-        *response.status_mut() = reply.status();
-        *response.headers_mut() = reply.headers().clone();
+        let (status, headers, body) = match self.stream {
+            None => {
+                let reply = audible(self.client.execute(request))
+                    .await
+                    .map_err(transport_failure)?;
+                let body = reply.bytes().to_vec().into();
+                (reply.status(), reply.headers().clone(), body)
+            }
+            Some(limits) => {
+                request = request.idle_timeout(limits.idle);
+                let reply = audible(self.client.execute_stream(request))
+                    .await
+                    .map_err(transport_failure)?;
+                let (status, headers) = (reply.status(), reply.headers().clone());
+                (status, headers, chunks(reply.into_body(), limits.max_bytes))
+            }
+        };
+        let mut response = http::Response::new(body);
+        *response.status_mut() = status;
+        *response.headers_mut() = headers;
         Ok(response)
     }
+}
+
+fn transport_failure(error: HttpClientError) -> TransportError {
+    match error {
+        HttpClientError::Connect => TransportError::connect(error),
+        HttpClientError::Timeout => TransportError::timeout(error),
+        _ => TransportError::other(error),
+    }
+}
+
+/// The body for the SDK: the chunks of the client, at most `max_bytes` of them, each read with
+/// the subscriber of the caller.
+fn chunks(body: ByteStream, max_bytes: usize) -> transport::Body {
+    let start = Some((body, max_bytes));
+    transport::Body::from_stream(stream::unfold(start, async |state| {
+        let (mut body, left) = state?;
+        let chunk = audible(poll_fn(|cx| body.as_mut().poll_next(cx))).await?;
+        Some(match chunk {
+            Ok(bytes) => match left.checked_sub(bytes.len()) {
+                Some(left) => (Ok(bytes), Some((body, left))),
+                None => (Err(HttpClientError::TooLarge), None),
+            },
+            Err(error) => (Err(error), None),
+        })
+    }))
 }
 
 #[cfg(test)]

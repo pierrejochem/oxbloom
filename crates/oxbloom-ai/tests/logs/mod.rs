@@ -8,10 +8,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use futures_util::StreamExt as _;
 use http::{HeaderMap, StatusCode};
-use oxbloom_ai::{AiError, AiModels, AiSettings, AnthropicModel, ChatRequest, NamedChatModel};
+use oxbloom_ai::{
+    AiError, AiModels, AiSettings, AnthropicModel, ChatEvent, ChatRequest, NamedChatModel,
+};
 use oxbloom_config::Config;
-use oxbloom_http_client::{HttpClient, HttpClientError, Request, Response};
+use oxbloom_http_client::{HttpClient, HttpClientError, Request, Response, StreamingResponse};
 use serde_json::{Value, json};
 
 pub const PROMPT: &str = "PROMPT-MARKER";
@@ -50,6 +53,81 @@ impl HttpClient for Scripted {
         let result = self.0.lock().unwrap().pop_front();
         result.expect("one result per attempt")
     }
+}
+
+/// Logs like [`Scripted`], also while its body is read.
+struct Streams(Vec<Result<&'static str, HttpClientError>>);
+
+#[async_trait]
+impl HttpClient for Streams {
+    async fn execute(&self, _: Request) -> Result<Response, HttpClientError> {
+        unreachable!("a stream must not be buffered")
+    }
+
+    async fn execute_stream(&self, _: Request) -> Result<StreamingResponse, HttpClientError> {
+        tracing::info_span!(target: "client", "client.request")
+            .in_scope(|| tracing::info!(target: "client", "client event"));
+        let chunks: Vec<_> = self
+            .0
+            .iter()
+            .map(|chunk| match chunk {
+                Ok(text) => Ok(bytes::Bytes::from_static(text.as_bytes())),
+                Err(_) => Err(HttpClientError::Connect),
+            })
+            .collect();
+        let body = futures_util::stream::iter(chunks).then(async |chunk| {
+            tokio::task::yield_now().await;
+            tracing::info!(target: "client", "client chunk");
+            chunk
+        });
+        let mut headers = HeaderMap::new();
+        headers.insert("content-type", "text/event-stream".parse().unwrap());
+        Ok(StreamingResponse::new(
+            StatusCode::OK,
+            headers,
+            Box::pin(body),
+        ))
+    }
+}
+
+/// The parts of a streamed reply with the marker in it. The message has a constant that is null,
+/// which the SDK logs while the stream is polled.
+const START: &str = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":null,\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}\n\n";
+const PIECE: &str = "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"REPLY-MARKER\"}}\n\n";
+const REST: &str = "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":4}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
+const ERROR: &str = "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"PROMPT-MARKER\"}}\n\n";
+
+/// The events of a stream from these chunks, at most `limit` of them; then it is dropped.
+async fn stream(
+    chunks: Vec<Result<&'static str, HttpClientError>>,
+    limit: usize,
+) -> Vec<Result<ChatEvent, AiError>> {
+    let settings = settings(&format!("https://{HOST}/{PATH}"));
+    let model = AnthropicModel::with_client(settings, Arc::new(Streams(chunks)));
+    let models = AiModels::new(vec![NamedChatModel::new("a", Arc::new(model))]).unwrap();
+    let request = ChatRequest::user(PROMPT).system(PROMPT);
+    let mut stream = models.get("a").unwrap().stream(request).await.unwrap();
+    let mut events = Vec::new();
+    while events.len() < limit
+        && let Some(event) = stream.next().await
+    {
+        events.push(event);
+    }
+    events
+}
+
+/// A whole stream, one with an error in it, and one that is dropped half-read: three calls of
+/// the client.
+pub async fn every_stream() {
+    let events = stream(vec![Ok(START), Ok(PIECE), Ok(REST)], 9).await;
+    assert!(
+        matches!(events.last(), Some(Ok(ChatEvent::End(_)))),
+        "{events:?}"
+    );
+    let events = stream(vec![Ok(START), Ok(PIECE), Ok(ERROR)], 9).await;
+    assert_eq!(events.last(), Some(&Err(AiError::Unavailable)));
+    let events = stream(vec![Ok(START), Ok(PIECE), Ok(REST)], 1).await;
+    assert_eq!(events, [Ok(ChatEvent::Text(REPLY.to_owned()))]);
 }
 
 /// Logs who drops the call when its future is dropped.

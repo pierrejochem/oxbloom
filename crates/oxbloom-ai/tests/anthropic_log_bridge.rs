@@ -30,6 +30,7 @@ async fn prompts_and_replies_never_reach_a_logger() {
     log::set_max_level(log::LevelFilter::Trace);
 
     logs::every_outcome().await;
+    logs::every_stream().await;
 
     let lines = LOGGER.0.lock().unwrap();
     // The bridge is on: the span of the first call went through it.

@@ -8,13 +8,16 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use futures_util::StreamExt as _;
 use http::{HeaderMap, HeaderValue, Method, StatusCode};
 use oxbloom_ai::{
-    AiError, AiSettings, AnthropicModel, ChatModel, ChatRequest, ChatResponse, ContentPart,
-    Message, ProviderSettings, Role, StopReason, Usage,
+    AiError, AiSettings, AnthropicModel, ChatEvent, ChatModel, ChatRequest, ChatResponse,
+    ChatStream, ContentPart, Message, ProviderSettings, Role, StopReason, Usage,
 };
 use oxbloom_config::{Config, Secret};
-use oxbloom_http_client::{Body, HttpClient, HttpClientError, Request, Response};
+use oxbloom_http_client::{
+    Body, ByteStream, HttpClient, HttpClientError, Request, Response, StreamingResponse,
+};
 use serde_json::{Value, json};
 
 const FALLBACK_BETA: &str = "server-side-fallback-2026-07-01";
@@ -762,4 +765,293 @@ async fn live_anthropic_chat() {
         .message(Message::user("Once more"));
     let reply = model.chat(next).await.expect("a second reply");
     assert!(!reply.text().is_empty());
+}
+
+// Streaming.
+
+/// One scripted streaming reply.
+struct Opened {
+    status: u16,
+    content_type: &'static str,
+    chunks: Vec<Result<String, HttpClientError>>,
+    /// After the chunks, stay open and send nothing.
+    hangs: bool,
+}
+
+/// Answers `execute_stream` with the scripted replies, in order, and keeps the requests.
+#[derive(Default)]
+struct Streaming {
+    results: Mutex<VecDeque<Result<Opened, HttpClientError>>>,
+    requests: Mutex<Vec<Request>>,
+}
+
+#[async_trait]
+impl HttpClient for Streaming {
+    async fn execute(&self, _request: Request) -> Result<Response, HttpClientError> {
+        panic!("a stream must not be buffered");
+    }
+
+    async fn execute_stream(&self, request: Request) -> Result<StreamingResponse, HttpClientError> {
+        self.requests.lock().unwrap().push(request);
+        let opened = self
+            .results
+            .lock()
+            .unwrap()
+            .pop_front()
+            .expect("one result per attempt")?;
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "content-type",
+            HeaderValue::from_static(opened.content_type),
+        );
+        let chunks = opened
+            .chunks
+            .into_iter()
+            .map(|chunk| chunk.map(bytes::Bytes::from));
+        let chunks = futures_util::stream::iter(chunks);
+        let body: ByteStream = if opened.hangs {
+            Box::pin(chunks.chain(futures_util::stream::pending()))
+        } else {
+            Box::pin(chunks)
+        };
+        let status = StatusCode::from_u16(opened.status).unwrap();
+        Ok(StreamingResponse::new(status, headers, body))
+    }
+}
+
+fn streaming(results: Vec<Result<Opened, HttpClientError>>) -> Arc<Streaming> {
+    Arc::new(Streaming {
+        results: Mutex::new(results.into()),
+        requests: Mutex::default(),
+    })
+}
+
+fn opened(status: u16, content_type: &'static str, body: &str) -> Result<Opened, HttpClientError> {
+    Ok(Opened {
+        status,
+        content_type,
+        chunks: vec![Ok(body.to_owned())],
+        hangs: false,
+    })
+}
+
+fn sse(events: &[Value]) -> Result<Opened, HttpClientError> {
+    Ok(Opened {
+        status: 200,
+        content_type: "text/event-stream; charset=utf-8",
+        chunks: events.iter().map(|event| Ok(frame(event))).collect(),
+        hangs: false,
+    })
+}
+
+fn frame(event: &Value) -> String {
+    let kind = event["type"].as_str().expect("an event type");
+    format!("event: {kind}\ndata: {event}\n\n")
+}
+
+/// The events of the API for a message with these blocks, `message_stop` last.
+fn message_events(content: &[Value], stop_reason: &str) -> Vec<Value> {
+    let mut start: Value = serde_json::from_str(&reply(json!([]), "end_turn")).unwrap();
+    start["stop_reason"] = Value::Null;
+    start["usage"]["output_tokens"] = json!(1);
+    let mut events = vec![json!({"type": "message_start", "message": start})];
+    for (index, block) in content.iter().enumerate() {
+        let mut open = block.clone();
+        let mut deltas = Vec::new();
+        match block["type"].as_str() {
+            Some("text") => {
+                open["text"] = json!("");
+                let text = block["text"].as_str().unwrap();
+                let (first, rest) = text.split_at(text.len().min(3));
+                for piece in [first, rest] {
+                    deltas.push(json!({"type": "text_delta", "text": piece}));
+                }
+            }
+            Some("thinking") => {
+                open["thinking"] = json!("");
+                open["signature"] = json!("");
+                deltas.push(json!({"type": "thinking_delta", "thinking": block["thinking"]}));
+                deltas.push(json!({"type": "signature_delta", "signature": block["signature"]}));
+            }
+            _ => {}
+        }
+        events.push(json!({"type": "content_block_start", "index": index, "content_block": open}));
+        for delta in deltas {
+            events.push(json!({"type": "content_block_delta", "index": index, "delta": delta}));
+        }
+        events.push(json!({"type": "content_block_stop", "index": index}));
+    }
+    events.push(json!({
+        "type": "message_delta",
+        "delta": {"stop_reason": stop_reason, "stop_sequence": null},
+        "usage": {"output_tokens": 4},
+    }));
+    events.push(json!({"type": "message_stop"}));
+    events
+}
+
+fn hello_events() -> Vec<Value> {
+    message_events(&[json!({"type": "text", "text": "Hello"})], "end_turn")
+}
+
+async fn open_stream(lines: &str, client: &Arc<Streaming>) -> Result<ChatStream, AiError> {
+    let model = AnthropicModel::with_client(settings(lines), client.clone());
+    model.stream(ChatRequest::user("Hi")).await
+}
+
+async fn stream_events(lines: &str, client: &Arc<Streaming>) -> Vec<Result<ChatEvent, AiError>> {
+    let mut stream = open_stream(lines, client).await.expect("stream");
+    let mut events = Vec::new();
+    while let Some(event) = stream.next().await {
+        events.push(event);
+    }
+    events
+}
+
+fn end(events: &[Result<ChatEvent, AiError>]) -> &ChatResponse {
+    match events.last() {
+        Some(Ok(ChatEvent::End(response))) => response,
+        other => panic!("no end: {other:?}"),
+    }
+}
+
+fn text(piece: &str) -> Result<ChatEvent, AiError> {
+    Ok(ChatEvent::Text(piece.to_owned()))
+}
+
+#[tokio::test]
+async fn text_pieces_then_parts_then_end() {
+    let content = [thinking("hm"), json!({"type": "text", "text": "Hello"})];
+    let client = streaming(vec![sse(&message_events(&content, "end_turn"))]);
+    let events = stream_events("", &client).await;
+    assert_eq!(events.len(), 4, "{events:?}");
+    assert_eq!(events[..2], [text("Hel"), text("lo")]);
+    assert_eq!(events[2], Ok(ChatEvent::Part(own(thinking("hm")))));
+    assert_eq!(end(&events).message.text(), "Hello");
+
+    let requests = client.requests.lock().unwrap();
+    let Body::Bytes(bytes) = requests[0].body_ref() else {
+        panic!("the body is not bytes");
+    };
+    let body: Value = serde_json::from_slice(bytes).unwrap();
+    assert_eq!(body["stream"], json!(true));
+    assert_eq!(
+        requests[0].idle_timeout_value(),
+        Some(Duration::from_secs(60))
+    );
+}
+
+#[tokio::test]
+async fn end_equals_what_chat_returns_for_the_same_message() {
+    let content = [thinking("hm"), json!({"type": "text", "text": "Hello"})];
+    let client = Scripted::new(vec![response(200, &reply(json!(content), "max_tokens"))]);
+    let whole = chat("", &client).await.unwrap();
+
+    let client = streaming(vec![sse(&message_events(&content, "max_tokens"))]);
+    let events = stream_events("", &client).await;
+    assert_eq!(end(&events), &whole);
+    assert_eq!(whole.usage, Usage::new(3, 4));
+}
+
+#[tokio::test]
+async fn a_fallback_block_mid_stream_stays_in_end() {
+    let content = [fallback(), json!({"type": "text", "text": "Hello"})];
+    let client = streaming(vec![sse(&message_events(&content, "end_turn"))]);
+    let events = stream_events("", &client).await;
+    let response = end(&events);
+    assert!(
+        matches!(&response.message.content[0], ContentPart::Provider { value, .. } if value["type"] == "fallback"),
+        "{response:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_missing_message_stop_is_unavailable() {
+    let mut events = hello_events();
+    events.pop();
+    let client = streaming(vec![sse(&events)]);
+    let events = stream_events("", &client).await;
+    assert_eq!(events, [text("Hel"), text("lo"), Err(AiError::Unavailable)]);
+}
+
+#[tokio::test]
+async fn an_error_event_is_unavailable_and_shows_no_text() {
+    let mut events = hello_events();
+    events.truncate(3);
+    events.push(json!({
+        "type": "error",
+        "error": {"type": "overloaded_error", "message": "SECRET"},
+    }));
+    let client = streaming(vec![sse(&events)]);
+    let events = stream_events("", &client).await;
+    assert_eq!(events, [text("Hel"), Err(AiError::Unavailable)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn silence_is_a_timeout() {
+    let mut events = hello_events();
+    events.truncate(3);
+    let mut reply = sse(&events).unwrap();
+    reply.hangs = true;
+    let client = streaming(vec![Ok(reply)]);
+    let events = stream_events("stream-idle-timeout = \"5s\"", &client).await;
+    assert_eq!(events, [text("Hel"), Err(AiError::Timeout)]);
+}
+
+#[tokio::test]
+async fn an_oversize_stream_is_too_large() {
+    let client = streaming(vec![sse(&hello_events())]);
+    let events = stream_events("max-response-bytes = 300", &client).await;
+    assert_eq!(events.last(), Some(&Err(AiError::ResponseTooLarge)));
+}
+
+#[tokio::test]
+async fn a_failed_read_maps_like_the_client() {
+    for (failure, error) in [
+        (HttpClientError::Connect, AiError::Unavailable),
+        (HttpClientError::Timeout, AiError::Timeout),
+        (HttpClientError::TooLarge, AiError::ResponseTooLarge),
+    ] {
+        let mut events = hello_events();
+        events.truncate(3);
+        let mut reply = sse(&events).unwrap();
+        reply.chunks.push(Err(failure));
+        let client = streaming(vec![Ok(reply)]);
+        let events = stream_events("", &client).await;
+        assert_eq!(events, [text("Hel"), Err(error)]);
+        assert_eq!(client.requests.lock().unwrap().len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn a_529_or_html_200_while_opening_fails_like_chat() {
+    let error = r#"{"type":"error","error":{"type":"overloaded_error","message":"SECRET"}}"#;
+    for (status, content_type, body, expected) in [
+        (529, "application/json", error, AiError::Unavailable),
+        (400, "application/json", error, AiError::InvalidRequest),
+        (200, "text/html", "<html>SECRET</html>", AiError::Decode),
+    ] {
+        let client = streaming(vec![opened(status, content_type, body)]);
+        let result = open_stream("", &client).await;
+        assert_eq!(result.err(), Some(expected), "{status}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_429_while_opening_is_retried() {
+    let client = streaming(vec![
+        opened(429, "application/json", "{}"),
+        Err(HttpClientError::Connect),
+        sse(&hello_events()),
+    ]);
+    end(&stream_events("", &client).await);
+    assert_eq!(client.requests.lock().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn a_client_without_streaming_is_unsupported() {
+    let client = Scripted::new(Vec::new());
+    let result = model("", &client).stream(ChatRequest::user("Hi")).await;
+    assert_eq!(result.err(), Some(AiError::Unsupported));
+    assert_eq!(client.calls(), 0);
 }

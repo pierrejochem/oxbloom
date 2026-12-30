@@ -16,7 +16,11 @@
 //! logger gets them.
 
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::LazyLock;
+use std::task::{Context, Poll};
+
+use futures_core::Stream;
 
 use tracing::instrument::WithSubscriber;
 use tracing::subscriber::NoSubscriber;
@@ -42,6 +46,45 @@ pub(crate) async fn silenced<F: Future>(future: F) -> F::Output {
         .await
 }
 
+/// The same as [`silenced`] for a stream: nothing it logs while it is polled **or dropped**
+/// reaches a subscriber, except inside [`audible`].
+pub(crate) struct SilencedStream<S> {
+    /// `None` only while it is dropped.
+    stream: Option<Pin<Box<S>>>,
+    caller: (Dispatch, Span),
+}
+
+impl<S: Stream> SilencedStream<S> {
+    /// `stream`, whose caller is the one of this function.
+    pub(crate) fn new(stream: S) -> Self {
+        Self {
+            stream: Some(Box::pin(stream)),
+            caller: (dispatcher::get_default(Dispatch::clone), Span::current()),
+        }
+    }
+}
+
+impl<S: Stream> Stream for SilencedStream<S> {
+    type Item = S::Item;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let caller = self.caller.clone();
+        let Some(stream) = self.stream.as_mut() else {
+            return Poll::Ready(None);
+        };
+        CALLER.sync_scope(caller, || {
+            dispatcher::with_default(&NOBODY, || stream.as_mut().poll_next(cx))
+        })
+    }
+}
+
+impl<S> Drop for SilencedStream<S> {
+    fn drop(&mut self) {
+        let stream = self.stream.take();
+        dispatcher::with_default(&NOBODY, || drop(stream));
+    }
+}
+
 /// Runs `future`, which is part of a [`silenced`] one, with the subscriber and in the span of the
 /// caller. Elsewhere it changes nothing.
 ///
@@ -51,5 +94,61 @@ pub(crate) async fn audible<F: Future>(future: F) -> F::Output {
     match CALLER.try_with(Clone::clone) {
         Ok((dispatch, span)) => future.instrument(span).with_subscriber(dispatch).await,
         Err(_) => future.await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::pin::Pin;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::task::{Context, Poll, Waker};
+
+    use futures_core::Stream;
+    use tracing::{Event, Subscriber};
+    use tracing_subscriber::layer::{self, Layer, SubscriberExt};
+
+    use super::SilencedStream;
+
+    /// Counts the events that reach it.
+    #[derive(Clone, Default)]
+    struct Heard(Arc<AtomicUsize>);
+
+    impl<S: Subscriber> Layer<S> for Heard {
+        fn on_event(&self, _: &Event<'_>, _: layer::Context<'_, S>) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Logs when it is polled and when it is dropped.
+    struct Chatty;
+
+    impl Stream for Chatty {
+        type Item = ();
+
+        fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<()>> {
+            tracing::error!("polled");
+            Poll::Ready(Some(()))
+        }
+    }
+
+    impl Drop for Chatty {
+        fn drop(&mut self) {
+            tracing::error!("dropped");
+        }
+    }
+
+    #[test]
+    fn nothing_is_heard_from_a_poll_or_a_drop() {
+        let heard = Heard::default();
+        let subscriber = tracing_subscriber::registry().with(heard.clone());
+        tracing::subscriber::with_default(subscriber, || {
+            let mut stream = SilencedStream::new(Chatty);
+            let mut cx = Context::from_waker(Waker::noop());
+            let item = Pin::new(&mut stream).poll_next(&mut cx);
+            assert_eq!(item, Poll::Ready(Some(())));
+            drop(stream);
+        });
+        assert_eq!(heard.0.load(Ordering::Relaxed), 0);
     }
 }

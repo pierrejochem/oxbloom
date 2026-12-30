@@ -2,9 +2,12 @@
 //!
 //! No `CallError`, `DecodeError` or `serde_json::Error` is kept, logged or formatted here: they
 //! can quote the prompt and the reply.
+//!
+//! A stream has a client of its own, whose transport hands the body to the SDK as it arrives.
 
 mod map;
 mod quiet;
+mod stream;
 mod transport;
 
 use std::fmt;
@@ -19,7 +22,7 @@ use self::quiet::silenced;
 use self::transport::Transport;
 use crate::http::{api_key, provider_client, transport_error};
 use crate::retry::{Attempt, parse_retry_after, status_error, with_retries};
-use crate::{AiError, ChatModel, ChatRequest, ChatResponse, ProviderSettings};
+use crate::{AiError, ChatModel, ChatRequest, ChatResponse, ChatStream, ProviderSettings};
 
 /// A model of Anthropic, called through the official SDK and the beta Messages API. The `Debug`
 /// output shows no configured text.
@@ -58,6 +61,8 @@ pub struct AnthropicModel {
     settings: ProviderSettings,
     /// The error is that of settings the SDK does not accept.
     client: Result<Client, AiError>,
+    /// The client of [`stream`](ChatModel::stream).
+    streaming: Result<Client, AiError>,
 }
 
 impl AnthropicModel {
@@ -86,10 +91,13 @@ impl AnthropicModel {
         settings: ProviderSettings,
         tls: Option<Arc<rustls::ClientConfig>>,
     ) -> Result<Self, AiError> {
-        let client = sdk_client(&settings, provider_client(&settings, tls)?)?;
+        let http = provider_client(&settings, tls)?;
+        let client = buffered_client(&settings, http.clone())?;
+        let streaming = streaming_client(&settings, http)?;
         Ok(Self {
             settings,
             client: Ok(client),
+            streaming: Ok(streaming),
         })
     }
 
@@ -119,12 +127,46 @@ impl AnthropicModel {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn with_client(settings: ProviderSettings, client: Arc<dyn HttpClient>) -> Self {
-        let client = sdk_client(&settings, client);
-        Self { settings, client }
+        let streaming = streaming_client(&settings, client.clone());
+        let client = buffered_client(&settings, client);
+        Self {
+            settings,
+            client,
+            streaming,
+        }
     }
 }
 
-/// The client of the SDK. `ClientBuilder::new` reads no environment variable, unlike `from_env`.
+/// The client of `chat`: it reads the whole reply.
+fn buffered_client(
+    settings: &ProviderSettings,
+    client: Arc<dyn HttpClient>,
+) -> Result<Client, AiError> {
+    let transport = Transport::new(&settings.base_url, client).ok_or(AiError::Configuration)?;
+    build(sdk_client(settings)?.http_client(transport))
+}
+
+/// The client of `stream`: it reads the reply as it arrives.
+fn streaming_client(
+    settings: &ProviderSettings,
+    client: Arc<dyn HttpClient>,
+) -> Result<Client, AiError> {
+    let idle = settings.stream_idle_timeout;
+    let max_bytes = settings.max_response_bytes;
+    let transport = Transport::streaming(&settings.base_url, client, idle, max_bytes)
+        .ok_or(AiError::Configuration)?;
+    build(
+        sdk_client(settings)?
+            .read_timeout(idle)
+            .http_client(transport),
+    )
+}
+
+fn build(builder: ClientBuilder) -> Result<Client, AiError> {
+    builder.build().map_err(|_| AiError::Configuration)
+}
+
+/// The client of the SDK, without its transport. `ClientBuilder::new` reads no environment variable, unlike `from_env`.
 ///
 /// An application can turn on the OpenTelemetry support of the SDK through feature unification.
 /// Its spans hold no content unless the builder or a variable read by `from_env` asks for it, but
@@ -132,10 +174,9 @@ impl AnthropicModel {
 /// `url.full`. The SDK would also send the headers of the global propagator to the provider.
 /// Removing the three of W3C stops them, `baggage` with its application data included; a
 /// propagator with other header names still gets through.
-fn sdk_client(settings: &ProviderSettings, client: Arc<dyn HttpClient>) -> Result<Client, AiError> {
+fn sdk_client(settings: &ProviderSettings) -> Result<ClientBuilder, AiError> {
     let key = api_key(settings)?.ok_or(AiError::Configuration)?;
-    let transport = Transport::new(&settings.base_url, client).ok_or(AiError::Configuration)?;
-    ClientBuilder::new()
+    Ok(ClientBuilder::new()
         .api_key(key)
         .base_url(settings.base_url.as_str())
         .timeout(settings.timeout)
@@ -143,10 +184,7 @@ fn sdk_client(settings: &ProviderSettings, client: Arc<dyn HttpClient>) -> Resul
         .max_redirects(0)
         .remove_default_header("baggage")
         .remove_default_header("tracestate")
-        .remove_default_header("traceparent")
-        .http_client(transport)
-        .build()
-        .map_err(|_| AiError::Configuration)
+        .remove_default_header("traceparent"))
 }
 
 async fn attempt(client: &Client, params: &MessageCreateParams) -> Attempt<ChatResponse> {
@@ -198,6 +236,13 @@ impl ChatModel for AnthropicModel {
         let client = self.client.as_ref().map_err(Clone::clone)?;
         let params = map::params(&self.settings, &chat)?;
         with_retries(self.settings.max_retries, || attempt(client, &params)).await
+    }
+
+    async fn stream(&self, chat: ChatRequest) -> Result<ChatStream, AiError> {
+        let client = self.streaming.as_ref().map_err(Clone::clone)?;
+        let params = map::params(&self.settings, &chat)?;
+        let max_retries = self.settings.max_retries;
+        with_retries(max_retries, || stream::open(client, &params)).await
     }
 
     fn kind(&self) -> &str {

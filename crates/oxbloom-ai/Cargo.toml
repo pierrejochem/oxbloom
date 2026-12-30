@@ -10,7 +10,7 @@ default = []
 # The adapter for the OpenAI-compatible chat protocol.
 openai = ["config", "dep:tokio", "dep:oxbloom-http-client", "dep:futures-util", "dep:http"]
 # The adapter for Anthropic, on the official SDK. `tokio/rt` has the task-local values.
-anthropic = ["config", "dep:tokio", "tokio/rt", "dep:oxbloom-http-client", "dep:anthropic"]
+anthropic = ["config", "dep:tokio", "tokio/rt", "dep:oxbloom-http-client", "dep:anthropic", "dep:futures-util"]
 # `AiSettings`: the `ai.*` keys of `oxbloom-config`.
 config = ["dep:oxbloom-config", "dep:serde", "dep:url", "dep:rustls"]
 
