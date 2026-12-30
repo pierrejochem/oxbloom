@@ -91,8 +91,9 @@ impl OpenAiModel {
     /// redirects, and it must not use a proxy when
     /// [`ProviderSettings::is_loopback`] is true.
     ///
-    /// **`max_response_bytes` of `settings` has no effect here**, because a request cannot carry a
-    /// limit. Set it on the client, with `ClientBuilder::max_body_bytes`.
+    /// **For `chat`, `max_response_bytes` of `settings` has no effect here**, because a request
+    /// cannot carry a limit. Set it on the client, with `ClientBuilder::max_body_bytes`. A stream
+    /// counts its bytes itself, so there it applies.
     ///
     /// With a key that cannot be a header value, each call fails with
     /// [`AiError::Configuration`].

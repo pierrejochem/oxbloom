@@ -767,3 +767,31 @@ async fn a_client_without_streaming_is_unsupported() {
     assert_eq!(error, AiError::Unsupported);
     assert_eq!(client.calls(), 0);
 }
+
+/// The same for a stream; run like [`live_openai_chat`].
+#[tokio::test]
+#[ignore = "calls a real provider"]
+async fn live_stream_openai() {
+    let var = |name: &str| std::env::var(format!("OXBLOOM_LIVE_OPENAI_{name}")).ok();
+    let model = var("MODEL").expect("OXBLOOM_LIVE_OPENAI_MODEL");
+    let mut toml = format!("[ai]\nkind = \"openai\"\nmodel = {model:?}\n");
+    for (name, key) in [("API_KEY", "api-key"), ("BASE_URL", "base-url")] {
+        if let Some(value) = var(name) {
+            toml.push_str(&format!("{key} = {value:?}\n"));
+        }
+    }
+    let config = Config::from_str(&toml).expect("valid TOML");
+    let mut settings = AiSettings::from_config(&config).expect("valid settings");
+    let model = OpenAiModel::new(settings.providers.remove(0), None).expect("a client");
+    let request = ChatRequest::user("Count from 1 to 20.").max_tokens(2_000);
+    let mut stream = model.stream(request).await.expect("a stream");
+    let mut pieces = 0;
+    while let Some(event) = stream.next().await {
+        match event.expect("an event") {
+            ChatEvent::Text(_) => pieces += 1,
+            ChatEvent::End(reply) => assert!(!reply.text().is_empty()),
+            _ => {}
+        }
+    }
+    assert!(pieces > 1, "{pieces}");
+}

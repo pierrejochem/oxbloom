@@ -1055,3 +1055,30 @@ async fn a_client_without_streaming_is_unsupported() {
     assert_eq!(result.err(), Some(AiError::Unsupported));
     assert_eq!(client.calls(), 0);
 }
+
+/// The same for a stream; run like [`live_anthropic_chat`].
+#[tokio::test]
+#[ignore = "calls a real provider"]
+async fn live_stream_anthropic() {
+    let var = |name: &str| std::env::var(format!("OXBLOOM_LIVE_ANTHROPIC_{name}")).ok();
+    let model = var("MODEL").expect("OXBLOOM_LIVE_ANTHROPIC_MODEL");
+    let key = var("API_KEY").expect("OXBLOOM_LIVE_ANTHROPIC_API_KEY");
+    let mut toml = format!("[ai]\nkind = \"anthropic\"\nmodel = {model:?}\napi-key = {key:?}\n");
+    if let Some(base_url) = var("BASE_URL") {
+        toml.push_str(&format!("base-url = {base_url:?}\n"));
+    }
+    let config = Config::from_str(&toml).expect("valid TOML");
+    let mut settings = AiSettings::from_config(&config).expect("valid settings");
+    let model = AnthropicModel::new(settings.providers.remove(0), None).expect("a client");
+    let request = ChatRequest::user("Count from 1 to 20.").max_tokens(2_000);
+    let mut stream = model.stream(request).await.expect("a stream");
+    let mut pieces = 0;
+    while let Some(event) = stream.next().await {
+        match event.expect("an event") {
+            ChatEvent::Text(_) => pieces += 1,
+            ChatEvent::End(reply) => assert!(!reply.text().is_empty()),
+            _ => {}
+        }
+    }
+    assert!(pieces > 1, "{pieces}");
+}

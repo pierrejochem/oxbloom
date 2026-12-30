@@ -63,11 +63,37 @@ A 307 or 308 upgrade from `http` to `https` is stopped as well, because the sche
 
 ## Errors
 
-`HttpClientError` is `Timeout`, `Connect`, `Network`, `TooLarge`, `BadStatus(StatusCode)`, `Build`, `Decode` and `InvalidRequest`. The text of each is fixed and never holds a URL, a header, a body or a status code, and the `Debug` output of the request, response and client types never shows them either, so a log line cannot leak a token that sat in a query string.
+`HttpClientError` is `Timeout`, `Connect`, `Network`, `TooLarge`, `BadStatus(StatusCode)`, `Build`, `Decode`, `InvalidRequest` and `Unsupported`. The text of each is fixed and never holds a URL, a header, a body or a status code, and the `Debug` output of the request, response and client types never shows them either, so a log line cannot leak a token that sat in a query string.
 
 `Connect` means that the connection could not be opened: the name lookup, TCP, TLS or the tunnel of a proxy failed. Nothing of the request was sent, so even a `POST` can be sent again. `Network` is every other transport failure, and the server may have received the request. A connect timeout is `Timeout`, not `Connect`. A client that follows redirects never reports `Connect`, only `Network`, because the connection that failed may belong to a later hop, after the first server already got the request.
 
 A request that `reqwest` cannot build, such as one with an unparsable URL or a scheme other than `http` or `https` (`file:///etc/passwd`, `ftp://...`), is `InvalidRequest` and not `Network`: fix the request, do not retry. With redirects on, a server-controlled redirect whose `Location` is malformed or names a scheme other than `http` or `https` also surfaces as `InvalidRequest`, so the variant does not always mean that your request is wrong. Credentials in the URL (`https://user:password@host/`) are turned into an `Authorization: Basic` header; prefer setting the header yourself. A bad header name or value does not fail `Request::header`, which returns the request; it marks the request invalid, and `Request::validate()` (called by every client before sending) returns `InvalidRequest`. `Request::set_header` returns the error at once.
+
+## Streaming a response
+
+`execute_stream` returns a `StreamingResponse` as soon as the status and the headers are there; `into_body` gives the chunks as they arrive. Dropping the body cancels the request.
+
+```rust
+use std::future::poll_fn;
+use std::time::Duration;
+
+use oxbloom_http_client::{HttpClient, HttpClientError, Request};
+
+async fn length(client: &dyn HttpClient) -> Result<usize, HttpClientError> {
+    let request = Request::get("https://api.example.test/events")
+        .idle_timeout(Duration::from_secs(30));
+    let mut body = client.execute_stream(request).await?.into_body();
+    let mut length = 0;
+    while let Some(chunk) = poll_fn(|cx| body.as_mut().poll_next(cx)).await {
+        length += chunk?.len();
+    }
+    Ok(length)
+}
+```
+
+On this path the timeout of the request, or of the client, limits the wait for the headers only. `Request::idle_timeout` limits each wait for the next chunk; the time between two reads of the application does not count. The body limit applies to all bytes together.
+
+`ReqwestClient`, `InterceptedClient`, the configured client of boot and `MockHttpClient` (with `MockResponse::chunks`) can stream. `RetryingClient` forwards the call and never retries it. The default of the trait is `HttpClientError::Unsupported`, so **a wrapper of your own has to implement `execute_stream`**, or nothing can stream through it. `BearerRetryClient` does not.
 
 ## Interceptors
 
@@ -180,7 +206,7 @@ A bean that needs the client injects `Arc<dyn HttpClient>`. The JWKS fetcher can
 - **The retry settings apply only with `retry.max-attempts`.** Setting `retry.initial` alone does nothing. There is no per-request retry override.
 - **Retries multiply the worst-case time**, because every attempt gets the full timeout.
 - **Redirects are off by default.** When they are on, a 307 or 308 to another origin and any redirect from `https` to `http` are not followed; on a followed cross-origin redirect the credential headers are dropped, but other headers are kept.
-- **Buffered bodies only.** A request body and a response body are held in memory; the response limit bounds the second. There is no streaming.
+- **Request bodies are buffered.** They are held in memory, and so is a response body of `execute`; the response limit bounds it. Only `execute_stream` reads a response as it arrives.
 - **The JWKS fetcher built with `with_client` is bounded by the client you give it.** It checks 1 MiB only after the body is buffered, so the real memory bound is the limit of that client.
 - **`MockHttpClient` matches exact URLs and cannot script an error.** Its `on_fn` closure runs while the mock's state lock is held, so the closure must not call the same mock.
 - **No metrics and no request logging yet.** The trace context is carried only by the interceptor `TracePropagation`, which you register yourself.

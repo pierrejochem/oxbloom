@@ -1353,6 +1353,18 @@ Limits and open items: no streaming, tools, structured output, embeddings or hea
 
 Gate numbers at the end of AI 1 (commit `4b13c23`, with `RUSTFLAGS="-D warnings"`, `CARGO_INCREMENTAL=0` and stripped symbols): every `run:` step of CI passes; `cargo test --workspace --all-features` 5610 passed, 0 failed, 170 ignored; `cargo test --workspace` 4594 passed, 0 failed, 46 ignored (counted by summing the `test result` lines, doctests included); `make check-examples` 80 passed, 0 failed; `make test-db` 160 passed, 0 failed. The boot stack probes were not run again.
 
+## AI 2a: chat streaming (done on 2026-12-30)
+
+Delivered on branch `ai-slice2`:
+
+- `oxbloom-http-client`: `HttpClient::execute_stream` with `StreamingResponse`, `ByteStream`, `Request::idle_timeout` and `HttpClientError::Unsupported`; `MockResponse::chunks`.
+- `oxbloom-ai`: `ChatModel::stream` with `ChatStream` and `ChatEvent`, both adapters, the key `stream-idle-timeout`, and `MockChatModel::reply_in_pieces` and `fail_after`.
+- Docs: ADR 0108, the streaming section of the guide chapter, and updates to the HTTP client, status and roadmap chapters, `docs/API.md` and `AGENT.md`. CI already tests both adapter features.
+
+Limits and open items: server-sent events in `oxbloom-web` (AI 2b); no tools, structured output, embeddings or health check; `BearerRetryClient` cannot stream. The two `live_stream_*` tests are ignored and run by hand.
+
+Gate numbers at the end of AI 2a, on toolchain **1.100.1, not the pinned 1.99.1** (which could not be downloaded): the commands under "Verification" in `AGENT.md` with `RUSTFLAGS="-D warnings"`. Code that this slice does not touch fails with 1.100.1 in three ways: the new lint `clippy::needless_bool` in `oxbloom-data`, `unused_must_use` in `oxbloom-boot/tests/failure.rs`, and six compile-failure snapshots. With the two lints allowed, clippy passes and `cargo test --workspace --all-features` has 5669 passed, 6 failed (the snapshots), 172 ignored; `cargo test -p oxbloom-ai --all-features` 165 passed, 0 failed, 4 ignored; `make check-examples` 80 passed, 0 failed. The gates on 1.99.1 are still to run.
+
 ## Recommended order
 
 1. **C2 Configuration v2.** Smallest dependencies, fixes open defects, and every other slice reads config.
@@ -1363,7 +1375,7 @@ Gate numbers at the end of AI 1 (commit `4b13c23`, with `RUSTFLAGS="-D warnings"
 6. **C4 Conditions and auto-configuration** (C4a, the mechanism, and C4b, auto-configuring the existing wiring with property metadata, done).
 7. **C10 Test support** (C10a, the context runner and clock, and C10b, `TestApp`, `TestClient` and slicing, done).
 8. **C7 SSL bundles** (done) and **C8 Availability, info and health** (done), **C9a Tasks and scheduling** (done) and **C9b Retry** (done).
-9. Security Slice 8 (method security, done) and 9 (the HTTP client and module M1, OAuth2 login and the OAuth2 client, done). M2a (metrics, `oxbloom-observability`) and M2b1 (tracing) are done on 2026-12-23, M2b2 (OpenTelemetry export, OTLP) is done on 2026-12-23 as well. M3a (the data core, `oxbloom-data`) and M3b (migrations) are done; M4 (validation, `oxbloom-validation`) is done on 2026-12-23; M5a (Redis and its session store) is done on 2026-12-24 and M5b (the cache) and M6a (AMQP messaging) on 2026-12-25, M6b (background jobs) on 2026-12-26 and M6c (Kafka) on 2026-12-27; slice AI 1 (`oxbloom-ai`, chat) is done on 2026-12-27; next candidates, on the user's request: the later slices of `oxbloom-ai` and the rest of `IDEA.md`.
+9. Security Slice 8 (method security, done) and 9 (the HTTP client and module M1, OAuth2 login and the OAuth2 client, done). M2a (metrics, `oxbloom-observability`) and M2b1 (tracing) are done on 2026-12-23, M2b2 (OpenTelemetry export, OTLP) is done on 2026-12-23 as well. M3a (the data core, `oxbloom-data`) and M3b (migrations) are done; M4 (validation, `oxbloom-validation`) is done on 2026-12-23; M5a (Redis and its session store) is done on 2026-12-24 and M5b (the cache) and M6a (AMQP messaging) on 2026-12-25, M6b (background jobs) on 2026-12-26 and M6c (Kafka) on 2026-12-27; slice AI 1 (`oxbloom-ai`, chat) is done on 2026-12-27 and AI 2a (streaming) on 2026-12-30; next candidates, on the user's request: the later slices of `oxbloom-ai` and the rest of `IDEA.md`.
 10. **C11 Service connections** after the database and queue crates exist.
 
 ## Open questions for the design steps

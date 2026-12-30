@@ -33,6 +33,10 @@ use crate::{AiError, ChatModel, ChatRequest, ChatResponse, ChatStream, ProviderS
 /// that has nothing left. A failed connection, 429 and 503 are retried up to `max-retries`
 /// times; a timeout never is.
 ///
+/// [`stream`](ChatModel::stream) reads server-sent events through the SDK; `timeout` then limits
+/// the wait for the response headers, `stream-idle-timeout` each wait for more data, and
+/// `max-response-bytes` the whole stream. Only opening the stream is retried.
+///
 /// The API version that the SDK uses refuses a request with a `temperature`: it is sent when the
 /// request sets it, and the call then fails with [`AiError::InvalidRequest`].
 ///
@@ -106,8 +110,9 @@ impl AnthropicModel {
     /// redirects, and it must not use a proxy when
     /// [`ProviderSettings::is_loopback`] is true.
     ///
-    /// **`max_response_bytes` of `settings` has no effect here**, because a request cannot carry a
-    /// limit. Set it on the client, with `ClientBuilder::max_body_bytes`.
+    /// **For `chat`, `max_response_bytes` of `settings` has no effect here**, because a request
+    /// cannot carry a limit. Set it on the client, with `ClientBuilder::max_body_bytes`. A stream
+    /// counts its bytes itself, so there it applies.
     ///
     /// With settings that have no key, a key that cannot be a header value or no valid URL, each
     /// call fails with [`AiError::Configuration`].

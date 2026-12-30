@@ -6653,6 +6653,8 @@ use oxbloom_test::{MockHttpClient, MockResponse};
 #[async_trait::async_trait]
 pub trait HttpClient: Send + Sync {
     async fn execute(&self, request: Request) -> Result<Response, HttpClientError>;
+    // Default: `Err(HttpClientError::Unsupported)`.
+    async fn execute_stream(&self, request: Request) -> Result<StreamingResponse, HttpClientError>;
 }
 ```
 
@@ -6686,6 +6688,19 @@ assert_eq!(Request::get("https://x.test/").header("bad name", "v").validate(), E
 let response = Response::new(http::StatusCode::OK, http::HeaderMap::new(), br#"{"n":1}"#.to_vec());
 let value: serde_json::Value = response.json()?;
 assert_eq!(value["n"], 1);
+```
+
+#### `StreamingResponse`: `new`, `status`, `headers`, `into_body`; `ByteStream`
+
+The answer of `execute_stream`: the status and the headers, and the body as a `ByteStream`, a boxed `Stream` of `Result<Bytes, HttpClientError>` whose error is the last item. Dropping it cancels the request. The timeout of the request limits the wait for the headers only; `Request::idle_timeout(Duration)` (read with `idle_timeout_value()`) limits each wait for the next chunk, and the body limit applies to all bytes together. A client that cannot stream returns `HttpClientError::Unsupported`. `RetryingClient` forwards the call without a retry.
+
+```rust
+use oxbloom_http_client::StreamingResponse;
+
+let body = Box::pin(futures_util::stream::empty());
+let response = StreamingResponse::new(http::StatusCode::OK, http::HeaderMap::new(), body);
+assert_eq!(response.status(), http::StatusCode::OK);
+let chunks = response.into_body();
 ```
 
 #### `HttpClientError`
@@ -6769,7 +6784,7 @@ Registers one `Arc<dyn HttpClient>` bean built from `HttpClientSettings`, unless
 
 #### `MockHttpClient` and `MockResponse` (feature `http-client` of `oxbloom-test`)
 
-`MockResponse::status(code)` (panics for an invalid code) with `header(name, value)`, `json(&value)`, `text(&str)` and `bytes(Vec<u8>)`; a `Response` converts into one. `MockHttpClient::new()`, `on(method, url, response) -> &Self`, `on_fn(f) -> &Self`, `requests()`, `request_count()` and `unmatched_requests()` (the requests no rule answered; a test of a failure path should assert it is empty, so a mistyped URL cannot pass a negative test). `on` matches the method and the exact URL, a second `on` for the same pair adds a later answer, answers are served in order and the last repeats. `on_fn` closures and `on` rules are tried in the order they were added, and a closure returns `None` to pass. A request that no rule answers is `Network`. Every valid request is recorded; an invalid one is an error and is not recorded. The closure of `on_fn` runs while the mock's state lock is held, so it must not call the same mock.
+`MockResponse::status(code)` (panics for an invalid code) with `header(name, value)`, `json(&value)`, `text(&str)`, `bytes(Vec<u8>)` and `chunks(Vec<Vec<u8>>)` (`execute_stream` hands them out one by one, `execute` joined); a `Response` converts into one. `MockHttpClient::new()`, `on(method, url, response) -> &Self`, `on_fn(f) -> &Self`, `requests()`, `request_count()` and `unmatched_requests()` (the requests no rule answered; a test of a failure path should assert it is empty, so a mistyped URL cannot pass a negative test). `on` matches the method and the exact URL, a second `on` for the same pair adds a later answer, answers are served in order and the last repeats. `on_fn` closures and `on` rules are tried in the order they were added, and a closure returns `None` to pass. A request that no rule answers is `Network`. Every valid request is recorded; an invalid one is an error and is not recorded. The closure of `on_fn` runs while the mock's state lock is held, so it must not call the same mock.
 
 ```rust
 let mock = Arc::new(MockHttpClient::new());
@@ -8341,7 +8356,7 @@ kafka.close().await;
 
 ### 4.22 `oxbloom-ai`
 
-Chat with large language models (slice AI 1). The guide chapter is [AI models](guide/38-ai.md#ai-models) and the decisions are in [ADR 0107](adr/0107-ai.md). No error, span or `Debug` output holds a prompt, a reply or the key. Rules to remember:
+Chat with large language models (slices AI 1 and AI 2a). The guide chapter is [AI models](guide/38-ai.md#ai-models) and the decisions are in [ADR 0107](adr/0107-ai.md) and [ADR 0108](adr/0108-ai-streaming.md). No error, span or `Debug` output holds a prompt, a reply or the key. Rules to remember:
 
 - A refusal is a successful call with `StopReason::Refusal`, not an error.
 - A call is repeated only after a failed connection, a 429 or a 503. A timed-out call is never repeated, and it may still be billed.
@@ -8402,7 +8417,7 @@ assert_eq!(AiError::Timeout.to_string(), "the call to the provider timed out");
 
 #### `ChatModel`
 
-The trait of a provider: `chat`, and `kind` (default `custom`) and `model` (default `None`) for the span of a call.
+The trait of a provider: `chat`, `stream` (default `AiError::Unsupported`), and `kind` (default `custom`) and `model` (default `None`) for the span of a call.
 
 ```rust
 use async_trait::async_trait;
@@ -8420,6 +8435,20 @@ impl ChatModel for Echo {
 
 assert_eq!(Echo.chat(ChatRequest::user("Hi")).await?.text(), "Hi");
 assert_eq!((Echo.kind(), Echo.model()), ("custom", None));
+```
+
+#### `ChatStream`: `new`, `next`; `ChatEvent`
+
+`ChatModel::stream` returns a `ChatStream` once the provider has accepted the request. Its items are `ChatEvent::Text(String)` pieces, then `ChatEvent::Part(ContentPart)` blocks of one provider, then `ChatEvent::End(ChatResponse)` with the whole answer, or an `AiError`; nothing follows `End` or an error. `next()` reads the next item, and the type implements `futures_core::Stream`. `ChatStream::new(source)` is for a model of your own: a source that stops without `End` gives `Unavailable`. Dropping the stream cancels the request. `Debug` shows no text. The guide section is [Streaming](guide/38-ai.md#streaming).
+
+```rust
+use oxbloom_ai::{AiError, ChatEvent, ChatStream};
+
+let cut_off = [Ok(ChatEvent::Text("Hel".to_owned()))];
+let mut stream = ChatStream::new(futures_util::stream::iter(cut_off));
+assert!(matches!(stream.next().await, Some(Ok(ChatEvent::Text(_)))));
+assert_eq!(stream.next().await, Some(Err(AiError::Unavailable)));
+assert_eq!(stream.next().await, None);
 ```
 
 #### `AiModels`: `new`, `get`, `default_model`, `names`; `NamedChatModel::new`, `DEFAULT_PROVIDER`, `DuplicateName`
@@ -8467,7 +8496,7 @@ builder
 
 #### `AiSettings::from_config`, `ProviderSettings`, `ProviderKind`, `MaxTokensField`, `Effort`, `PROPERTIES` (feature `config`)
 
-The `ai.*` keys as a list of `providers`, `default` first. An error names the key and never the value. `ProviderSettings::config_prefix` is `ai` or `ai.providers.<name>`, and `is_loopback` tells whether the host of `base_url` is `localhost`, a name below `.localhost`, or a loopback or unspecified address, `http` or `https`. It decides about the proxy; plain `http` is allowed for fewer hosts. The keys are listed in the [guide](guide/38-ai.md#configuration).
+The `ai.*` keys as a list of `providers`, `default` first. An error names the key and never the value. `stream_idle_timeout` (60 seconds by default) is the longest wait for more data of a stream. `ProviderSettings::config_prefix` is `ai` or `ai.providers.<name>`, and `is_loopback` tells whether the host of `base_url` is `localhost`, a name below `.localhost`, or a loopback or unspecified address, `http` or `https`. It decides about the proxy; plain `http` is allowed for fewer hosts. The keys are listed in the [guide](guide/38-ai.md#configuration).
 
 ```rust
 use oxbloom_ai::{AiSettings, PROPERTIES, ProviderKind};
@@ -8504,7 +8533,7 @@ match build_model(settings.providers.remove(0), None) {
 
 #### `OpenAiModel` (feature `openai`) and `AnthropicModel` (feature `anthropic`): `new`, `with_client`
 
-The adapters. `new(settings, tls)` builds a client with the timeout and the response limit of the settings, without redirects, and without a proxy when `ProviderSettings::is_loopback` is true. A key that cannot be a header value is `AiError::Configuration`: from `new`, or from each call after `with_client`. `with_client(settings, client)` sends through your own `Arc<dyn HttpClient>`, for example a mock. Key, base URL, model, token limit and retries still come from the settings. Of the HTTP settings, only the timeout still applies: the response limit, the redirects and the proxy are those of the client, so `max_response_bytes` has no effect; set `ClientBuilder::max_body_bytes`. It must not follow redirects, and it must not use a proxy when `ProviderSettings::is_loopback` is true.
+The adapters. `new(settings, tls)` builds a client with the timeout and the response limit of the settings, without redirects, and without a proxy when `ProviderSettings::is_loopback` is true. A key that cannot be a header value is `AiError::Configuration`: from `new`, or from each call after `with_client`. `with_client(settings, client)` sends through your own `Arc<dyn HttpClient>`, for example a mock. Key, base URL, model, token limit and retries still come from the settings. For `chat`, only the timeout of the HTTP settings still applies: the response limit, the redirects and the proxy are those of the client, so `max_response_bytes` has no effect; set `ClientBuilder::max_body_bytes`. `stream` needs a client with `execute_stream`, and there `stream_idle_timeout` and `max_response_bytes` apply too. It must not follow redirects, and it must not use a proxy when `ProviderSettings::is_loopback` is true.
 
 ```rust
 use std::sync::Arc;
@@ -8534,9 +8563,9 @@ use oxbloom_boot::{AiAutoConfiguration, OxbloomApplication};
 let builder = OxbloomApplication::builder().auto_configuration::<AiAutoConfiguration>();
 ```
 
-#### `MockChatModel` (`oxbloom-test`, feature `ai`): `new`, `reply`, `respond`, `fail`, `requests`
+#### `MockChatModel` (`oxbloom-test`, feature `ai`): `new`, `reply`, `reply_in_pieces`, `respond`, `fail`, `fail_after`, `requests`
 
-A `ChatModel` with queued answers that records the requests. Clones share both. A call without a queued answer fails with `Unavailable`.
+A `ChatModel` with queued answers that records the requests. `stream` hands out a queued answer as events: the pieces of `reply_in_pieces`, and after those of `fail_after` the error. Clones share both. A call without a queued answer fails with `Unavailable`.
 
 ```rust
 use oxbloom_ai::{AiError, ChatModel, ChatRequest, ChatResponse, Message, StopReason, Usage};
