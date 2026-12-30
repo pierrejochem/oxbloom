@@ -4,6 +4,7 @@ use http::header;
 
 use crate::catch::{CatchUnwind, panic_response, request_info, strip_for_head};
 use crate::router::HeadBodyStripped;
+use crate::sse::has_event_stream;
 use crate::{
     ErrorAttributes, ErrorRenderer, IntoResponse, Request, RequestInfo, Response, Router, order,
 };
@@ -174,11 +175,14 @@ const BODY_HEADERS: [header::HeaderName; 5] = [
     header::TRANSFER_ENCODING,
 ];
 
-/// Renders a bodiless `res` when it carries [`ErrorAttributes`] or has a 4xx/5xx status. A
+/// An event stream counts as a body. Renders a bodiless `res` when it carries [`ErrorAttributes`] or has a 4xx/5xx status. A
 /// response with a body (also one the router emptied for `HEAD`) is the handler's own answer and
 /// is returned untouched, even when it carries [`ErrorAttributes`].
 fn render_error(renderer: &dyn ErrorRenderer, res: Response, info: &RequestInfo) -> Response {
-    if !res.body().is_empty() || res.extensions().get::<HeadBodyStripped>().is_some() {
+    if !res.body().is_empty()
+        || res.extensions().get::<HeadBodyStripped>().is_some()
+        || has_event_stream(&res)
+    {
         return res;
     }
     let status = res.status();

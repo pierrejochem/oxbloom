@@ -5,6 +5,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::sse::take_event_stream;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Incoming;
@@ -829,10 +830,15 @@ async fn run_guarded(
     req: Request,
 ) -> Response {
     let info = request_info(&req);
-    match CatchUnwind::new(Box::pin(run_pipeline(filters, router, req))).await {
+    let mut res = match CatchUnwind::new(Box::pin(run_pipeline(filters, router, req))).await {
         Ok(res) => res,
         Err(payload) => panic_response(renderer, &*payload, &info),
+    };
+    // `HEAD` has no body, so the source of an event stream is not needed.
+    if info.method == HttpMethod::Head {
+        drop(take_event_stream(&mut res));
     }
+    res
 }
 
 /// The steps both the server and [`App::handle_from`] run once the request is buffered:

@@ -3,14 +3,18 @@
 use std::collections::VecDeque;
 use std::future::poll_fn;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
 use bytes::Bytes;
 use futures_core::Stream;
-use oxbloom_web::{Event, EventStream, EventStreamError, IntoResponse, Sse, take_event_stream};
+use http::{HeaderValue, StatusCode};
+use oxbloom_web::{
+    App, CompressionConfig, CompressionFilter, Event, EventStream, EventStreamError, Filter,
+    HttpMethod, IntoResponse, Next, Request, Response, Route, Sse, take_event_stream,
+};
 
 /// Yields `events`, then ends, stays quiet or panics. Records its drop.
 struct Source {
@@ -149,4 +153,90 @@ async fn a_panic_is_one_error_and_drops_the_source() {
     assert_eq!(error.to_string(), "the event stream broke off");
     assert!(dropped.load(Ordering::SeqCst));
     assert_eq!(next(&mut stream).await, None);
+}
+
+fn app_with(route: Route) -> App {
+    App::new().route(route).expect("a route")
+}
+
+/// A route that answers with one `Sse` whose source records its drop.
+fn events_route(method: HttpMethod, status: StatusCode) -> (Route, Arc<AtomicBool>) {
+    let source = Source::new(vec![Event::data("a")], Then::End);
+    let dropped = Arc::clone(&source.dropped);
+    let source = Arc::new(Mutex::new(Some(source)));
+    let route = Route::new(method, "/events", move |_| {
+        let source = source.lock().unwrap().take().expect("one request");
+        async move { (status, Sse::new(source)) }
+    });
+    (route, dropped)
+}
+
+struct SetHeader;
+
+#[async_trait::async_trait]
+impl Filter for SetHeader {
+    async fn filter(&self, req: Request, next: Next<'_>) -> Response {
+        let mut res = next.run(req).await;
+        res.headers_mut()
+            .insert("x-seen", HeaderValue::from_static("yes"));
+        res
+    }
+}
+
+struct Refuse;
+
+#[async_trait::async_trait]
+impl Filter for Refuse {
+    async fn filter(&self, req: Request, next: Next<'_>) -> Response {
+        drop(next.run(req).await);
+        "refused".into_response()
+    }
+}
+
+#[tokio::test]
+async fn head_keeps_the_headers_and_drops_the_stream() {
+    for route_method in [HttpMethod::Get, HttpMethod::Head] {
+        let (route, dropped) = events_route(route_method, StatusCode::OK);
+        let app = app_with(route);
+        let mut res = app.handle(Request::new(HttpMethod::Head, "/events")).await;
+        assert_eq!(res.headers()["content-type"], "text/event-stream");
+        assert!(take_event_stream(&mut res).is_none());
+        assert!(dropped.load(Ordering::SeqCst));
+    }
+}
+
+#[tokio::test]
+async fn an_error_status_does_not_replace_the_stream() {
+    let (route, _) = events_route(HttpMethod::Get, StatusCode::SERVICE_UNAVAILABLE);
+    let app = app_with(route);
+    let mut res = app.handle(Request::new(HttpMethod::Get, "/events")).await;
+    assert_eq!(res.status(), 503);
+    assert_eq!(res.headers()["content-type"], "text/event-stream");
+    assert!(res.body().is_empty());
+    assert!(take_event_stream(&mut res).is_some());
+}
+
+#[tokio::test]
+async fn filters_that_keep_the_response_keep_the_stream() {
+    let (route, _) = events_route(HttpMethod::Get, StatusCode::OK);
+    let app = app_with(route)
+        .filter(SetHeader)
+        .filter(CompressionFilter::new(CompressionConfig::new().min_size(0)));
+    let mut request = Request::new(HttpMethod::Get, "/events");
+    request
+        .headers
+        .insert("accept-encoding", HeaderValue::from_static("gzip"));
+    let mut res = app.handle(request).await;
+    assert_eq!(res.headers()["x-seen"], "yes");
+    assert!(!res.headers().contains_key("content-encoding"));
+    assert!(take_event_stream(&mut res).is_some());
+}
+
+#[tokio::test]
+async fn a_filter_that_returns_another_response_drops_the_stream() {
+    let (route, dropped) = events_route(HttpMethod::Get, StatusCode::OK);
+    let app = app_with(route).filter(Refuse);
+    let res = app.handle(Request::new(HttpMethod::Get, "/events")).await;
+    assert_eq!(res.body(), "refused");
+    assert!(dropped.load(Ordering::SeqCst));
 }
