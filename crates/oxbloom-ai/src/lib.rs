@@ -63,6 +63,8 @@ mod openai;
 mod retry;
 #[cfg(feature = "config")]
 mod settings;
+#[cfg(feature = "openai")]
+mod sse;
 mod stream;
 
 #[cfg(feature = "anthropic")]

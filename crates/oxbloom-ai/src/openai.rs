@@ -2,23 +2,37 @@
 //!
 //! No `serde_json::Error` and no body leaves this module: both can quote the reply.
 
+use std::collections::VecDeque;
 use std::fmt;
+use std::future::poll_fn;
+use std::mem;
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
-use oxbloom_http_client::{Body, HttpClient, Request, Response};
+use futures_util::stream;
+use http::{HeaderMap, StatusCode};
+use oxbloom_http_client::{
+    Body, ByteStream, HttpClient, HttpClientError, Request, Response, StreamingResponse,
+};
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 use serde_json::{Map, Value, json};
 
 use crate::http::{api_key, provider_client, temperature, transport_error};
 use crate::retry::{Attempt, parse_retry_after, status_error, with_retries};
+use crate::sse::SseParser;
 use crate::{
-    AiError, ChatModel, ChatRequest, ChatResponse, ContentPart, MaxTokensField, Message,
-    ProviderSettings, Role, StopReason, Usage,
+    AiError, ChatEvent, ChatModel, ChatRequest, ChatResponse, ChatStream, ContentPart,
+    MaxTokensField, Message, ProviderSettings, Role, StopReason, Usage,
 };
 
 /// A model behind the OpenAI-compatible chat protocol, of OpenAI or of any server that speaks
 /// it. The `Debug` output shows no configured text.
+///
+/// [`stream`](ChatModel::stream) asks for server-sent events; `timeout` then limits the wait
+/// for the response headers, `stream-idle-timeout` each wait for more data, and
+/// `max-response-bytes` the whole stream. Only opening the stream is retried.
 ///
 /// Only the text of the messages is sent: [`ContentPart::Provider`] blocks are dropped, and so
 /// is a message that has no text left. A failed connection, 429 and 503 are retried up to
@@ -102,7 +116,7 @@ impl OpenAiModel {
 
     /// The request for `chat`, or [`AiError::InvalidRequest`] if no message has any text or
     /// the temperature is not finite, or [`AiError::Configuration`] if the key cannot be sent.
-    fn request(&self, chat: &ChatRequest) -> Result<Request, AiError> {
+    fn request(&self, chat: &ChatRequest, stream: bool) -> Result<Request, AiError> {
         let mut messages: Vec<Value> = chat
             .messages
             .iter()
@@ -137,6 +151,11 @@ impl OpenAiModel {
             body.insert(field.into(), max_tokens.into());
         }
 
+        if stream {
+            body.insert("stream".into(), true.into());
+            body.insert("stream_options".into(), json!({"include_usage": true}));
+        }
+
         let url = format!("{}/chat/completions", self.settings.base_url);
         let mut request = Request::post(url)
             .timeout(self.settings.timeout)
@@ -144,46 +163,88 @@ impl OpenAiModel {
         if let Some(key) = api_key(&self.settings)? {
             request = request.header("authorization", &format!("Bearer {key}"));
         }
+        if stream {
+            request = request.idle_timeout(self.settings.stream_idle_timeout);
+        }
         Ok(request)
     }
 
     /// Sends `request` once. `asked` is the model of the reply that names none.
     async fn attempt(&self, request: Request, asked: &str) -> Attempt<ChatResponse> {
-        let (error, retry, after) = match self.client.execute(request).await {
+        match self.client.execute(request).await {
             Ok(response) if response.status().is_success() => {
-                return Attempt::Done(read_reply(&response, asked));
+                Attempt::Done(read_reply(&response, asked))
             }
-            Ok(response) => {
-                let after = response
-                    .headers()
-                    .get("retry-after")
-                    .and_then(|value| value.to_str().ok())
-                    .and_then(parse_retry_after);
-                let (error, retry) = status_error(response.status().as_u16(), after);
-                (error, retry, after)
-            }
-            Err(error) => {
-                let (error, retry) = transport_error(&error);
-                (error, retry, None)
-            }
-        };
-        if retry {
-            Attempt::Retry { error, after }
-        } else {
-            Attempt::Done(Err(error))
+            Ok(response) => refused(response.status(), response.headers()),
+            Err(error) => failed(&error),
         }
+    }
+
+    /// Sends `request` once and returns as soon as the reply has started.
+    async fn open(&self, request: Request) -> Attempt<StreamingResponse> {
+        match self.client.execute_stream(request).await {
+            Ok(response) if response.status().is_success() => Attempt::Done(Ok(response)),
+            Ok(response) => refused(response.status(), response.headers()),
+            Err(error) => failed(&error),
+        }
+    }
+}
+
+/// The attempt that got a status that is not a success.
+fn refused<T>(status: StatusCode, headers: &HeaderMap) -> Attempt<T> {
+    let after = headers
+        .get("retry-after")
+        .and_then(|value| value.to_str().ok())
+        .and_then(parse_retry_after);
+    let (error, retry) = status_error(status.as_u16(), after);
+    attempt_again(error, retry, after)
+}
+
+/// The attempt that got no response.
+fn failed<T>(error: &HttpClientError) -> Attempt<T> {
+    let (error, retry) = transport_error(error);
+    attempt_again(error, retry, None)
+}
+
+fn attempt_again<T>(error: AiError, retry: bool, after: Option<Duration>) -> Attempt<T> {
+    if retry {
+        Attempt::Retry { error, after }
+    } else {
+        Attempt::Done(Err(error))
     }
 }
 
 #[async_trait]
 impl ChatModel for OpenAiModel {
     async fn chat(&self, chat: ChatRequest) -> Result<ChatResponse, AiError> {
-        let request = self.request(&chat)?;
+        let request = self.request(&chat, false)?;
         let asked = chat.model.as_deref().unwrap_or(&self.settings.model);
         with_retries(self.settings.max_retries, || {
             self.attempt(request.clone(), asked)
         })
         .await
+    }
+
+    async fn stream(&self, chat: ChatRequest) -> Result<ChatStream, AiError> {
+        let request = self.request(&chat, true)?;
+        let response =
+            with_retries(self.settings.max_retries, || self.open(request.clone())).await?;
+        // A proxy page, or a server that ignores `stream`, must not pass for an answer.
+        let is_events = response
+            .headers()
+            .get("content-type")
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.starts_with("text/event-stream"));
+        if !is_events {
+            return Err(AiError::Decode);
+        }
+        let asked = chat.model.unwrap_or_else(|| self.settings.model.clone());
+        let reader = Reader::new(
+            response.into_body(),
+            self.settings.max_response_bytes,
+            asked,
+        );
+        Ok(ChatStream::new(stream::unfold(reader, Reader::next)))
     }
 
     fn kind(&self) -> &str {
@@ -232,18 +293,8 @@ struct ReplyUsage {
 fn read_reply(response: &Response, asked: &str) -> Result<ChatResponse, AiError> {
     let reply: Reply = serde_json::from_slice(response.bytes()).map_err(|_| AiError::Decode)?;
     let choice = reply.choices.into_iter().next().ok_or(AiError::Decode)?;
-    let refused = choice
-        .message
-        .refusal
-        .is_some_and(|refusal| !refusal.is_empty());
-    let stop_reason = match choice.finish_reason.as_deref() {
-        _ if refused => StopReason::Refusal,
-        Some("content_filter") => StopReason::Refusal,
-        Some("stop") => StopReason::End,
-        Some("length") => StopReason::MaxTokens,
-        Some("tool_calls") => StopReason::ToolUse,
-        _ => StopReason::Other,
-    };
+    let refused = is_refusal(choice.message.refusal.as_deref());
+    let stop_reason = stop_reason(choice.finish_reason.as_deref(), refused);
     let content = choice
         .message
         .content
@@ -251,12 +302,7 @@ fn read_reply(response: &Response, asked: &str) -> Result<ChatResponse, AiError>
         .map(ContentPart::Text)
         .into_iter()
         .collect();
-    let usage = reply.usage.map_or_else(Usage::default, |usage| {
-        Usage::new(
-            usage.prompt_tokens.unwrap_or(0),
-            usage.completion_tokens.unwrap_or(0),
-        )
-    });
+    let usage = reply.usage.map_or_else(Usage::default, usage);
     let model = reply
         .model
         .filter(|model| !model.is_empty())
@@ -267,4 +313,164 @@ fn read_reply(response: &Response, asked: &str) -> Result<ChatResponse, AiError>
         usage,
         model,
     ))
+}
+
+fn is_refusal(refusal: Option<&str>) -> bool {
+    refusal.is_some_and(|refusal| !refusal.is_empty())
+}
+
+fn stop_reason(finish_reason: Option<&str>, refused: bool) -> StopReason {
+    match finish_reason {
+        _ if refused => StopReason::Refusal,
+        Some("content_filter") => StopReason::Refusal,
+        Some("stop") => StopReason::End,
+        Some("length") => StopReason::MaxTokens,
+        Some("tool_calls") => StopReason::ToolUse,
+        _ => StopReason::Other,
+    }
+}
+
+fn usage(usage: ReplyUsage) -> Usage {
+    Usage::new(
+        usage.prompt_tokens.unwrap_or(0),
+        usage.completion_tokens.unwrap_or(0),
+    )
+}
+
+/// One event of a streamed reply.
+#[derive(Deserialize)]
+struct Chunk {
+    model: Option<String>,
+    #[serde(default)]
+    choices: Vec<ChunkChoice>,
+    usage: Option<ReplyUsage>,
+    /// Set instead of the rest when the provider fails while it writes.
+    error: Option<IgnoredAny>,
+}
+
+#[derive(Deserialize)]
+struct ChunkChoice {
+    delta: Option<ReplyMessage>,
+    finish_reason: Option<String>,
+}
+
+/// Reads the events of a reply and keeps what the final answer needs.
+struct Reader {
+    /// `None` once the reply is over.
+    body: Option<ByteStream>,
+    parser: SseParser,
+    /// The data of the events that are read but not handled.
+    events: VecDeque<String>,
+    /// What is left of `max-response-bytes`; it bounds the parser and the text as well.
+    left: usize,
+    asked: String,
+    model: Option<String>,
+    text: String,
+    refused: bool,
+    finish_reason: Option<String>,
+    usage: Usage,
+}
+
+impl Reader {
+    fn new(body: ByteStream, max_bytes: usize, asked: String) -> Self {
+        Self {
+            body: Some(body),
+            parser: SseParser::default(),
+            events: VecDeque::new(),
+            left: max_bytes,
+            asked,
+            model: None,
+            text: String::new(),
+            refused: false,
+            finish_reason: None,
+            usage: Usage::default(),
+        }
+    }
+
+    /// The next event of the answer, for [`stream::unfold`].
+    async fn next(mut self) -> Option<(Result<ChatEvent, AiError>, Self)> {
+        loop {
+            while let Some(data) = self.events.pop_front() {
+                if data == "[DONE]" {
+                    let end = self.end();
+                    return Some((end, self));
+                }
+                match self.read(&data) {
+                    Ok(Some(piece)) => return Some((Ok(ChatEvent::Text(piece)), self)),
+                    Ok(None) => {}
+                    Err(error) => return Some((Err(error), self)),
+                }
+            }
+            let body = self.body.as_mut()?;
+            match poll_fn(|cx| body.as_mut().poll_next(cx)).await {
+                Some(Ok(bytes)) => {
+                    let Some(left) = self.left.checked_sub(bytes.len()) else {
+                        return Some((Err(AiError::ResponseTooLarge), self));
+                    };
+                    self.left = left;
+                    self.events.extend(self.parser.push(&bytes));
+                }
+                Some(Err(error)) => {
+                    let (error, _) = transport_error(&error);
+                    return Some((Err(error), self));
+                }
+                None => {
+                    let end = self.end();
+                    return Some((end, self));
+                }
+            }
+        }
+    }
+
+    /// Takes over one event, and returns the piece of text it brought.
+    fn read(&mut self, data: &str) -> Result<Option<String>, AiError> {
+        let chunk: Chunk = serde_json::from_str(data).map_err(|_| AiError::Decode)?;
+        if chunk.error.is_some() {
+            return Err(AiError::Unavailable);
+        }
+        if let Some(model) = chunk.model.filter(|model| !model.is_empty()) {
+            self.model = Some(model);
+        }
+        if let Some(reported) = chunk.usage {
+            self.usage = usage(reported);
+        }
+        let Some(choice) = chunk.choices.into_iter().next() else {
+            return Ok(None);
+        };
+        if choice.finish_reason.is_some() {
+            self.finish_reason = choice.finish_reason;
+        }
+        let Some(delta) = choice.delta else {
+            return Ok(None);
+        };
+        self.refused |= is_refusal(delta.refusal.as_deref());
+        let piece = delta.content.filter(|piece| !piece.is_empty());
+        if let Some(piece) = &piece {
+            self.text.push_str(piece);
+        }
+        Ok(piece)
+    }
+
+    /// The whole answer, or [`AiError::Unavailable`] if the provider never finished it.
+    fn end(&mut self) -> Result<ChatEvent, AiError> {
+        self.body = None;
+        self.events.clear();
+        let finish_reason = self.finish_reason.as_deref().ok_or(AiError::Unavailable)?;
+        let stop_reason = stop_reason(Some(finish_reason), self.refused);
+        let text = mem::take(&mut self.text);
+        let content = (!text.is_empty())
+            .then_some(ContentPart::Text(text))
+            .into_iter()
+            .collect();
+        let model = self
+            .model
+            .take()
+            .unwrap_or_else(|| mem::take(&mut self.asked));
+        Ok(ChatEvent::End(ChatResponse::new(
+            Message::new(Role::Assistant, content),
+            stop_reason,
+            self.usage,
+            model,
+        )))
+    }
 }

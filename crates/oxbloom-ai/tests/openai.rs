@@ -10,11 +10,13 @@ use std::time::Duration;
 use async_trait::async_trait;
 use http::{HeaderMap, HeaderValue, Method, StatusCode};
 use oxbloom_ai::{
-    AiError, AiSettings, ChatModel, ChatRequest, ContentPart, Message, OpenAiModel,
-    ProviderSettings, Role, StopReason, Usage,
+    AiError, AiSettings, ChatEvent, ChatModel, ChatRequest, ChatResponse, ContentPart, Message,
+    OpenAiModel, ProviderSettings, Role, StopReason, Usage,
 };
 use oxbloom_config::{Config, Secret};
-use oxbloom_http_client::{Body, HttpClient, HttpClientError, Request, Response};
+use oxbloom_http_client::{
+    Body, HttpClient, HttpClientError, Request, Response, StreamingResponse,
+};
 use serde_json::{Value, json};
 
 const REPLY: &str = r#"{"model":"served","choices":[{"message":{"role":"assistant","content":"Hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":4}}"#;
@@ -536,4 +538,229 @@ async fn live_openai_chat() {
         .await
         .expect("a reply");
     assert!(!reply.text().is_empty());
+}
+
+// Streaming.
+
+type Chunks = Vec<Result<Vec<u8>, HttpClientError>>;
+
+/// Answers `execute_stream` with the scripted results, in order, and keeps the requests.
+#[derive(Default)]
+struct Streaming {
+    results: Mutex<VecDeque<Result<(u16, &'static str, Chunks), HttpClientError>>>,
+    requests: Mutex<Vec<Request>>,
+}
+
+#[async_trait]
+impl HttpClient for Streaming {
+    async fn execute(&self, _request: Request) -> Result<Response, HttpClientError> {
+        panic!("a stream must not be buffered");
+    }
+
+    async fn execute_stream(&self, request: Request) -> Result<StreamingResponse, HttpClientError> {
+        self.requests.lock().unwrap().push(request);
+        let (status, content_type, chunks) = self
+            .results
+            .lock()
+            .unwrap()
+            .pop_front()
+            .expect("one result per attempt")?;
+        let mut headers = HeaderMap::new();
+        headers.insert("content-type", HeaderValue::from_static(content_type));
+        let chunks = chunks
+            .into_iter()
+            .map(|chunk| chunk.map(bytes::Bytes::from));
+        Ok(StreamingResponse::new(
+            StatusCode::from_u16(status).unwrap(),
+            headers,
+            Box::pin(futures_util::stream::iter(chunks)),
+        ))
+    }
+}
+
+fn streaming(results: Vec<Result<(u16, &'static str, Chunks), HttpClientError>>) -> Arc<Streaming> {
+    Arc::new(Streaming {
+        results: Mutex::new(results.into()),
+        requests: Mutex::default(),
+    })
+}
+
+fn sse(chunks: &[&str]) -> Result<(u16, &'static str, Chunks), HttpClientError> {
+    let chunks = chunks.iter().map(|c| Ok(c.as_bytes().to_vec())).collect();
+    Ok((200, "text/event-stream; charset=utf-8", chunks))
+}
+
+/// One event with a delta and a finish reason, both as JSON.
+fn delta(delta: &str, finish: &str) -> String {
+    format!(
+        "data: {{\"model\":\"served\",\"choices\":[{{\"delta\":{delta},\"finish_reason\":{finish}}}]}}\n\n"
+    )
+}
+
+const DONE: &str = "data: [DONE]\n\n";
+
+async fn events(client: &Arc<Streaming>, lines: &str) -> Vec<Result<ChatEvent, AiError>> {
+    let model = OpenAiModel::with_client(settings(lines), client.clone());
+    let mut stream = model.stream(ChatRequest::user("Hi")).await.expect("stream");
+    let mut events = Vec::new();
+    while let Some(event) = stream.next().await {
+        events.push(event);
+    }
+    events
+}
+
+fn end(events: &[Result<ChatEvent, AiError>]) -> &ChatResponse {
+    match events.last() {
+        Some(Ok(ChatEvent::End(response))) => response,
+        other => panic!("no end: {other:?}"),
+    }
+}
+
+fn text(piece: &str) -> Result<ChatEvent, AiError> {
+    Ok(ChatEvent::Text(piece.to_owned()))
+}
+
+#[tokio::test]
+async fn the_request_asks_for_a_stream_and_usage() {
+    let client = streaming(vec![sse(&[&delta("{}", "\"stop\""), DONE])]);
+    events(&client, "timeout = \"7s\"\nstream-idle-timeout = \"9s\"").await;
+    let requests = client.requests.lock().unwrap();
+    let Body::Json(body) = requests[0].body_ref() else {
+        panic!("the body is not JSON");
+    };
+    assert_eq!(body["stream"], json!(true));
+    assert_eq!(body["stream_options"], json!({"include_usage": true}));
+    assert_eq!(requests[0].timeout_value(), Some(Duration::from_secs(7)));
+    assert_eq!(
+        requests[0].idle_timeout_value(),
+        Some(Duration::from_secs(9))
+    );
+}
+
+#[tokio::test]
+async fn text_pieces_then_end_with_the_whole_message() {
+    let client = streaming(vec![sse(&[
+        &delta("{\"role\":\"assistant\",\"content\":\"\"}", "null"),
+        &delta("{\"content\":\"Hel\"}", "null"),
+        &delta("{\"content\":\"lo\"}", "null"),
+        &delta("{}", "\"stop\""),
+        "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":4}}\n\n",
+        DONE,
+    ])]);
+    let events = events(&client, "").await;
+    assert_eq!(events[..2], [text("Hel"), text("lo")]);
+    assert_eq!(events.len(), 3);
+    let response = end(&events);
+    assert_eq!(response.message, Message::assistant("Hello"));
+    assert_eq!(response.stop_reason, StopReason::End);
+    assert_eq!(response.usage, Usage::new(3, 4));
+    assert_eq!(response.model, "served");
+}
+
+#[tokio::test]
+async fn missing_usage_counts_as_zero_and_finish_reasons_map() {
+    for (finish, stop_reason) in [
+        ("\"length\"", StopReason::MaxTokens),
+        ("\"tool_calls\"", StopReason::ToolUse),
+        ("\"content_filter\"", StopReason::Refusal),
+        ("\"other\"", StopReason::Other),
+    ] {
+        // Without `[DONE]`: the end of the body after a finish reason is enough.
+        let client = streaming(vec![sse(&[&delta("{}", finish)])]);
+        let events = events(&client, "").await;
+        let response = end(&events);
+        assert_eq!(response.stop_reason, stop_reason, "{finish}");
+        assert_eq!(response.usage, Usage::default());
+        assert!(response.message.content.is_empty());
+    }
+
+    let client = streaming(vec![sse(&[
+        &delta("{\"refusal\":\"No.\"}", "null"),
+        &delta("{}", "\"stop\""),
+        DONE,
+    ])]);
+    let events = events(&client, "").await;
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(end(&events).stop_reason, StopReason::Refusal);
+}
+
+#[tokio::test]
+async fn a_stream_without_finish_reason_is_unavailable() {
+    for tail in [DONE, ""] {
+        let client = streaming(vec![sse(&[&delta("{\"content\":\"Hel\"}", "null"), tail])]);
+        let events = events(&client, "").await;
+        assert_eq!(events, [text("Hel"), Err(AiError::Unavailable)], "{tail:?}");
+    }
+}
+
+#[tokio::test]
+async fn an_error_event_is_unavailable_and_shows_no_text() {
+    let client = streaming(vec![sse(&[
+        "data: {\"error\":{\"message\":\"SECRET\"}}\n\n",
+        &delta("{}", "\"stop\""),
+    ])]);
+    let events = events(&client, "").await;
+    assert_eq!(events, [Err(AiError::Unavailable)]);
+}
+
+#[tokio::test]
+async fn an_html_or_json_200_is_a_decode_error_without_the_body() {
+    for content_type in ["text/html", "application/json"] {
+        let chunks = vec![Ok(b"SECRET".to_vec())];
+        let client = streaming(vec![Ok((200, content_type, chunks))]);
+        let model = OpenAiModel::with_client(settings(""), client);
+        let error = model
+            .stream(ChatRequest::user("Hi"))
+            .await
+            .expect_err("not an event stream");
+        assert_eq!(error, AiError::Decode, "{content_type}");
+    }
+    // An event that is not JSON.
+    let client = streaming(vec![sse(&["data: SECRET\n\n"])]);
+    assert_eq!(events(&client, "").await, [Err(AiError::Decode)]);
+}
+
+#[tokio::test]
+async fn an_endless_line_is_too_large() {
+    let chunks = (0..100).map(|_| Ok(vec![b'x'; 64])).collect();
+    let client = streaming(vec![Ok((200, "text/event-stream", chunks))]);
+    let events = events(&client, "max-response-bytes = 1024").await;
+    assert_eq!(events, [Err(AiError::ResponseTooLarge)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_429_while_opening_is_retried() {
+    let client = streaming(vec![
+        Ok((429, "application/json", Vec::new())),
+        Err(HttpClientError::Connect),
+        sse(&[&delta("{}", "\"stop\""), DONE]),
+    ]);
+    end(&events(&client, "").await);
+    assert_eq!(client.requests.lock().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn a_failure_after_the_first_piece_is_not() {
+    let piece = delta("{\"content\":\"Hel\"}", "null").into_bytes();
+    for (failure, error) in [
+        (HttpClientError::Connect, AiError::Unavailable),
+        (HttpClientError::Timeout, AiError::Timeout),
+        (HttpClientError::TooLarge, AiError::ResponseTooLarge),
+    ] {
+        let chunks = vec![Ok(piece.clone()), Err(failure)];
+        let client = streaming(vec![Ok((200, "text/event-stream", chunks))]);
+        assert_eq!(events(&client, "").await, [text("Hel"), Err(error)]);
+        assert_eq!(client.requests.lock().unwrap().len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn a_client_without_streaming_is_unsupported() {
+    let client = Scripted::new(Vec::new());
+    let error = model("", &client)
+        .stream(ChatRequest::user("Hi"))
+        .await
+        .expect_err("no streaming");
+    assert_eq!(error, AiError::Unsupported);
+    assert_eq!(client.calls(), 0);
 }

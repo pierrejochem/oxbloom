@@ -2448,6 +2448,7 @@ version = "0.1.0"
 dependencies = [
  "anthropic",
  "async-trait",
+ "bytes",
  "futures-core",
  "futures-util",
  "http",
