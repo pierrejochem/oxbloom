@@ -69,6 +69,7 @@ pub struct Request {
     headers: HeaderMap,
     body: Body,
     timeout: Option<Duration>,
+    idle_timeout: Option<Duration>,
     invalid: bool,
 }
 
@@ -95,6 +96,7 @@ impl Request {
             headers: HeaderMap::new(),
             body: Body::Empty,
             timeout: None,
+            idle_timeout: None,
             invalid: false,
         }
     }
@@ -299,6 +301,38 @@ impl Request {
     /// ```
     pub fn timeout_value(&self) -> Option<Duration> {
         self.timeout
+    }
+
+    /// Limits each wait for data of a streamed response
+    /// ([`HttpClient::execute_stream`](crate::HttpClient::execute_stream)). The time between two
+    /// reads of the caller does not count.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::Duration;
+    /// use oxbloom_http_client::Request;
+    ///
+    /// let request = Request::get("https://api.example.test/").idle_timeout(Duration::from_secs(60));
+    /// assert_eq!(request.idle_timeout_value(), Some(Duration::from_secs(60)));
+    /// ```
+    #[must_use]
+    pub fn idle_timeout(mut self, timeout: Duration) -> Self {
+        self.idle_timeout = Some(timeout);
+        self
+    }
+
+    /// The limit set with [`idle_timeout`](Self::idle_timeout).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use oxbloom_http_client::Request;
+    ///
+    /// assert_eq!(Request::get("https://api.example.test/").idle_timeout_value(), None);
+    /// ```
+    pub fn idle_timeout_value(&self) -> Option<Duration> {
+        self.idle_timeout
     }
 
     /// Checks that no earlier [`Request::header`] call was given a bad name or value.

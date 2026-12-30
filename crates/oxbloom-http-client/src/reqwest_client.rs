@@ -5,10 +5,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use bytes::Bytes;
+use futures_util::stream::unfold;
 use http::HeaderValue;
 use http::header::CONTENT_TYPE;
 
-use crate::{Body, HttpClient, HttpClientError, Request, Response};
+use crate::{Body, HttpClient, HttpClientError, Request, Response, StreamingResponse};
 
 /// The default total timeout of a request: 10 seconds.
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -302,10 +304,7 @@ impl ClientBuilder {
                 }
             })
         };
-        builder = builder
-            .redirect(redirect)
-            .timeout(self.timeout)
-            .referer(false);
+        builder = builder.redirect(redirect).referer(false);
         if let Some(connect) = self.connect_timeout {
             builder = builder.connect_timeout(connect);
         }
@@ -381,12 +380,11 @@ pub struct ReqwestClient {
 
 impl ReqwestClient {
     /// Sends the request and reads the response within the size limit.
-    async fn send(&self, request: Request, timeout: Duration) -> Result<Response, HttpClientError> {
+    fn builder(&self, request: &Request) -> Result<reqwest::RequestBuilder, HttpClientError> {
         let mut builder = self
             .client
             .request(request.method(), request.url())
-            .headers(request.headers().clone())
-            .timeout(timeout);
+            .headers(request.headers().clone());
         if let Some((bytes, content_type)) = encode(request.body_ref())? {
             if let Some(content_type) = content_type
                 && !request.headers().contains_key(CONTENT_TYPE)
@@ -395,13 +393,28 @@ impl ReqwestClient {
             }
             builder = builder.body(bytes);
         }
-        let mut response = builder.send().await.map_err(|e| self.map_error(e))?;
+        Ok(builder)
+    }
+
+    /// The response, unless it already declares a body over the limit.
+    async fn start(
+        &self,
+        builder: reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response, HttpClientError> {
+        let response = builder.send().await.map_err(|e| self.map_error(e))?;
         if response
             .content_length()
             .is_some_and(|len| len > self.max_body_bytes as u64)
         {
             return Err(HttpClientError::TooLarge);
         }
+        Ok(response)
+    }
+
+    async fn send(&self, request: Request, timeout: Duration) -> Result<Response, HttpClientError> {
+        // reqwest's own timeout, per request: a client-level one would cut a stream.
+        let builder = self.builder(&request)?.timeout(timeout);
+        let mut response = self.start(builder).await?;
         let mut body = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(|e| self.map_error(e))? {
             if body.len() + chunk.len() > self.max_body_bytes {
@@ -416,9 +429,26 @@ impl ReqwestClient {
         ))
     }
 
-    /// Maps a `reqwest` error to fixed text: a timeout, a request that could not be built (for
-    /// example a bad URL), a connection that could not be opened before anything was sent, or
-    /// any other transport failure.
+    /// The next chunk of a streamed body, within `idle`. `received` counts the whole body.
+    async fn next_chunk(
+        &self,
+        response: &mut reqwest::Response,
+        idle: Duration,
+        received: &mut usize,
+    ) -> Result<Option<Bytes>, HttpClientError> {
+        let chunk = tokio::time::timeout(idle, response.chunk())
+            .await
+            .map_err(|_| HttpClientError::Timeout)?
+            .map_err(|e| self.map_error(e))?;
+        if let Some(chunk) = &chunk {
+            *received = received.saturating_add(chunk.len());
+            if *received > self.max_body_bytes {
+                return Err(HttpClientError::TooLarge);
+            }
+        }
+        Ok(chunk)
+    }
+
     fn map_error(&self, error: reqwest::Error) -> HttpClientError {
         if error.is_timeout() {
             HttpClientError::Timeout
@@ -492,6 +522,28 @@ impl HttpClient for ReqwestClient {
         tokio::time::timeout(timeout, self.send(request, timeout))
             .await
             .unwrap_or(Err(HttpClientError::Timeout))
+    }
+
+    async fn execute_stream(&self, request: Request) -> Result<StreamingResponse, HttpClientError> {
+        request.validate()?;
+        let timeout = request.timeout_value().unwrap_or(self.timeout);
+        let idle = request.idle_timeout_value().unwrap_or(self.timeout);
+        let builder = self.builder(&request)?;
+        let response = tokio::time::timeout(timeout, self.start(builder))
+            .await
+            .unwrap_or(Err(HttpClientError::Timeout))?;
+        let status = response.status();
+        let headers = response.headers().clone();
+        let state = Some((self.clone(), response, 0));
+        let body = unfold(state, move |state| async move {
+            let (client, mut response, mut received) = state?;
+            match client.next_chunk(&mut response, idle, &mut received).await {
+                Ok(Some(chunk)) => Some((Ok(chunk), Some((client, response, received)))),
+                Ok(None) => None,
+                Err(error) => Some((Err(error), None)),
+            }
+        });
+        Ok(StreamingResponse::new(status, headers, Box::pin(body)))
     }
 }
 

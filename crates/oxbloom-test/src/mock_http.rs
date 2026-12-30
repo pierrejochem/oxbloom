@@ -3,8 +3,9 @@ use std::fmt;
 use std::sync::Mutex;
 
 use async_trait::async_trait;
+use bytes::Bytes;
 use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
-use oxbloom_http_client::{HttpClient, HttpClientError, Request, Response};
+use oxbloom_http_client::{HttpClient, HttpClientError, Request, Response, StreamingResponse};
 use serde::Serialize;
 
 /// A scripted answer for [`MockHttpClient`], built with a status and then optional headers
@@ -27,6 +28,7 @@ pub struct MockResponse {
     status: StatusCode,
     headers: HeaderMap,
     body: Vec<u8>,
+    chunks: Option<Vec<Vec<u8>>>,
 }
 
 impl MockResponse {
@@ -50,6 +52,7 @@ impl MockResponse {
             status: StatusCode::from_u16(code).expect("a valid HTTP status code"),
             headers: HeaderMap::new(),
             body: Vec::new(),
+            chunks: None,
         }
     }
 
@@ -130,8 +133,34 @@ impl MockResponse {
         self
     }
 
+    /// The body in `chunks`: `execute_stream` hands them out one by one, `execute` joined.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use oxbloom_test::MockResponse;
+    ///
+    /// let response = MockResponse::status(200).chunks(vec![b"data: a\n\n".to_vec()]);
+    /// ```
+    #[must_use]
+    pub fn chunks(mut self, chunks: Vec<Vec<u8>>) -> MockResponse {
+        self.body = chunks.concat();
+        self.chunks = Some(chunks);
+        self
+    }
+
     fn into_response(self) -> Response {
         Response::new(self.status, self.headers, self.body)
+    }
+
+    fn into_streaming(self) -> StreamingResponse {
+        let chunks = self.chunks.unwrap_or_else(|| vec![self.body]);
+        let chunks = chunks
+            .into_iter()
+            .filter(|chunk| !chunk.is_empty())
+            .map(|chunk| Ok(Bytes::from(chunk)));
+        let body = Box::pin(futures_util::stream::iter(chunks));
+        StreamingResponse::new(self.status, self.headers, body)
     }
 }
 
@@ -153,6 +182,7 @@ impl From<Response> for MockResponse {
             status: response.status(),
             headers: response.headers().clone(),
             body: response.bytes().to_vec(),
+            chunks: None,
         }
     }
 }
@@ -172,7 +202,7 @@ enum Rule {
     Exact {
         method: Method,
         url: String,
-        answers: VecDeque<Response>,
+        answers: VecDeque<MockResponse>,
         next: usize,
     },
     Func(Handler),
@@ -268,7 +298,7 @@ impl MockHttpClient {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn on(&self, method: Method, url: &str, response: impl Into<MockResponse>) -> &Self {
-        let response = response.into().into_response();
+        let response = response.into();
         let mut state = self.state();
         let existing = state.rules.iter_mut().find_map(|rule| match rule {
             Rule::Exact {
@@ -402,9 +432,19 @@ impl fmt::Debug for MockHttpClient {
 
 #[async_trait]
 impl HttpClient for MockHttpClient {
+    async fn execute_stream(&self, request: Request) -> Result<StreamingResponse, HttpClientError> {
+        self.answer(request).map(MockResponse::into_streaming)
+    }
+
     /// Validates the request, records it and answers it from the first matching rule, or fails
     /// with [`HttpClientError::Network`].
     async fn execute(&self, request: Request) -> Result<Response, HttpClientError> {
+        self.answer(request).map(MockResponse::into_response)
+    }
+}
+
+impl MockHttpClient {
+    fn answer(&self, request: Request) -> Result<MockResponse, HttpClientError> {
         request.validate()?;
         let mut state = self.state();
         state.requests.push(request.clone());
@@ -425,7 +465,7 @@ impl HttpClient for MockHttpClient {
                 }
                 Rule::Func(f) => {
                     if let Some(response) = f(&request) {
-                        return Ok(response);
+                        return Ok(response.into());
                     }
                 }
                 Rule::Exact { .. } => {}

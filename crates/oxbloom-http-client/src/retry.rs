@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use http::{Method, StatusCode};
 use oxbloom_tasks::RetryPolicy;
 
-use crate::{HttpClient, HttpClientError, Request, Response};
+use crate::{HttpClient, HttpClientError, Request, Response, StreamingResponse};
 
 /// The label of the retry events on target `oxbloom::tasks`.
 const LABEL: &str = "http-client";
@@ -165,6 +165,11 @@ impl HttpClient for RetryingClient {
             Ok(response) | Err(Attempt::Status(response)) => Ok(response),
             Err(Attempt::Failed(error)) => Err(error),
         }
+    }
+
+    /// Forwards once: a stream is not repeated.
+    async fn execute_stream(&self, request: Request) -> Result<StreamingResponse, HttpClientError> {
+        self.inner.execute_stream(request).await
     }
 }
 

@@ -40,6 +40,8 @@ pub enum HttpClientError {
     /// server-controlled redirect whose `Location` is malformed or names a scheme other
     /// than `http` or `https` (for example `ftp:`) also surfaces as this variant.
     InvalidRequest,
+    /// The client cannot stream responses.
+    Unsupported,
 }
 
 impl fmt::Display for HttpClientError {
@@ -53,6 +55,7 @@ impl fmt::Display for HttpClientError {
             Self::Build => "the HTTP client could not be built",
             Self::Decode => "the HTTP response body could not be decoded",
             Self::InvalidRequest => "the HTTP request is not valid",
+            Self::Unsupported => "the HTTP client cannot stream responses",
         })
     }
 }

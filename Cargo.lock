@@ -2573,7 +2573,10 @@ name = "oxbloom-http-client"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "bytes",
  "form_urlencoded",
+ "futures-core",
+ "futures-util",
  "http",
  "oxbloom-config",
  "oxbloom-tasks",
@@ -2760,6 +2763,7 @@ dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
  "bytes",
+ "futures-util",
  "http",
  "http-body-util",
  "hyper",

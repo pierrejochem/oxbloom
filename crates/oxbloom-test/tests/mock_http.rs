@@ -208,3 +208,33 @@ fn debug_shows_counts_and_never_a_url() {
     assert!(!text.contains("hunter2"), "{text}");
     assert!(!format!("{:?}", MockResponse::status(200).text("hunter2")).contains("hunter2"));
 }
+
+#[tokio::test]
+async fn a_streamed_answer_comes_chunk_by_chunk() {
+    let mock = MockHttpClient::new();
+    let url = "https://api.example.test/stream";
+    let chunks = vec![b"one".to_vec(), b"two".to_vec()];
+    mock.on(
+        http::Method::GET,
+        url,
+        MockResponse::status(200).chunks(chunks.clone()),
+    );
+    mock.on(
+        http::Method::GET,
+        "https://api.example.test/plain",
+        MockResponse::status(200).text("whole"),
+    );
+    for (url, expected) in [
+        (url, chunks),
+        ("https://api.example.test/plain", vec![b"whole".to_vec()]),
+    ] {
+        let response = mock.execute_stream(Request::get(url)).await.unwrap();
+        let mut body = response.into_body();
+        let mut got = Vec::new();
+        while let Some(chunk) = std::future::poll_fn(|cx| body.as_mut().poll_next(cx)).await {
+            got.push(chunk.unwrap().to_vec());
+        }
+        assert_eq!(got, expected);
+    }
+    assert_eq!(mock.request_count(), 2);
+}

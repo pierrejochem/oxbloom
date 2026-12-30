@@ -47,6 +47,7 @@ mod response;
 mod retry;
 #[cfg(feature = "config")]
 mod settings;
+mod stream;
 
 pub use client::HttpClient;
 pub use error::HttpClientError;
@@ -59,3 +60,4 @@ pub use response::Response;
 pub use retry::RetryingClient;
 #[cfg(feature = "config")]
 pub use settings::HttpClientSettings;
+pub use stream::{ByteStream, StreamingResponse};

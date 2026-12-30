@@ -29,7 +29,7 @@ logging = ["oxbloom-boot/logging"]
 ai = ["oxbloom-boot/ai", "dep:oxbloom-ai", "dep:async-trait"]
 # `MockHttpClient` and `MockResponse`; `oxbloom-boot/http-client` lets `ContextRunner` and `TestApp::full`
 # run `HttpClientAutoConfiguration`.
-http-client = ["oxbloom-boot/http-client", "dep:oxbloom-http-client", "dep:async-trait", "dep:http", "dep:serde", "dep:serde_json"]
+http-client = ["oxbloom-boot/http-client", "dep:oxbloom-http-client", "dep:async-trait", "dep:http", "dep:serde", "dep:serde_json", "dep:bytes", "dep:futures-util"]
 # `FakeProvider`: an OpenID Connect provider over `MockHttpClient` that signs id tokens with an
 # ES256 key generated at construction (`aws-lc-rs`, no `ring`).
 oauth2 = ["http-client", "dep:jsonwebtoken", "dep:aws-lc-rs", "dep:base64"]
@@ -52,6 +52,7 @@ amqp = ["dep:lapin", "dep:oxbloom-messaging", "oxbloom-messaging/amqp", "oxbloom
 kafka = ["dep:rdkafka", "dep:oxbloom-messaging", "oxbloom-messaging/kafka", "oxbloom-boot/kafka"]
 
 [dependencies]
+futures-util = { version = "0.3", default-features = false, optional = true }
 # The ES256 key pair of `FakeProvider` (feature `oauth2`); `aws-lc-sys` only, no `ring`.
 aws-lc-rs = { version = "1.18.2", default-features = false, features = ["aws-lc-sys"], optional = true }
 async-trait = { version = "0.1.92", optional = true }

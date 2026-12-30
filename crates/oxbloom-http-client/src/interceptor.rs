@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use crate::{HttpClient, HttpClientError, Request, Response};
+use crate::{HttpClient, HttpClientError, Request, Response, StreamingResponse};
 
 /// A hook that runs before a request is sent and may change it, for example to add an
 /// `Authorization` header.
@@ -155,15 +155,29 @@ impl fmt::Debug for InterceptedClient {
     }
 }
 
+impl InterceptedClient {
+    async fn intercept(&self, request: &mut Request) -> Result<(), HttpClientError> {
+        request.validate()?;
+        for interceptor in &self.interceptors {
+            interceptor.before(request).await?;
+        }
+        request.validate()
+    }
+}
+
 #[async_trait]
 impl HttpClient for InterceptedClient {
     async fn execute(&self, mut request: Request) -> Result<Response, HttpClientError> {
-        request.validate()?;
-        for interceptor in &self.interceptors {
-            interceptor.before(&mut request).await?;
-        }
-        request.validate()?;
+        self.intercept(&mut request).await?;
         self.inner.execute(request).await
+    }
+
+    async fn execute_stream(
+        &self,
+        mut request: Request,
+    ) -> Result<StreamingResponse, HttpClientError> {
+        self.intercept(&mut request).await?;
+        self.inner.execute_stream(request).await
     }
 }
 
@@ -303,5 +317,39 @@ mod tests {
             .unwrap_err();
         assert_eq!(error, HttpClientError::Build);
         assert!(log.lock().unwrap().is_empty());
+    }
+
+    struct Streaming;
+
+    #[async_trait::async_trait]
+    impl HttpClient for Streaming {
+        async fn execute(&self, _: Request) -> Result<Response, HttpClientError> {
+            Err(HttpClientError::Build)
+        }
+
+        async fn execute_stream(
+            &self,
+            request: Request,
+        ) -> Result<crate::StreamingResponse, HttpClientError> {
+            let mut headers = http::HeaderMap::new();
+            headers.insert("x-order", request.headers()["x-order"].clone());
+            Ok(crate::StreamingResponse::new(
+                http::StatusCode::OK,
+                headers,
+                Box::pin(futures_util::stream::empty()),
+            ))
+        }
+    }
+
+    #[tokio::test]
+    async fn interceptors_run_for_a_stream_too() {
+        let client = InterceptedClient::new(Arc::new(Streaming))
+            .with(Arc::new(Append("a", false)))
+            .with(Arc::new(Append("b", false)));
+        let response = client
+            .execute_stream(Request::get("https://api.example.test/"))
+            .await
+            .unwrap();
+        assert_eq!(response.headers()["x-order"], "ab");
     }
 }

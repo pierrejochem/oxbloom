@@ -5,7 +5,9 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use oxbloom_config::{Config, ConfigError};
 use oxbloom_di::{Conditions, Configuration, ContainerBuilder, DiError, component};
-use oxbloom_http_client::{HttpClient, HttpClientError, HttpClientSettings, Request, Response};
+use oxbloom_http_client::{
+    HttpClient, HttpClientError, HttpClientSettings, Request, Response, StreamingResponse,
+};
 #[cfg(feature = "ssl")]
 use oxbloom_ssl::SslBundles;
 
@@ -100,6 +102,10 @@ impl std::fmt::Debug for ConfiguredClient {
 impl HttpClient for ConfiguredClient {
     async fn execute(&self, request: Request) -> Result<Response, HttpClientError> {
         self.0.execute(request).await
+    }
+
+    async fn execute_stream(&self, request: Request) -> Result<StreamingResponse, HttpClientError> {
+        self.0.execute_stream(request).await
     }
 }
 
