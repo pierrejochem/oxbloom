@@ -544,10 +544,13 @@ async fn live_openai_chat() {
 
 type Chunks = Vec<Result<Vec<u8>, HttpClientError>>;
 
+/// The status, content type and body of a reply.
+type Opened = Result<(u16, &'static str, Chunks), HttpClientError>;
+
 /// Answers `execute_stream` with the scripted results, in order, and keeps the requests.
 #[derive(Default)]
 struct Streaming {
-    results: Mutex<VecDeque<Result<(u16, &'static str, Chunks), HttpClientError>>>,
+    results: Mutex<VecDeque<Opened>>,
     requests: Mutex<Vec<Request>>,
 }
 
@@ -578,14 +581,14 @@ impl HttpClient for Streaming {
     }
 }
 
-fn streaming(results: Vec<Result<(u16, &'static str, Chunks), HttpClientError>>) -> Arc<Streaming> {
+fn streaming(results: Vec<Opened>) -> Arc<Streaming> {
     Arc::new(Streaming {
         results: Mutex::new(results.into()),
         requests: Mutex::default(),
     })
 }
 
-fn sse(chunks: &[&str]) -> Result<(u16, &'static str, Chunks), HttpClientError> {
+fn sse(chunks: &[&str]) -> Opened {
     let chunks = chunks.iter().map(|c| Ok(c.as_bytes().to_vec())).collect();
     Ok((200, "text/event-stream; charset=utf-8", chunks))
 }
