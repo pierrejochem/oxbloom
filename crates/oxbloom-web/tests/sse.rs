@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 use std::future::poll_fn;
+use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -15,6 +16,10 @@ use oxbloom_web::{
     App, CompressionConfig, CompressionFilter, Event, EventStream, EventStreamError, Filter,
     HttpMethod, IntoResponse, Next, Request, Response, Route, Sse, take_event_stream,
 };
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
 
 /// Yields `events`, then ends, stays quiet or panics. Records its drop.
 struct Source {
@@ -28,6 +33,8 @@ enum Then {
     End,
     Quiet,
     Panic,
+    /// Is pending once, so that the server writes what it has, then panics.
+    PauseThenPanic,
 }
 
 impl Source {
@@ -43,13 +50,18 @@ impl Source {
 impl Stream for Source {
     type Item = Event;
 
-    fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Event>> {
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Event>> {
         match self.events.pop_front() {
             Some(event) => Poll::Ready(Some(event)),
             None => match self.then {
                 Then::End => Poll::Ready(None),
                 Then::Quiet => Poll::Pending,
                 Then::Panic => panic!("SECRET"),
+                Then::PauseThenPanic => {
+                    self.then = Then::Panic;
+                    cx.waker().wake_by_ref();
+                    Poll::Pending
+                }
             },
         }
     }
@@ -239,4 +251,117 @@ async fn a_filter_that_returns_another_response_drops_the_stream() {
     let res = app.handle(Request::new(HttpMethod::Get, "/events")).await;
     assert_eq!(res.body(), "refused");
     assert!(dropped.load(Ordering::SeqCst));
+}
+
+/// Serves `app` until the returned sender fires or is dropped.
+async fn serve(app: App) -> (SocketAddr, oneshot::Sender<()>, JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (stop, stopped) = oneshot::channel();
+    let server = tokio::spawn(async move {
+        app.serve(listener, async {
+            let _ = stopped.await;
+        })
+        .await
+        .unwrap();
+    });
+    (addr, stop, server)
+}
+
+/// A server with one endpoint that answers with `source`, and a client that asked for it.
+async fn open(
+    source: Source,
+    keep_alive: Duration,
+) -> (TcpStream, oneshot::Sender<()>, JoinHandle<()>) {
+    let source = Arc::new(Mutex::new(Some(source)));
+    let route = Route::new(HttpMethod::Get, "/events", move |_| {
+        let source = source.lock().unwrap().take().expect("one request");
+        async move { Sse::new(source).keep_alive(keep_alive) }
+    });
+    let (addr, stop, server) = serve(app_with(route)).await;
+    let mut client = TcpStream::connect(addr).await.unwrap();
+    client
+        .write_all(b"GET /events HTTP/1.1\r\nHost: t\r\n\r\n")
+        .await
+        .unwrap();
+    (client, stop, server)
+}
+
+/// Reads until the answer holds `wanted`.
+async fn read_until(client: &mut TcpStream, wanted: &str) -> String {
+    let mut answer = Vec::new();
+    let read = async {
+        let mut chunk = [0; 1024];
+        while !String::from_utf8_lossy(&answer).contains(wanted) {
+            let length = client.read(&mut chunk).await.unwrap();
+            assert_ne!(length, 0, "closed early");
+            answer.extend_from_slice(&chunk[..length]);
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), read)
+        .await
+        .expect("no answer within 5 seconds");
+    String::from_utf8_lossy(&answer).into_owned()
+}
+
+/// The rest of the answer, however the connection ends.
+async fn read_rest(client: &mut TcpStream) -> String {
+    let mut rest = Vec::new();
+    let read = tokio::time::timeout(Duration::from_secs(5), client.read_to_end(&mut rest));
+    let _ = read.await.expect("not closed within 5 seconds");
+    String::from_utf8_lossy(&rest).into_owned()
+}
+
+#[tokio::test]
+async fn an_event_arrives_while_the_source_is_open() {
+    let source = Source::new(vec![Event::data("a")], Then::Quiet);
+    let (mut client, _stop, _server) = open(source, Duration::from_secs(60)).await;
+    let answer = read_until(&mut client, "data: a\n\n").await;
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert!(
+        answer.contains("content-type: text/event-stream"),
+        "{answer}"
+    );
+}
+
+#[tokio::test]
+async fn the_source_is_dropped_when_the_client_leaves() {
+    let source = Source::new(vec![Event::data("a")], Then::Quiet);
+    let dropped = Arc::clone(&source.dropped);
+    let (mut client, _stop, _server) = open(source, Duration::from_millis(50)).await;
+    read_until(&mut client, "data: a\n\n").await;
+    drop(client);
+    let gone = async {
+        while !dropped.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), gone)
+        .await
+        .expect("the source was not dropped");
+}
+
+#[tokio::test]
+async fn shutdown_ends_open_streams() {
+    let source = Source::new(vec![Event::data("a")], Then::Quiet);
+    let dropped = Arc::clone(&source.dropped);
+    let (mut client, stop, server) = open(source, Duration::from_secs(60)).await;
+    read_until(&mut client, "data: a\n\n").await;
+    stop.send(()).unwrap();
+    tokio::time::timeout(Duration::from_secs(2), server)
+        .await
+        .expect("shutdown waited for the stream")
+        .unwrap();
+    assert!(read_rest(&mut client).await.ends_with("0\r\n\r\n"));
+    assert!(dropped.load(Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn a_panic_breaks_the_answer_off() {
+    let source = Source::new(vec![Event::data("a")], Then::PauseThenPanic);
+    let (mut client, _stop, _server) = open(source, Duration::from_secs(60)).await;
+    let mut answer = read_until(&mut client, "data: a\n\n").await;
+    answer.push_str(&read_rest(&mut client).await);
+    assert!(!answer.ends_with("0\r\n\r\n"), "{answer}");
+    assert!(!answer.contains("SECRET"), "{answer}");
 }

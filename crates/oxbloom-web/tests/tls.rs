@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use oxbloom_core::HttpMethod;
-use oxbloom_web::{App, ForwardStrategy, ForwardedConfig, Route, TrustedProxies};
+use oxbloom_web::{App, Event, ForwardStrategy, ForwardedConfig, Route, Sse, TrustedProxies};
 use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName};
 use rustls::{ClientConfig, RootCertStore, ServerConfig};
@@ -152,6 +152,22 @@ async fn tls_request_gets_a_response() {
     tls.write_all(get("/hello", "").as_bytes()).await.unwrap();
     assert!(read_all(tls).await.starts_with("HTTP/1.1 200"));
 
+    srv.stop_within(Duration::from_secs(5)).await;
+}
+
+#[tokio::test]
+async fn an_event_stream_is_sent_over_tls() {
+    let pki = Pki::new();
+    let app = App::new()
+        .route(Route::new(HttpMethod::Get, "/events", |_| async {
+            Sse::new(futures_util::stream::iter([Event::data("a")]))
+        }))
+        .unwrap();
+    let srv = TestServer::start(app, pki.acceptor.clone()).await;
+    let mut tls = pki.connect(srv.addr, &[b"http/1.1"]).await.unwrap();
+    tls.write_all(get("/events", "").as_bytes()).await.unwrap();
+    let res = read_all(tls).await;
+    assert!(res.contains("data: a\n\n"), "{res}");
     srv.stop_within(Duration::from_secs(5)).await;
 }
 

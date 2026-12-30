@@ -2,18 +2,23 @@ use std::convert::Infallible;
 use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
 use crate::sse::take_event_stream;
+use crate::{EventStream, EventStreamError};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Incoming;
+use hyper::body::{Body, Frame, SizeHint};
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::server::graceful::GracefulShutdown;
 use oxbloom_core::HttpMethod;
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::watch;
 use tokio::task::JoinSet;
 
 use crate::catch::{CatchUnwind, panic_response, request_info};
@@ -689,7 +694,7 @@ impl App {
             .header_read_timeout(self.header_read_timeout);
         // Tells connections still opening their stream (a TLS handshake) to give up, so they do
         // not hold the graceful shutdown open: they have no request in flight yet.
-        let (stopping, stop) = tokio::sync::watch::channel(());
+        let (stopping, stop) = watch::channel(());
         // Connection tasks live in this set, so they can be aborted when the shutdown timeout
         // expires; dropping the set aborts every task still in it.
         let mut conns = JoinSet::new();
@@ -705,13 +710,16 @@ impl App {
                 () = &mut shutdown => break,
             };
             let pipeline = Arc::clone(&pipeline);
+            // Ends the event streams of this connection when shutdown starts.
+            let ending = stop.clone();
             let svc = service_fn(move |req| {
                 let pipeline = Arc::clone(&pipeline);
+                let ending = ending.clone();
                 async move {
                     let (filters, router, renderer, forwarded) = &*pipeline;
                     let client = resolve_client(peer, req.headers(), forwarded, T::SCHEME);
                     let res = dispatch(filters, router, &**renderer, req, max_body, client).await;
-                    Ok::<_, Infallible>(res)
+                    Ok::<_, Infallible>(to_hyper(res, ending))
                 }
             });
             // Taken now, before any later shutdown signal, so a connection whose stream opens
@@ -878,7 +886,7 @@ async fn dispatch(
     req: hyper::Request<Incoming>,
     max_body: usize,
     client: ClientInfo,
-) -> hyper::Response<Full<Bytes>> {
+) -> Response {
     let (parts, body) = req.into_parts();
     let (body, too_large) = match Limited::new(body, max_body).collect().await {
         Ok(b) => (b.to_bytes(), false),
@@ -888,12 +896,74 @@ async fn dispatch(
     request.query = parts.uri.query().map(str::to_owned);
     request.headers = parts.headers;
     request.body = body;
-    let res = run_request(filters, router, renderer, request, Some(client), too_large).await;
-    to_hyper(res)
+    run_request(filters, router, renderer, request, Some(client), too_large).await
 }
 
-fn to_hyper(res: Response) -> hyper::Response<Full<Bytes>> {
-    res.map(Full::new)
+fn to_hyper(mut res: Response, mut stop: watch::Receiver<()>) -> hyper::Response<ServerBody> {
+    match take_event_stream(&mut res) {
+        Some(events) => res.map(|_| ServerBody::Events {
+            events: Some(events),
+            stop: Box::pin(async move {
+                let _ = stop.changed().await;
+            }),
+        }),
+        None => res.map(|body| ServerBody::Whole(Full::new(body))),
+    }
+}
+
+/// What the server sends: the body of a response, or its event stream.
+enum ServerBody {
+    Whole(Full<Bytes>),
+    Events {
+        /// `None` once the stream has ended.
+        events: Option<EventStream>,
+        /// Completes when shutdown starts.
+        stop: Pin<Box<dyn Future<Output = ()> + Send>>,
+    },
+}
+
+impl Body for ServerBody {
+    type Data = Bytes;
+    type Error = EventStreamError;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, EventStreamError>>> {
+        match self.get_mut() {
+            Self::Whole(body) => Pin::new(body)
+                .poll_frame(cx)
+                .map_err(|never| match never {}),
+            Self::Events { events, stop } => {
+                let Some(stream) = events else {
+                    return Poll::Ready(None);
+                };
+                if stop.as_mut().poll(cx).is_ready() {
+                    *events = None;
+                    return Poll::Ready(None);
+                }
+                let item = ready!(stream.as_mut().poll_next(cx));
+                if !matches!(item, Some(Ok(_))) {
+                    *events = None;
+                }
+                Poll::Ready(item.map(|chunk| chunk.map(Frame::data)))
+            }
+        }
+    }
+
+    fn is_end_stream(&self) -> bool {
+        match self {
+            Self::Whole(body) => body.is_end_stream(),
+            Self::Events { events, .. } => events.is_none(),
+        }
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        match self {
+            Self::Whole(body) => body.size_hint(),
+            Self::Events { .. } => SizeHint::default(),
+        }
+    }
 }
 
 /// Failure wiring a controller from the container into the app.
