@@ -36,7 +36,8 @@ oxbloom-http-client = { version = "0.1.0", path = "../oxbloom-http-client", defa
 rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"], optional = true }
 serde = { version = "1.0.229", features = ["derive"] }
 # The value of a provider-specific content part and the wire format of the adapters.
-serde_json = "1.0.154"
+# `preserve_order`: a model writes the fields of a schema in the order it reads them in.
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
 # The timer of the retry loop.
 tokio = { version = "1.54.1", features = ["time"], optional = true }
 # The span of each call, and the silence around the Anthropic SDK.

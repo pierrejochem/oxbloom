@@ -1044,3 +1044,23 @@ async fn arguments_count_against_the_response_limit() {
     let events = events(&client, "max-response-bytes = 1024").await;
     assert_eq!(events, [Err(AiError::ResponseTooLarge)]);
 }
+
+#[tokio::test]
+async fn calls_that_share_an_index_are_told_apart_by_their_ids() {
+    let client = streaming(vec![sse(&[
+        &fragments(json!([first(0, "c1", "")])),
+        &fragments(json!([first(0, "c2", "{\"name\":")])),
+        &fragments(json!([more(0, "\"Kiel\"}")])),
+        &delta("{}", "\"tool_calls\""),
+    ])]);
+    let events = events(&client, "").await;
+    assert_eq!(events.len(), 3, "{events:?}");
+    let calls: Vec<_> = end(&events).tool_calls().collect();
+    assert_eq!(
+        calls,
+        [
+            &ToolCall::new("c1", "weather", json!({})),
+            &ToolCall::new("c2", "weather", json!({"name": "Kiel"})),
+        ]
+    );
+}

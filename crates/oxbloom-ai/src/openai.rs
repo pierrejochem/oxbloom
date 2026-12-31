@@ -477,8 +477,9 @@ struct Reader {
     refused: bool,
     finish_reason: Option<String>,
     usage: Usage,
-    /// The tool calls as far as they have arrived, by index.
-    calls: BTreeMap<u64, Partial>,
+    /// The tool calls as far as they have arrived, by index and then in the order in which the
+    /// calls of one index started.
+    calls: BTreeMap<(u64, usize), Partial>,
     /// What is left to give once the reply is over.
     last: VecDeque<Result<ChatEvent, AiError>>,
 }
@@ -576,18 +577,23 @@ impl Reader {
         Ok(piece)
     }
 
-    /// Adds one fragment to its call. A server that gives no index starts a call with an id of
-    /// its own.
+    /// Adds one fragment to its call. A fragment with an id of its own starts a new call, also
+    /// when the server gives no index or repeats one.
     fn collect(&mut self, call: ReplyCall) {
         let id = call.id.filter(|id| !id.is_empty());
-        let index = call
-            .index
-            .unwrap_or_else(|| match self.calls.last_key_value() {
-                Some((&index, last)) if id.is_some() && last.id != id => index.saturating_add(1),
-                Some((&index, _)) => index,
-                None => 0,
-            });
-        let partial = self.calls.entry(index).or_default();
+        let last_index = self.calls.last_key_value().map(|((index, _), _)| *index);
+        let index = call.index.or(last_index).unwrap_or(0);
+        let at_index = || self.calls.range((index, 0)..=(index, usize::MAX));
+        let same = at_index().find(|(_, partial)| id.is_some() && partial.id == id);
+        let key = match (same, at_index().next_back()) {
+            (Some((&key, _)), _) => key,
+            (None, Some((&(_, nth), last))) if id.is_some() && last.id.is_some() => {
+                (index, nth + 1)
+            }
+            (None, Some((&key, _))) => key,
+            (None, None) => (index, 0),
+        };
+        let partial = self.calls.entry(key).or_default();
         if id.is_some() {
             partial.id = id;
         }

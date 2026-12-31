@@ -224,3 +224,21 @@ struct B {
 fn recursion_through_another_type_panics() {
     A::schema();
 }
+
+#[test]
+fn properties_keep_the_order_of_the_fields() {
+    // A model writes the fields in this order, so "reasoning before answer" has to stay.
+    #[derive(Schema)]
+    #[allow(dead_code)]
+    struct Ordered {
+        reasoning: String,
+        answer: String,
+        also: bool,
+    }
+    let text = serde_json::to_string(&Ordered::schema()["properties"]).unwrap();
+    let at = |name: &str| text.find(name).unwrap();
+    assert!(
+        at("reasoning") < at("answer") && at("answer") < at("also"),
+        "{text}"
+    );
+}

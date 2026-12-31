@@ -14,6 +14,8 @@ This record covers slice AI 3a: tool calls and structured output. A `#[tool]` at
 
 **An own derive for the schema.** `#[derive(Schema)]` lives in `oxbloom-macros` and implements `oxbloom_ai::Schema`. It covers structs with named fields, enums with unit variants, `bool`, `String`, the integers up to 64 bit, `f32`, `f64`, `Vec` and `Option`. It follows the `serde` attributes `rename` and `rename_all` and accepts `default`, `alias` and `deny_unknown_fields`. **Anything else is a compile error**, because a schema that says something other than what `serde` parses is worse than none. An object requires every field and allows no other, and an `Option` field may be `null`, which is the one form that the strict modes of both providers take.
 
+**A schema keeps the order of the fields.** A model writes the fields of an answer in the order of the schema, so a struct that asks for the reasoning before the answer has to stay that way. `oxbloom-ai` therefore turns on the feature `preserve_order` of `serde_json`, which the `anthropic` feature already did.
+
 **The messages carry calls and results.** `ContentPart::ToolUse` and `ContentPart::ToolResult` are new parts. A call is accepted back only in an assistant message and a result only in a user message. The provider blocks that may be echoed to Anthropic stay the three of ADR 0107.
 
 **Nothing is run.** A reply with a call has `StopReason::ToolUse`, and the application decides what to do. A name and its arguments come from the model and are untrusted input.
@@ -31,6 +33,7 @@ Good:
 
 Bad:
 
+- `preserve_order` holds for the whole application, also without the `anthropic` feature.
 - The derive knows few types. There are no maps, tuples, enums with data or limits on numbers and lengths.
 - The derive has to follow `serde` by hand.
 - A compatible server may ignore the schema; the reply then fails to parse.
