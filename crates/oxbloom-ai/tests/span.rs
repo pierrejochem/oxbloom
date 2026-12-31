@@ -9,14 +9,33 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use oxbloom_ai::{
-    AiError, AiModels, ChatEvent, ChatModel, ChatRequest, ChatResponse, ChatStream, Message,
-    NamedChatModel, Role, StopReason, Usage,
+    AiError, AiModels, ChatEvent, ChatModel, ChatRequest, ChatResponse, ChatStream, ContentPart,
+    Message, NamedChatModel, Role, Schema, StopReason, ToolCall, ToolResult, ToolSpec, Usage,
 };
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Subscriber};
 use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
 use tracing_subscriber::registry::LookupSpan;
+
+#[derive(Schema)]
+#[allow(dead_code)]
+struct Lookup {
+    /// s3cret-schema
+    query: String,
+}
+
+/// A reply with a text and a tool call.
+fn answer_with_a_call() -> Message {
+    let call = ToolCall::new("t1", "lookup", serde_json::json!({"query": "s3cret-args"}));
+    Message::new(
+        Role::Assistant,
+        vec![
+            ContentPart::Text("s3cret-reply".into()),
+            ContentPart::ToolUse(call),
+        ],
+    )
+}
 
 struct Scripted {
     model: Option<&'static str>,
@@ -30,7 +49,7 @@ impl ChatModel for Scripted {
         tokio::time::sleep(Duration::from_millis(20)).await;
         let model = self.reply.clone()?;
         Ok(ChatResponse::new(
-            Message::assistant("s3cret-reply"),
+            answer_with_a_call(),
             StopReason::MaxTokens,
             Usage::new(11, 22),
             model,
@@ -40,7 +59,7 @@ impl ChatModel for Scripted {
     async fn stream(&self, _request: ChatRequest) -> Result<ChatStream, AiError> {
         let model = self.reply.clone()?;
         let end = ChatResponse::new(
-            Message::assistant("s3cret-reply"),
+            answer_with_a_call(),
             StopReason::End,
             Usage::new(3, 4),
             model,
@@ -139,7 +158,16 @@ async fn each_call_gets_a_span_without_content() {
         scripted("c", Some("configured"), Err(AiError::Timeout)),
     ])
     .unwrap();
-    let request = || ChatRequest::user("s3cret-prompt").system("s3cret-system");
+    let request = || {
+        ChatRequest::user("s3cret-prompt")
+            .system("s3cret-system")
+            .tool(ToolSpec::new::<Lookup>("lookup", "s3cret-description"))
+            .message(answer_with_a_call())
+            .message(Message::tool_results([ToolResult::new(
+                "t1",
+                "s3cret-result",
+            )]))
+    };
 
     let response = models.get("a").unwrap().chat(request()).await.unwrap();
     assert_eq!(response.message.role, Role::Assistant);

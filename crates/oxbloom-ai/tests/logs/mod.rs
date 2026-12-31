@@ -11,7 +11,8 @@ use async_trait::async_trait;
 use futures_util::StreamExt as _;
 use http::{HeaderMap, StatusCode};
 use oxbloom_ai::{
-    AiError, AiModels, AiSettings, AnthropicModel, ChatEvent, ChatRequest, NamedChatModel,
+    AiError, AiModels, AiSettings, AnthropicModel, ChatEvent, ChatRequest, ContentPart, Message,
+    NamedChatModel, Role, Schema, ToolCall, ToolResult, ToolSpec,
 };
 use oxbloom_config::Config;
 use oxbloom_http_client::{HttpClient, HttpClientError, Request, Response, StreamingResponse};
@@ -22,8 +23,30 @@ pub const REPLY: &str = "REPLY-MARKER";
 pub const PATH: &str = "PATH-MARKER";
 pub const HOST: &str = "host-marker.example";
 pub const KEY: &str = "KEY-MARKER";
+/// In the descriptions, arguments and results of tools.
+pub const TOOL: &str = "TOOL-MARKER";
 /// The SDK warns about this deprecated model.
 pub const MODEL: &str = "claude-opus-4-5";
+
+#[derive(Schema)]
+#[allow(dead_code)]
+struct Lookup {
+    /// TOOL-MARKER
+    query: String,
+}
+
+/// A request that offers a tool and sends an earlier call and its result.
+fn request() -> ChatRequest {
+    let call = ToolCall::new("t0", "lookup", json!({"query": TOOL}));
+    ChatRequest::user(PROMPT)
+        .system(PROMPT)
+        .tool(ToolSpec::new::<Lookup>("lookup", TOOL))
+        .message(Message::new(
+            Role::Assistant,
+            vec![ContentPart::ToolUse(call)],
+        ))
+        .message(Message::tool_results([ToolResult::new("t0", TOOL)]))
+}
 
 /// Fails with every line that comes from the SDK or has a marker.
 pub fn assert_no_leak<T: Debug>(lines: &[T], target: impl Fn(&T) -> &str) {
@@ -32,7 +55,7 @@ pub fn assert_no_leak<T: Debug>(lines: &[T], target: impl Fn(&T) -> &str) {
         .filter(|line| {
             let text = format!("{line:?}");
             target(line).starts_with("anthropic")
-                || [PROMPT, REPLY, PATH, HOST, KEY]
+                || [PROMPT, REPLY, PATH, HOST, KEY, TOOL]
                     .iter()
                     .any(|marker| text.contains(marker))
         })
@@ -94,7 +117,7 @@ impl HttpClient for Streams {
 /// which the SDK logs while the stream is polled.
 const START: &str = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":null,\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}\n\n";
 const PIECE: &str = "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"REPLY-MARKER\"}}\n\n";
-const REST: &str = "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":4}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
+const REST: &str = "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"lookup\",\"input\":{}}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"query\\\":\\\"TOOL-MARKER\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":4}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
 const ERROR: &str = "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"PROMPT-MARKER\"}}\n\n";
 
 /// The events of a stream from these chunks, at most `limit` of them; then it is dropped.
@@ -105,7 +128,7 @@ async fn stream(
     let settings = settings(&format!("https://{HOST}/{PATH}"));
     let model = AnthropicModel::with_client(settings, Arc::new(Streams(chunks)));
     let models = AiModels::new(vec![NamedChatModel::new("a", Arc::new(model))]).unwrap();
-    let request = ChatRequest::user(PROMPT).system(PROMPT);
+    let request = request();
     let mut stream = models.get("a").unwrap().stream(request).await.unwrap();
     let mut events = Vec::new();
     while events.len() < limit
@@ -121,7 +144,7 @@ async fn stream(
 pub async fn every_stream() {
     let events = stream(vec![Ok(START), Ok(PIECE), Ok(REST)], 9).await;
     assert!(
-        matches!(events.last(), Some(Ok(ChatEvent::End(_)))),
+        matches!(events.last(), Some(Ok(ChatEvent::End(end))) if end.tool_calls().count() == 1),
         "{events:?}"
     );
     let events = stream(vec![Ok(START), Ok(PIECE), Ok(ERROR)], 9).await;
@@ -168,7 +191,10 @@ pub fn message() -> Value {
         "type": "message",
         "role": "assistant",
         "model": MODEL,
-        "content": [{"type": "text", "text": REPLY}],
+        "content": [
+            {"type": "text", "text": REPLY},
+            {"type": "tool_use", "id": "t1", "name": "lookup", "input": {"query": TOOL}},
+        ],
         "stop_reason": "end_turn",
         "stop_sequence": null,
         "usage": {"input_tokens": 3, "output_tokens": 4},
@@ -192,7 +218,7 @@ fn settings(base_url: &str) -> oxbloom_ai::ProviderSettings {
 /// The text of the reply to a prompt with the marker, through [`AiModels`].
 async fn ask(model: AnthropicModel) -> Result<String, AiError> {
     let models = AiModels::new(vec![NamedChatModel::new("a", Arc::new(model))]).unwrap();
-    let request = ChatRequest::user(PROMPT).system(PROMPT);
+    let request = request();
     let reply = models.get("a").unwrap().chat(request).await?;
     Ok(reply.text())
 }

@@ -264,7 +264,11 @@ impl ChatModel for MockChatModel {
 
 #[cfg(test)]
 mod tests {
-    use oxbloom_ai::{AiError, ChatModel, ChatRequest, ChatResponse, Message, StopReason, Usage};
+    use futures_util::StreamExt as _;
+    use oxbloom_ai::{
+        AiError, ChatEvent, ChatModel, ChatRequest, ChatResponse, ContentPart, Message, Role,
+        StopReason, ToolCall, ToolSpec, Usage,
+    };
 
     use super::MockChatModel;
 
@@ -290,6 +294,27 @@ mod tests {
             (third.text().as_str(), third.usage),
             ("two", Usage::new(1, 2))
         );
+    }
+
+    #[tokio::test]
+    async fn a_tool_call_is_streamed_as_a_part_and_its_request_kept() {
+        let call = ContentPart::ToolUse(ToolCall::new("1", "now", serde_json::json!({})));
+        let message = Message::new(Role::Assistant, vec![call.clone()]);
+        let response = ChatResponse::new(message, StopReason::ToolUse, Usage::default(), "m");
+        let mock = MockChatModel::new();
+        mock.respond(response.clone());
+
+        let request = ChatRequest::user("Hi").tool(ToolSpec::new::<bool>("now", "The time"));
+        let mut stream = mock.stream(request.clone()).await.unwrap();
+        let mut events = Vec::new();
+        while let Some(event) = stream.next().await {
+            events.push(event);
+        }
+        assert_eq!(
+            events,
+            [Ok(ChatEvent::Part(call)), Ok(ChatEvent::End(response))]
+        );
+        assert_eq!(mock.requests()[0].tools, request.tools);
     }
 
     #[tokio::test]
