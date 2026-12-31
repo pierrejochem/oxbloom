@@ -78,15 +78,15 @@ fn calls_and_results_are_content_parts() {
 fn debug_shows_no_arguments_results_descriptions_or_schemas() {
     #[derive(Schema)]
     #[allow(dead_code)]
-    #[allow(non_snake_case)]
-    struct SECRET {
+    struct Marked {
         /// SECRET
-        SECRET_FIELD: String,
+        #[serde(rename = "SECRET")]
+        field: String,
     }
     let call = ToolCall::new("SECRET-id", "weather", json!({"a": "SECRET"}));
     let request = ChatRequest::user("SECRET")
-        .tool(ToolSpec::new::<SECRET>("weather", "SECRET"))
-        .output::<SECRET>()
+        .tool(ToolSpec::new::<Marked>("weather", "SECRET"))
+        .output::<Marked>()
         .message(Message::new(
             Role::Assistant,
             vec![ContentPart::ToolUse(call)],
