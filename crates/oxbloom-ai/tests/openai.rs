@@ -938,3 +938,109 @@ async fn a_call_without_an_id_or_a_name_is_a_decode_error() {
         assert_eq!(error.unwrap_err(), AiError::Decode, "{reply}");
     }
 }
+
+/// One event with fragments of tool calls.
+fn fragments(calls: Value) -> String {
+    delta(&json!({"tool_calls": calls}).to_string(), "null")
+}
+
+fn first(index: u64, id: &str, arguments: &str) -> Value {
+    json!({"index": index, "id": id, "type": "function",
+           "function": {"name": "weather", "arguments": arguments}})
+}
+
+fn more(index: u64, arguments: &str) -> Value {
+    json!({"index": index, "function": {"arguments": arguments}})
+}
+
+fn part(id: &str, city: &str) -> Result<ChatEvent, AiError> {
+    let call = ToolCall::new(id, "weather", json!({"name": city}));
+    Ok(ChatEvent::Part(ContentPart::ToolUse(call)))
+}
+
+#[tokio::test]
+async fn a_split_call_is_one_part_after_the_text() {
+    let client = streaming(vec![sse(&[
+        &delta("{\"content\":\"Let me see\"}", "null"),
+        &fragments(json!([first(0, "c1", "{\"na")])),
+        &fragments(json!([more(0, "me\":\"Ham")])),
+        &fragments(json!([more(0, "burg\"}")])),
+        &delta("{}", "\"stop\""),
+        DONE,
+    ])]);
+    let events = events(&client, "").await;
+    assert_eq!(events[..2], [text("Let me see"), part("c1", "Hamburg")]);
+    assert_eq!(events.len(), 3);
+    let response = end(&events);
+    assert_eq!(response.stop_reason, StopReason::ToolUse);
+    assert_eq!(response.text(), "Let me see");
+    assert_eq!(response.tool_calls().count(), 1);
+}
+
+#[tokio::test]
+async fn interleaved_calls_come_in_index_order() {
+    let client = streaming(vec![sse(&[
+        &fragments(json!([first(1, "c2", "{\"name\":")])),
+        &fragments(json!([first(0, "c1", "{\"name\":")])),
+        &fragments(json!([more(1, "\"Kiel\"}"), more(0, "\"Bonn\"}")])),
+        &delta("{}", "\"tool_calls\""),
+    ])]);
+    let events = events(&client, "").await;
+    assert_eq!(events[..2], [part("c1", "Bonn"), part("c2", "Kiel")]);
+    assert_eq!(events.len(), 3);
+}
+
+#[tokio::test]
+async fn calls_without_an_index_are_told_apart_by_their_ids() {
+    let call = |id: &str, city: &str| {
+        json!({"id": id, "function": {
+            "name": "weather", "arguments": format!("{{\"name\":\"{city}\"}}"),
+        }})
+    };
+    let client = streaming(vec![sse(&[
+        &fragments(json!([call("c1", "Bonn")])),
+        &fragments(json!([call("c2", "Kiel")])),
+        &delta("{}", "\"tool_calls\""),
+    ])]);
+    let events = events(&client, "").await;
+    assert_eq!(events[..2], [part("c1", "Bonn"), part("c2", "Kiel")]);
+}
+
+#[tokio::test]
+async fn streamed_arguments_may_be_empty_but_an_id_has_to_be_there() {
+    let client = streaming(vec![sse(&[
+        &fragments(json!([first(0, "c1", "")])),
+        &delta("{}", "\"tool_calls\""),
+    ])]);
+    let response = events(&client, "").await;
+    assert_eq!(end(&response).tool_calls().next().unwrap().input, json!({}));
+
+    let client = streaming(vec![sse(&[
+        &fragments(json!([{"index": 0, "function": {"name": "weather", "arguments": "{}"}}])),
+        &delta("{}", "\"tool_calls\""),
+    ])]);
+    assert_eq!(events(&client, "").await, [Err(AiError::Decode)]);
+}
+
+#[tokio::test]
+async fn the_token_limit_drops_the_unfinished_call() {
+    let client = streaming(vec![sse(&[
+        &fragments(json!([first(0, "c1", "{\"name\":\"Bonn\"}")])),
+        &fragments(json!([first(1, "c2", "{\"na")])),
+        &delta("{}", "\"length\""),
+        DONE,
+    ])]);
+    let events = events(&client, "").await;
+    assert_eq!(events[..1], [part("c1", "Bonn")]);
+    assert_eq!(events.len(), 2);
+    assert_eq!(end(&events).stop_reason, StopReason::MaxTokens);
+}
+
+#[tokio::test]
+async fn arguments_count_against_the_response_limit() {
+    let fragment = fragments(json!([more(0, &"x".repeat(200))]));
+    let chunks = vec![fragment.as_str(); 10];
+    let client = streaming(vec![sse(&chunks)]);
+    let events = events(&client, "max-response-bytes = 1024").await;
+    assert_eq!(events, [Err(AiError::ResponseTooLarge)]);
+}

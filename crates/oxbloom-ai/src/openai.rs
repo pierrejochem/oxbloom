@@ -2,7 +2,7 @@
 //!
 //! No `serde_json::Error` and no body leaves this module: both can quote the reply.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use std::future::poll_fn;
 use std::mem;
@@ -333,6 +333,8 @@ struct ReplyMessage {
 
 #[derive(Deserialize)]
 struct ReplyCall {
+    /// Which call a streamed fragment belongs to.
+    index: Option<u64>,
     id: Option<String>,
     function: Option<ReplyFunction>,
 }
@@ -475,6 +477,18 @@ struct Reader {
     refused: bool,
     finish_reason: Option<String>,
     usage: Usage,
+    /// The tool calls as far as they have arrived, by index.
+    calls: BTreeMap<u64, Partial>,
+    /// What is left to give once the reply is over.
+    last: VecDeque<Result<ChatEvent, AiError>>,
+}
+
+/// A tool call that is still arriving.
+#[derive(Default)]
+struct Partial {
+    id: Option<String>,
+    name: Option<String>,
+    arguments: String,
 }
 
 impl Reader {
@@ -490,6 +504,8 @@ impl Reader {
             refused: false,
             finish_reason: None,
             usage: Usage::default(),
+            calls: BTreeMap::new(),
+            last: VecDeque::new(),
         }
     }
 
@@ -498,14 +514,17 @@ impl Reader {
         loop {
             while let Some(data) = self.events.pop_front() {
                 if data == "[DONE]" {
-                    let end = self.end();
-                    return Some((end, self));
+                    self.finish();
+                    break;
                 }
                 match self.read(&data) {
                     Ok(Some(piece)) => return Some((Ok(ChatEvent::Text(piece)), self)),
                     Ok(None) => {}
                     Err(error) => return Some((Err(error), self)),
                 }
+            }
+            if let Some(event) = self.last.pop_front() {
+                return Some((event, self));
             }
             let body = self.body.as_mut()?;
             match poll_fn(|cx| body.as_mut().poll_next(cx)).await {
@@ -520,10 +539,7 @@ impl Reader {
                     let (error, _) = transport_error(&error);
                     return Some((Err(error), self));
                 }
-                None => {
-                    let end = self.end();
-                    return Some((end, self));
-                }
+                None => self.finish(),
             }
         }
     }
@@ -550,6 +566,9 @@ impl Reader {
             return Ok(None);
         };
         self.refused |= is_refusal(delta.refusal.as_deref());
+        for call in delta.tool_calls.unwrap_or_default() {
+            self.collect(call);
+        }
         let piece = delta.content.filter(|piece| !piece.is_empty());
         if let Some(piece) = &piece {
             self.text.push_str(piece);
@@ -557,26 +576,76 @@ impl Reader {
         Ok(piece)
     }
 
-    /// The whole answer, or [`AiError::Unavailable`] if the provider never finished it.
-    fn end(&mut self) -> Result<ChatEvent, AiError> {
+    /// Adds one fragment to its call. A server that gives no index starts a call with an id of
+    /// its own.
+    fn collect(&mut self, call: ReplyCall) {
+        let id = call.id.filter(|id| !id.is_empty());
+        let index = call
+            .index
+            .unwrap_or_else(|| match self.calls.last_key_value() {
+                Some((&index, last)) if id.is_some() && last.id != id => index.saturating_add(1),
+                Some((&index, _)) => index,
+                None => 0,
+            });
+        let partial = self.calls.entry(index).or_default();
+        if id.is_some() {
+            partial.id = id;
+        }
+        let Some(function) = call.function else {
+            return;
+        };
+        if let Some(name) = function.name.filter(|name| !name.is_empty()) {
+            partial.name = Some(name);
+        }
+        partial
+            .arguments
+            .push_str(function.arguments.as_deref().unwrap_or_default());
+    }
+
+    /// Ends the reply: `last` gets the calls and the whole answer, or the error.
+    fn finish(&mut self) {
         self.body = None;
         self.events.clear();
+        match self.end() {
+            Ok(response) => {
+                let calls = response.message.content.iter();
+                let parts = calls.filter(|part| matches!(part, ContentPart::ToolUse(_)));
+                self.last
+                    .extend(parts.map(|part| Ok(ChatEvent::Part(part.clone()))));
+                self.last.push_back(Ok(ChatEvent::End(response)));
+            }
+            Err(error) => self.last.push_back(Err(error)),
+        }
+    }
+
+    /// The whole answer, or [`AiError::Unavailable`] if the provider never finished it.
+    fn end(&mut self) -> Result<ChatResponse, AiError> {
         let finish_reason = self.finish_reason.as_deref().ok_or(AiError::Unavailable)?;
-        let stop_reason = stop_reason(Some(finish_reason), self.refused);
+        let mut stop_reason = stop_reason(Some(finish_reason), self.refused);
         let text = mem::take(&mut self.text);
-        let content = (!text.is_empty())
+        let mut content: Vec<ContentPart> = (!text.is_empty())
             .then_some(ContentPart::Text(text))
             .into_iter()
             .collect();
+        let calls = mem::take(&mut self.calls);
+        let count = calls.len();
+        for (at, call) in calls.into_values().enumerate() {
+            let cut_off = stop_reason == StopReason::MaxTokens && at + 1 == count;
+            let arguments = Some(call.arguments);
+            if let Some(call) = tool_call(call.id, call.name, arguments, cut_off)? {
+                content.push(ContentPart::ToolUse(call));
+            }
+        }
+        stop_reason = with_calls(stop_reason, &content);
         let model = self
             .model
             .take()
             .unwrap_or_else(|| mem::take(&mut self.asked));
-        Ok(ChatEvent::End(ChatResponse::new(
+        Ok(ChatResponse::new(
             Message::new(Role::Assistant, content),
             stop_reason,
             self.usage,
             model,
-        )))
+        ))
     }
 }
