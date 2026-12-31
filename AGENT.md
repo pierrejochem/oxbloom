@@ -276,7 +276,7 @@ Per slice, or per task that changes public behavior:
 
 Slices 7a, 7b, 8 (method security) and 9 (parts A: HTTP client, B: OAuth2 login, C: OAuth2 client) are done;
 health and observability, database, jobs/queue/scheduler, React integration, the later slices of `oxbloom-ai`
-(streaming, tools and structured output, embeddings; chat is done, ADR 0107),
+(`#[tool]` and the tool loop, embeddings; chat, streaming, tool calls and structured output are done, ADRs 0107, 0108 and 0110),
 `oxbloom add`, MVC web style, DI scopes (transient, request). See `docs/ROADMAP-core.md`.
 
 `oxbloom-ai` rules for these slices too: provider-neutral traits, adapters behind features or

@@ -8369,14 +8369,14 @@ kafka.close().await;
 
 ### 4.22 `oxbloom-ai`
 
-Chat with large language models (slices AI 1 and AI 2a). The guide chapter is [AI models](guide/38-ai.md#ai-models) and the decisions are in [ADR 0107](adr/0107-ai.md) and [ADR 0108](adr/0108-ai-streaming.md). No error, span or `Debug` output holds a prompt, a reply or the key. Rules to remember:
+Chat with large language models (slices AI 1, AI 2a and AI 3a). The guide chapter is [AI models](guide/38-ai.md#ai-models) and the decisions are in [ADR 0107](adr/0107-ai.md), [ADR 0108](adr/0108-ai-streaming.md) and [ADR 0110](adr/0110-ai-tools-and-structured-output.md). No error, span or `Debug` output holds a prompt, a reply or the key. Rules to remember:
 
 - A refusal is a successful call with `StopReason::Refusal`, not an error.
 - A call is repeated only after a failed connection, a 429 or a 503. A timed-out call is never repeated, and it may still be billed.
 - An Anthropic call with a `temperature` fails with `InvalidRequest`.
 - The Anthropic SDK sends the key as `Authorization: Bearer`, not as `x-api-key`.
 
-#### `ChatRequest`: `new`, `user`, `system`, `message`, `model`, `max_tokens`, `temperature`
+#### `ChatRequest`: `new`, `user`, `system`, `message`, `model`, `max_tokens`, `temperature`, `tool`, `output`
 
 The conversation, oldest message first, with optional settings for this call. The `Debug` output shows lengths, not text.
 
@@ -8392,9 +8392,9 @@ let other = ChatRequest::new().message(Message::user("Hi")).model("some-model").
 assert_eq!(other.model.as_deref(), Some("some-model"));
 ```
 
-#### `Message`: `new`, `user`, `assistant`, `text`; `Role`, `ContentPart`
+#### `Message`: `new`, `user`, `assistant`, `tool_results`, `text`; `Role`, `ContentPart`
 
-A role (`User` or `Assistant`) and a list of parts. `ContentPart::Text` is text; `ContentPart::Provider { kind, value }` is a block that only one kind of provider understands, such as the thinking of an Anthropic model. Provider parts are trusted input: do not build one from client data, and do not move one between two providers of the same kind.
+A role (`User` or `Assistant`) and a list of parts. `ContentPart::Text` is text; `ContentPart::ToolUse` and `ContentPart::ToolResult` carry a tool call and its result; `ContentPart::Provider { kind, value }` is a block that only one kind of provider understands, such as the thinking of an Anthropic model. Provider parts are trusted input: do not build one from client data, and do not move one between two providers of the same kind.
 
 ```rust
 use oxbloom_ai::{ContentPart, Message, Role};
@@ -8404,7 +8404,7 @@ assert_eq!(message, Message::user("Hi"));
 assert_eq!(Message::assistant("Hello").text(), "Hello");
 ```
 
-#### `ChatResponse`: `new`, `text`; `StopReason`, `Usage`
+#### `ChatResponse`: `new`, `text`, `tool_calls`, `parse`; `StopReason`, `Usage`
 
 The `message`, the `stop_reason` (`End`, `MaxTokens`, `StopSequence`, `ToolUse`, `Refusal` or `Other`), the token `usage` and the `model` that answered. It converts into a `Message` for the next request. After a refusal fallback, `usage` adds up the tokens of all attempts. The `Debug` output shows the model name cut and without control or format characters.
 
@@ -8420,12 +8420,70 @@ assert_eq!(history.text(), "Hello");
 
 #### `AiError`
 
-`Authentication`, `RateLimited { retry_after }`, `InvalidRequest`, `Unavailable`, `Timeout`, `ResponseTooLarge`, `Decode`, `Unsupported` and `Configuration`, a `#[non_exhaustive]` enum with fixed text and no source.
+`Authentication`, `RateLimited { retry_after }`, `InvalidRequest`, `Unavailable`, `Timeout`, `ResponseTooLarge`, `Decode`, `Unsupported`, `Configuration` and `Output`, a `#[non_exhaustive]` enum with fixed text and no source.
 
 ```rust
 use oxbloom_ai::AiError;
 
 assert_eq!(AiError::Timeout.to_string(), "the call to the provider timed out");
+```
+
+#### `Schema` and `#[derive(Schema)]`
+
+The JSON schema of what `serde` reads for a type: `Schema::schema()`. It is implemented for `bool`, `String`, the integers up to 64 bit, `f32`, `f64`, `Vec<T>` and `Option<T>`, and derived for structs with named fields and enums with unit variants. Doc comments become descriptions, `serde(rename, rename_all)` are followed, and what the derive cannot describe does not compile. Types that hold each other panic in `schema()`.
+
+```rust
+use oxbloom_ai::Schema;
+
+#[derive(Schema)]
+#[serde(rename_all = "lowercase")]
+enum Unit {
+    Celsius,
+    Fahrenheit,
+}
+
+assert_eq!(Unit::schema()["enum"][0], "celsius");
+assert_eq!(Vec::<bool>::schema()["items"]["type"], "boolean");
+```
+
+#### `ToolSpec`: `new`; `ToolCall`: `new`; `ToolResult`: `new`, `error`
+
+A tool that a model may call, a call that it asks for and the result that goes back. Oxbloom runs nothing. The name and the arguments of a call are untrusted input. `Debug` shows names and lengths only. The guide section is [Tools](guide/38-ai.md#tools).
+
+```rust
+use oxbloom_ai::{ChatRequest, Message, Schema, ToolCall, ToolResult, ToolSpec};
+
+#[derive(Schema)]
+struct Args {
+    city: String,
+}
+
+let request = ChatRequest::user("Rain?").tool(ToolSpec::new::<Args>("weather", "The weather"));
+assert_eq!(request.tools[0].name, "weather");
+
+let call = ToolCall::new("1", "weather", serde_json::json!({"city": "Hamburg"}));
+let results = Message::tool_results([ToolResult::new(&call.id, "rain")]);
+assert_eq!(results.content.len(), 1);
+assert!(ToolResult::error(&call.id, "no such city").is_error);
+```
+
+#### `ChatRequest::output` and `ChatResponse::parse`
+
+`output::<T>()` asks for a reply in the shape of `T`, which has to be an object. `parse::<T>()` reads a finished reply, and is `AiError::Output` for a cut, refused or different one.
+
+```rust
+use oxbloom_ai::{ChatModel, ChatRequest, Schema};
+use oxbloom_test::MockChatModel;
+
+#[derive(Schema, serde::Deserialize)]
+struct City {
+    name: String,
+}
+
+let mock = MockChatModel::new();
+mock.reply(r#"{"name":"Hamburg"}"#);
+let reply = mock.chat(ChatRequest::user("Where?").output::<City>()).await?;
+assert_eq!(reply.parse::<City>()?.name, "Hamburg");
 ```
 
 #### `ChatModel`
@@ -8687,7 +8745,7 @@ Compile-fail tests use `trybuild` (`tests/ui/*.rs` with `.stderr` snapshots). Re
 
 ## Not implemented
 
-RP-initiated logout and OAuth2 provider presets, the OAuth2 device code grant, token exchange, token revocation and a persistent token store, login rate limiting, SQL session stores, a per-user session limit with the Redis store, `#[cache_put]`, single flight and metrics for caches, a two-level cache, HTTP response caching, Redis cluster, Sentinel and publish/subscribe, database user stores, jobs at a set time, the status or result of a job, delays per job type, Kafka transactions, batch listeners, retry topics, schema registries, Kerberos and OAuth and jobs on Kafka, AMQP request and reply, transactions and streams, tracing and OpenTelemetry export (M2b), React integration, `oxbloom-ai`, `oxbloom add`, MVC web style. In
+RP-initiated logout and OAuth2 provider presets, the OAuth2 device code grant, token exchange, token revocation and a persistent token store, login rate limiting, SQL session stores, a per-user session limit with the Redis store, `#[cache_put]`, single flight and metrics for caches, a two-level cache, HTTP response caching, Redis cluster, Sentinel and publish/subscribe, database user stores, jobs at a set time, the status or result of a job, delays per job type, Kafka transactions, batch listeners, retry topics, schema registries, Kerberos and OAuth and jobs on Kafka, AMQP request and reply, transactions and streams, tracing and OpenTelemetry export (M2b), React integration, `oxbloom add`, MVC web style. In
 boot: analysis of failures after startup, a report format other than text. In DI: transient and request scopes,
 injection of single configuration properties, qualifiers by name, async lifecycle hooks and
 automatic shutdown on drop. For conditions and auto-configuration: condition options on
@@ -8700,7 +8758,7 @@ watcher (reload polls), and a limit on concurrent TLS handshakes.
 For the actuator: a separate management port, roles per endpoint, `/env`, `/beans` and
 `/threaddump` endpoints, a `diskSpace` indicator, and resetting a log level through `configuredLevel: null`.
 For metrics: binders for tasks, retry, data pools and sessions, percentile and SLO settings, meter filters, other exporters (StatsD, OTLP), and a cache of `Timer` handles on the request path.
-For the HTTP client: HTTP/2, a proxy setter (proxies come from the environment, and `no_proxy` ignores them), per-host clients, a request-level retry override, streaming bodies, response interceptors and metrics. For `oxbloom-ai`: streaming, tool calling, structured output, embeddings and retrieval, a health indicator, images and documents, routing and failover between providers, a retry after status 529, and Bedrock, Vertex and Foundry. For task scheduling: retry, backoff and jitter (C9b), an actuator `/scheduledtasks` endpoint, persistence and
+For the HTTP client: HTTP/2, a proxy setter (proxies come from the environment, and `no_proxy` ignores them), per-host clients, a request-level retry override, streaming bodies, response interceptors and metrics. For `oxbloom-ai`: a `#[tool]` attribute and a loop that runs tools, a choice of tool (`tool_choice`), tools that the provider runs, partial arguments in a stream, embeddings and retrieval, a health indicator, images and documents, routing and failover between providers, a retry after status 529, and Bedrock, Vertex and Foundry. For task scheduling: retry, backoff and jitter (C9b), an actuator `/scheduledtasks` endpoint, persistence and
 catch-up of missed runs, distributed locking, adding or removing tasks at run time, per-task concurrency limits,
 a backward clock clamp for cron tasks, and one duration grammar for configuration and attributes.
 For the data core: repeatable and Flyway-style migration scripts, a baseline, automatic down migration, a migration command line tool (use `sqlx-cli`), concurrent migration of several sources, a dry run, migration profiles, a lock timeout other than `migrations.timeout`, cancelling a timed-out migration statement, ambient transactions, a repository layer or query builder, a qualifier mechanism for pools, pools that follow SSL bundle reloads, and databases other than PostgreSQL, MySQL and SQLite.
