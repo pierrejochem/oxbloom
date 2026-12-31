@@ -2455,6 +2455,7 @@ dependencies = [
  "log",
  "oxbloom-config",
  "oxbloom-http-client",
+ "oxbloom-macros",
  "rustls",
  "serde",
  "serde_json",
@@ -2462,6 +2463,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "trybuild",
  "url",
 ]
 
@@ -2613,6 +2615,7 @@ name = "oxbloom-macros"
 version = "0.1.0"
 dependencies = [
  "http",
+ "oxbloom-ai",
  "oxbloom-boot",
  "oxbloom-cache",
  "oxbloom-core",

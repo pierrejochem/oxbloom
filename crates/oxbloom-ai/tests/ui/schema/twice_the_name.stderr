@@ -1,0 +1,5 @@
+error: two of them are named `a`
+ --> tests/ui/schema/twice_the_name.rs:7:5
+  |
+7 |     b: u8,
+  |     ^

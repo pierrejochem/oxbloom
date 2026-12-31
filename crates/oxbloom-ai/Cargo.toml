@@ -12,7 +12,7 @@ openai = ["config", "dep:tokio", "dep:oxbloom-http-client", "dep:futures-util", 
 # The adapter for Anthropic, on the official SDK. `tokio/rt` has the task-local values.
 anthropic = ["config", "dep:tokio", "tokio/rt", "dep:oxbloom-http-client", "dep:anthropic", "dep:futures-util"]
 # `AiSettings`: the `ai.*` keys of `oxbloom-config`.
-config = ["dep:oxbloom-config", "dep:serde", "dep:url", "dep:rustls"]
+config = ["dep:oxbloom-config", "dep:url", "dep:rustls"]
 
 [dependencies]
 # The official SDK, without its own HTTP client and TLS. Pinned: a beta update can add body logs.
@@ -28,11 +28,13 @@ futures-util = { version = "0.3", default-features = false, features = ["alloc"]
 http = { version = "1.5.0", optional = true }
 # The `ai.*` keys.
 oxbloom-config = { version = "0.1.0", path = "../oxbloom-config", optional = true }
+# `#[derive(Schema)]`.
+oxbloom-macros = { version = "0.1.0", path = "../oxbloom-macros" }
 # The client of the adapters; `reqwest` over rustls with aws-lc-rs, `json` for the request body.
 oxbloom-http-client = { version = "0.1.0", path = "../oxbloom-http-client", default-features = false, features = ["json", "reqwest"], optional = true }
 # Only to name `rustls::ClientConfig`, the TLS material of an `ssl-bundle`; aws-lc-rs, never ring.
 rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"], optional = true }
-serde = { version = "1.0.229", features = ["derive"], optional = true }
+serde = { version = "1.0.229", features = ["derive"] }
 # The value of a provider-specific content part and the wire format of the adapters.
 serde_json = "1.0.154"
 # The timer of the retry loop.
@@ -46,6 +48,8 @@ url = { version = "2.5.8", optional = true }
 # The chunks of the scripted streams.
 bytes = "1"
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+# `tests/ui.rs`: what `#[derive(Schema)]` refuses.
+trybuild = "1.0.122"
 # The status and headers of the scripted responses in the adapter tests.
 http = "1.5.0"
 # `tests/anthropic_log_bridge.rs` installs a logger.

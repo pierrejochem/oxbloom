@@ -17,6 +17,8 @@ proc-macro = true
 
 [dev-dependencies]
 http = "1.5.0"
+# The doc examples of `#[derive(Schema)]`.
+oxbloom-ai = { path = "../oxbloom-ai" }
 oxbloom-boot = { path = "../oxbloom-boot" }
 oxbloom-cache = { path = "../oxbloom-cache" }
 oxbloom-core = { path = "../oxbloom-core" }

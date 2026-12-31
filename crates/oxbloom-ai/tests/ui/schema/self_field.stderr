@@ -1,0 +1,5 @@
+error: `#[derive(Schema)]` does not support a type that holds itself
+ --> tests/ui/schema/self_field.rs:5:12
+  |
+5 |     a: Vec<Self>,
+  |            ^^^^

@@ -1,0 +1,5 @@
+error: `#[derive(Schema)]` does not support generic types
+ --> tests/ui/schema/generics.rs:4:10
+  |
+4 | struct A<T> {
+  |          ^

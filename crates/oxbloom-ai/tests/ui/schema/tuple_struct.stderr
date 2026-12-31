@@ -1,0 +1,5 @@
+error: `#[derive(Schema)]` supports structs with named fields only
+ --> tests/ui/schema/tuple_struct.rs:4:8
+  |
+4 | struct A(u8);
+  |        ^

@@ -1,0 +1,5 @@
+error: `#[derive(Schema)]` supports the form `key = "value"` only, one name for both directions
+ --> tests/ui/schema/split_rename.rs:5:13
+  |
+5 |     #[serde(rename(serialize = "b"))]
+  |             ^^^^^^

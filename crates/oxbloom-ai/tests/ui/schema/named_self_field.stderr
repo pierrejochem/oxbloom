@@ -1,0 +1,5 @@
+error: `#[derive(Schema)]` does not support a type that holds itself
+ --> tests/ui/schema/named_self_field.rs:5:19
+  |
+5 |     a: Option<Box<A>>,
+  |                   ^

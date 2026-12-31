@@ -32,6 +32,7 @@ mod method_security;
 mod options;
 mod retryable;
 mod scheduling;
+mod schema;
 mod validate;
 
 use proc_macro::TokenStream;
@@ -1984,6 +1985,48 @@ pub fn validate(input: TokenStream) -> TokenStream {
 pub fn derive_job(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as syn::DeriveInput);
     job::expand(input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+/// Implements `oxbloom_ai::Schema`: the JSON schema of what `serde` reads for a struct with named
+/// fields or an enum with unit variants. Use it through the re-export `oxbloom_ai::Schema`; the
+/// generated code refers to the `oxbloom_ai` crate under that name.
+///
+/// Doc comments become the `description`. The `serde` attributes `rename` and `rename_all` are
+/// followed, `default`, `alias` and `deny_unknown_fields` are accepted, and any other one is a
+/// compile error. So are generics, other shapes and a type that holds itself.
+///
+/// # Examples
+///
+/// ```
+/// use oxbloom_ai::Schema;
+///
+/// /// The weather of one day.
+/// #[derive(Schema)]
+/// struct Weather {
+///     city: String,
+///     celsius: Option<f32>,
+/// }
+///
+/// assert_eq!(Weather::schema()["required"][1], "celsius");
+/// assert_eq!(Weather::schema()["description"], "The weather of one day.");
+/// ```
+///
+/// A field whose type has no schema does not compile:
+///
+/// ```compile_fail,E0277
+/// use oxbloom_ai::Schema;
+///
+/// #[derive(Schema)]
+/// struct Prices {
+///     by_name: std::collections::HashMap<String, u32>,
+/// }
+/// ```
+#[proc_macro_derive(Schema, attributes(serde))]
+pub fn derive_schema(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as syn::DeriveInput);
+    schema::expand(input)
         .unwrap_or_else(Error::into_compile_error)
         .into()
 }

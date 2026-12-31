@@ -11,7 +11,7 @@
 //! are refused, because the paths would not match the JSON keys serde reads; every other key is
 //! skipped, and fields without rules are not read at all.
 
-mod case;
+pub(crate) mod case;
 
 use proc_macro2::{Span, TokenStream as TokenStream2, TokenTree};
 use quote::{quote, quote_spanned};

@@ -1,0 +1,5 @@
+error: `#[derive(Schema)]` does not support this `serde` attribute: the schema might not say what `serde` reads
+ --> tests/ui/schema/skip.rs:5:13
+  |
+5 |     #[serde(skip)]
+  |             ^^^^
