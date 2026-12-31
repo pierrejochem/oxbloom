@@ -2,16 +2,17 @@
 
 use ::anthropic::types::beta::AnthropicBeta;
 use ::anthropic::types::beta::messages::{
-    BetaContentBlock, BetaContentBlockParam, BetaEffortLevel, BetaFallbacksParam, BetaMessage,
-    BetaMessageParam, BetaOutputConfig, BetaStopReason, BetaTextBlockParam, BetaUsage,
-    MessageCreateParams,
+    BetaContentBlock, BetaContentBlockParam, BetaEffortLevel, BetaFallbacksParam,
+    BetaJsonOutputFormat, BetaMessage, BetaMessageParam, BetaOutputConfig, BetaStopReason,
+    BetaTextBlockParam, BetaTool, BetaToolInputSchema, BetaToolResultBlockParam, BetaToolUnion,
+    BetaToolUseBlockParam, BetaUsage, MessageCreateParams,
 };
 use serde_json::Value;
 
 use crate::http::temperature;
 use crate::{
     AiError, ChatRequest, ChatResponse, ContentPart, Effort, Message, ProviderSettings, Role,
-    StopReason, Usage,
+    StopReason, ToolCall, ToolSpec, Usage,
 };
 
 /// The kind of the provider and of its content parts.
@@ -52,15 +53,12 @@ pub(super) fn params(
         // The SDK has no field for it any more.
         params = params.extra_field("temperature", Value::Number(temperature(value)?));
     }
-    if let Some(effort) = settings.effort {
-        let effort = match effort {
-            Effort::Low => BetaEffortLevel::Low,
-            Effort::Medium => BetaEffortLevel::Medium,
-            Effort::High => BetaEffortLevel::High,
-            Effort::XHigh => BetaEffortLevel::XHigh,
-            Effort::Max => BetaEffortLevel::Max,
-        };
-        params = params.output_config(BetaOutputConfig::new().effort(effort));
+    if !chat.tools.is_empty() {
+        let tools: Vec<BetaToolUnion> = chat.tools.iter().map(tool).collect();
+        params = params.tools(tools);
+    }
+    if let Some(output) = output_config(settings.effort, chat.output.as_ref()) {
+        params = params.output_config(output);
     }
     if settings.refusal_fallback {
         params = params.fallbacks(BetaFallbacksParam::Default);
@@ -70,6 +68,33 @@ pub(super) fn params(
         params = params.betas(vec![AnthropicBeta::ServerSideFallback2026_07_01]);
     }
     Ok(params)
+}
+
+fn tool(tool: &ToolSpec) -> BetaToolUnion {
+    let schema = BetaToolInputSchema::from_raw(tool.input_schema.clone());
+    let tool = BetaTool::new(tool.name.as_str(), schema).description(tool.description.clone());
+    BetaToolUnion::Custom(tool)
+}
+
+/// The one `output_config`, or `None` if neither the effort nor a schema is set.
+fn output_config(effort: Option<Effort>, schema: Option<&Value>) -> Option<BetaOutputConfig> {
+    if effort.is_none() && schema.is_none() {
+        return None;
+    }
+    let mut config = BetaOutputConfig::new();
+    if let Some(effort) = effort {
+        config = config.effort(match effort {
+            Effort::Low => BetaEffortLevel::Low,
+            Effort::Medium => BetaEffortLevel::Medium,
+            Effort::High => BetaEffortLevel::High,
+            Effort::XHigh => BetaEffortLevel::XHigh,
+            Effort::Max => BetaEffortLevel::Max,
+        });
+    }
+    if let Some(schema) = schema {
+        config = config.format(BetaJsonOutputFormat::new(schema.clone()));
+    }
+    Some(config)
 }
 
 /// The content of `message` without the parts of other kinds and empty text.
@@ -86,7 +111,22 @@ fn blocks(message: &Message) -> Result<Vec<BetaContentBlockParam>, AiError> {
                 blocks.push(echo(value)?);
             }
             ContentPart::Provider { .. } => {}
-            ContentPart::ToolUse(_) | ContentPart::ToolResult(_) => {}
+            ContentPart::ToolUse(call) => {
+                let block = BetaToolUseBlockParam::builder()
+                    .id(call.id.as_str())
+                    .input(call.input.clone())
+                    .name(call.name.as_str())
+                    .build();
+                blocks.push(BetaContentBlockParam::ToolUse(block));
+            }
+            ContentPart::ToolResult(result) => {
+                let mut block = BetaToolResultBlockParam::new(result.id.as_str())
+                    .content(result.content.clone());
+                if result.is_error {
+                    block = block.is_error(true);
+                }
+                blocks.push(BetaContentBlockParam::ToolResult(block));
+            }
         }
     }
     // The API refuses the thinking of a model that another one took over from.
@@ -98,6 +138,8 @@ fn blocks(message: &Message) -> Result<Vec<BetaContentBlockParam>, AiError> {
             !superseded
         });
     }
+    // The API wants the results of the calls before anything else of their message.
+    blocks.sort_by_key(|block| !matches!(block, BetaContentBlockParam::ToolResult(_)));
     Ok(blocks)
 }
 
@@ -134,7 +176,8 @@ fn is_kept(block: &BetaContentBlock) -> bool {
     )
 }
 
-/// The response for a reply. Without tools in the request no other block type can occur.
+/// The response for a reply. Only the tools of the request are offered, so no block of a tool
+/// that the provider runs can occur.
 pub(super) fn response(reply: BetaMessage) -> Result<ChatResponse, AiError> {
     let stop_reason = match &reply.stop_reason {
         Some(BetaStopReason::EndTurn) => StopReason::End,
@@ -145,10 +188,22 @@ pub(super) fn response(reply: BetaMessage) -> Result<ChatResponse, AiError> {
         _ => StopReason::Other,
     };
     let mut content = Vec::new();
-    for block in reply.content {
+    let mut blocks = reply.content;
+    // At the token limit a call at the end may be only half there.
+    if stop_reason == StopReason::MaxTokens
+        && matches!(blocks.last(), Some(BetaContentBlock::ToolUse(_)))
+    {
+        blocks.pop();
+    }
+    for block in blocks {
         match block {
             BetaContentBlock::Text(block) if block.text.is_empty() => {}
             BetaContentBlock::Text(block) => content.push(ContentPart::Text(block.text)),
+            BetaContentBlock::ToolUse(block) => content.push(ContentPart::ToolUse(ToolCall::new(
+                block.id,
+                block.name,
+                block.input,
+            ))),
             block if is_kept(&block) => content.push(ContentPart::Provider {
                 kind: KIND.to_owned(),
                 value: serde_json::to_value(&block).map_err(|_| AiError::Decode)?,

@@ -12,7 +12,8 @@ use futures_util::StreamExt as _;
 use http::{HeaderMap, HeaderValue, Method, StatusCode};
 use oxbloom_ai::{
     AiError, AiSettings, AnthropicModel, ChatEvent, ChatModel, ChatRequest, ChatResponse,
-    ChatStream, ContentPart, Message, ProviderSettings, Role, StopReason, Usage,
+    ChatStream, ContentPart, Message, ProviderSettings, Role, Schema, StopReason, ToolCall,
+    ToolResult, ToolSpec, Usage,
 };
 use oxbloom_config::{Config, Secret};
 use oxbloom_http_client::{
@@ -873,6 +874,18 @@ fn message_events(content: &[Value], stop_reason: &str) -> Vec<Value> {
                 deltas.push(json!({"type": "thinking_delta", "thinking": block["thinking"]}));
                 deltas.push(json!({"type": "signature_delta", "signature": block["signature"]}));
             }
+            Some("tool_use") => {
+                open["input"] = json!({});
+                // A string stands for the raw text of arguments that may not be whole.
+                let arguments = match block["input"].as_str() {
+                    Some(raw) => raw.to_owned(),
+                    None => block["input"].to_string(),
+                };
+                let (first, rest) = arguments.split_at(arguments.len().min(3));
+                for piece in [first, rest] {
+                    deltas.push(json!({"type": "input_json_delta", "partial_json": piece}));
+                }
+            }
             _ => {}
         }
         events.push(json!({"type": "content_block_start", "index": index, "content_block": open}));
@@ -1094,4 +1107,157 @@ async fn live_stream_anthropic() {
         }
     }
     assert!(pieces > 1, "{pieces}");
+}
+
+#[derive(oxbloom_ai::Schema)]
+#[allow(dead_code)]
+struct City {
+    name: String,
+}
+
+fn tool_use(id: &str, input: Value) -> Value {
+    json!({"type": "tool_use", "id": id, "name": "weather", "input": input})
+}
+
+fn call(id: &str, city: &str) -> ContentPart {
+    ContentPart::ToolUse(ToolCall::new(id, "weather", json!({"name": city})))
+}
+
+#[tokio::test]
+async fn sends_tools_and_the_output_schema_next_to_the_effort() {
+    let client = Scripted::new(vec![hello()]);
+    let request = ChatRequest::user("Hi")
+        .tool(ToolSpec::new::<City>("weather", "The weather"))
+        .output::<City>();
+    model("effort = \"low\"", &client)
+        .chat(request)
+        .await
+        .unwrap();
+
+    let body = client.body(0);
+    assert_eq!(
+        body["tools"],
+        json!([{"name": "weather", "description": "The weather", "input_schema": City::schema()}])
+    );
+    assert_eq!(
+        body["output_config"],
+        json!({"effort": "low", "format": {"type": "json_schema", "schema": City::schema()}})
+    );
+
+    let client = Scripted::new(vec![hello()]);
+    let request = ChatRequest::user("Hi").output::<City>();
+    model("", &client).chat(request).await.unwrap();
+    assert_eq!(client.body(0).get("tools"), None);
+    assert_eq!(
+        client.body(0)["output_config"]["format"]["type"],
+        "json_schema"
+    );
+}
+
+#[tokio::test]
+async fn sends_thinking_calls_and_results_back_in_order() {
+    let client = Scripted::new(vec![hello()]);
+    let calls = vec![own(thinking("hm")), call("t1", "Bonn"), call("t2", "Kiel")];
+    let results = vec![
+        ContentPart::Text("And?".into()),
+        ContentPart::ToolResult(ToolResult::new("t1", "rain")),
+        ContentPart::ToolResult(ToolResult::error("t2", "no such city")),
+    ];
+    let request = ChatRequest::user("Hi")
+        .message(Message::new(Role::Assistant, calls))
+        .message(Message::new(Role::User, results));
+    model("", &client).chat(request).await.unwrap();
+
+    let messages = client.body(0)["messages"].clone();
+    assert_eq!(
+        messages[1]["content"],
+        json!([
+            thinking("hm"),
+            tool_use("t1", json!({"name": "Bonn"})),
+            tool_use("t2", json!({"name": "Kiel"})),
+        ])
+    );
+    // The API wants the results before any text of the message.
+    assert_eq!(
+        messages[2]["content"],
+        json!([
+            {"type": "tool_result", "tool_use_id": "t1", "content": "rain"},
+            {"type": "tool_result", "tool_use_id": "t2", "content": "no such city",
+             "is_error": true},
+            {"type": "text", "text": "And?"},
+        ])
+    );
+}
+
+#[tokio::test]
+async fn a_tool_use_or_document_block_as_a_provider_part_is_refused() {
+    for block in [
+        tool_use("t1", json!({})),
+        json!({"type": "document", "source": {"type": "url", "url": "https://example.com/a"}}),
+    ] {
+        let client = Scripted::new(Vec::new());
+        let request =
+            ChatRequest::user("Hi").message(Message::new(Role::Assistant, vec![own(block)]));
+        let result = model("", &client).chat(request).await;
+        assert_eq!(result, Err(AiError::InvalidRequest));
+    }
+}
+
+#[tokio::test]
+async fn reads_a_tool_use_in_its_place() {
+    let content = json!([
+        thinking("hm"),
+        tool_use("t1", json!({"name": "Bonn"})),
+        {"type": "text", "text": "Done"},
+    ]);
+    let client = Scripted::new(vec![response(200, &reply(content, "tool_use"))]);
+    let response = chat("", &client).await.unwrap();
+    assert_eq!(response.stop_reason, StopReason::ToolUse);
+    assert_eq!(
+        response.message.content,
+        [
+            own(thinking("hm")),
+            call("t1", "Bonn"),
+            ContentPart::Text("Done".into())
+        ]
+    );
+}
+
+#[tokio::test]
+async fn the_token_limit_leaves_out_the_last_call() {
+    let content = json!([
+        tool_use("t1", json!({"name": "Bonn"})),
+        tool_use("t2", json!({})),
+    ]);
+    let client = Scripted::new(vec![response(200, &reply(content, "max_tokens"))]);
+    let response = chat("", &client).await.unwrap();
+    assert_eq!(response.stop_reason, StopReason::MaxTokens);
+    assert_eq!(response.message.content, [call("t1", "Bonn")]);
+}
+
+#[tokio::test]
+async fn a_streamed_call_is_one_part() {
+    let content = [
+        json!({"type": "text", "text": "Hello"}),
+        tool_use("t1", json!({"name": "Bonn"})),
+    ];
+    let client = streaming(vec![sse(&message_events(&content, "tool_use"))]);
+    let events = stream_events("", &client).await;
+    assert_eq!(events.len(), 4, "{events:?}");
+    assert_eq!(events[2], Ok(ChatEvent::Part(call("t1", "Bonn"))));
+    assert_eq!(end(&events).stop_reason, StopReason::ToolUse);
+    assert_eq!(end(&events).tool_calls().count(), 1);
+}
+
+#[tokio::test]
+async fn a_stream_cut_off_in_the_arguments_ends_without_the_call() {
+    let content = [
+        json!({"type": "text", "text": "Hello"}),
+        tool_use("t1", json!("{\"na")),
+    ];
+    let client = streaming(vec![sse(&message_events(&content, "max_tokens"))]);
+    let events = stream_events("", &client).await;
+    assert_eq!(events.len(), 3, "{events:?}");
+    assert_eq!(end(&events).stop_reason, StopReason::MaxTokens);
+    assert_eq!(end(&events).message, Message::assistant("Hello"));
 }
