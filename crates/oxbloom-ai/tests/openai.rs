@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use http::{HeaderMap, HeaderValue, Method, StatusCode};
 use oxbloom_ai::{
     AiError, AiSettings, ChatEvent, ChatModel, ChatRequest, ChatResponse, ContentPart, Message,
-    OpenAiModel, ProviderSettings, Role, StopReason, Usage,
+    OpenAiModel, ProviderSettings, Role, Schema, StopReason, ToolCall, ToolResult, ToolSpec, Usage,
 };
 use oxbloom_config::{Config, Secret};
 use oxbloom_http_client::{
@@ -794,4 +794,147 @@ async fn live_stream_openai() {
         }
     }
     assert!(pieces > 1, "{pieces}");
+}
+
+#[derive(oxbloom_ai::Schema)]
+#[allow(dead_code)]
+struct City {
+    name: String,
+}
+
+fn calls_reply(arguments: &str, finish_reason: &str) -> Result<Response, HttpClientError> {
+    let reply = json!({"choices": [{
+        "message": {"role": "assistant", "content": null, "tool_calls": [
+            {"id": "c1", "type": "function",
+             "function": {"name": "weather", "arguments": arguments}},
+        ]},
+        "finish_reason": finish_reason,
+    }]});
+    response(200, &reply.to_string())
+}
+
+async fn answer(result: Result<Response, HttpClientError>) -> Result<ChatResponse, AiError> {
+    let client = Scripted::new(vec![result]);
+    model("", &client).chat(ChatRequest::user("Hi")).await
+}
+
+#[tokio::test]
+async fn sends_tools_and_the_output_schema() {
+    let client = Scripted::new(vec![response(200, REPLY)]);
+    let request = ChatRequest::user("Hi")
+        .tool(ToolSpec::new::<City>("weather", "The weather"))
+        .output::<City>();
+    model("", &client).chat(request).await.unwrap();
+
+    let body = client.body();
+    assert_eq!(
+        body["tools"],
+        json!([{"type": "function", "function": {
+            "name": "weather", "description": "The weather", "parameters": City::schema(),
+        }}])
+    );
+    assert_eq!(
+        body["response_format"],
+        json!({"type": "json_schema", "json_schema": {
+            "name": "output", "strict": true, "schema": City::schema(),
+        }})
+    );
+}
+
+#[tokio::test]
+async fn a_request_without_tools_or_schema_names_neither() {
+    let client = Scripted::new(vec![response(200, REPLY)]);
+    model("", &client)
+        .chat(ChatRequest::user("Hi"))
+        .await
+        .unwrap();
+    let body = client.body();
+    assert_eq!(body.get("tools"), None);
+    assert_eq!(body.get("response_format"), None);
+}
+
+#[tokio::test]
+async fn sends_calls_and_results_back() {
+    let client = Scripted::new(vec![response(200, REPLY)]);
+    let calls = vec![
+        ContentPart::ToolUse(ToolCall::new("c1", "weather", json!({"name": "Hamburg"}))),
+        ContentPart::ToolUse(ToolCall::new("c2", "now", json!({}))),
+    ];
+    let results = vec![
+        ContentPart::Text("And?".into()),
+        ContentPart::ToolResult(ToolResult::new("c1", "rain")),
+        ContentPart::ToolResult(ToolResult::error("c2", "no clock")),
+    ];
+    let request = ChatRequest::user("Hi")
+        .message(Message::new(Role::Assistant, calls))
+        .message(Message::new(Role::User, results));
+    model("", &client).chat(request).await.unwrap();
+
+    assert_eq!(
+        client.body()["messages"],
+        json!([
+            {"role": "user", "content": "Hi"},
+            {"role": "assistant", "content": null, "tool_calls": [
+                {"id": "c1", "type": "function",
+                 "function": {"name": "weather", "arguments": "{\"name\":\"Hamburg\"}"}},
+                {"id": "c2", "type": "function",
+                 "function": {"name": "now", "arguments": "{}"}},
+            ]},
+            {"role": "tool", "tool_call_id": "c1", "content": "rain"},
+            {"role": "tool", "tool_call_id": "c2", "content": "no clock"},
+            {"role": "user", "content": "And?"},
+        ])
+    );
+}
+
+#[tokio::test]
+async fn reads_tool_calls_whatever_the_finish_reason_calls_them() {
+    for finish_reason in ["tool_calls", "stop", "function_call"] {
+        let reply = answer(calls_reply(r#"{"name":"Hamburg"}"#, finish_reason))
+            .await
+            .unwrap();
+        assert_eq!(reply.stop_reason, StopReason::ToolUse, "{finish_reason}");
+        assert_eq!(
+            reply.message.content,
+            [ContentPart::ToolUse(ToolCall::new(
+                "c1",
+                "weather",
+                json!({"name": "Hamburg"})
+            ))]
+        );
+    }
+}
+
+#[tokio::test]
+async fn empty_arguments_are_an_empty_object() {
+    let reply = answer(calls_reply("", "tool_calls")).await.unwrap();
+    assert_eq!(reply.tool_calls().next().unwrap().input, json!({}));
+}
+
+#[tokio::test]
+async fn arguments_that_are_not_json_are_a_decode_error_unless_cut_off() {
+    let error = answer(calls_reply("{\"na", "tool_calls")).await;
+    assert_eq!(error.unwrap_err(), AiError::Decode);
+
+    for arguments in ["{\"na", ""] {
+        let reply = answer(calls_reply(arguments, "length")).await.unwrap();
+        assert_eq!(reply.stop_reason, StopReason::MaxTokens);
+        assert_eq!(reply.message.content, []);
+    }
+}
+
+#[tokio::test]
+async fn a_call_without_an_id_or_a_name_is_a_decode_error() {
+    for call in [
+        json!({"function": {"name": "now", "arguments": "{}"}}),
+        json!({"id": "", "function": {"name": "now", "arguments": "{}"}}),
+        json!({"id": "c1", "function": {"arguments": "{}"}}),
+        json!({"id": "c1"}),
+    ] {
+        let reply = json!({"choices": [{
+            "message": {"tool_calls": [call]}, "finish_reason": "tool_calls",
+        }]});
+        let error = answer(response(200, &reply.to_string())).await;
+        assert_eq!(error.unwrap_err(), AiError::Decode, "{reply}");
+    }
 }

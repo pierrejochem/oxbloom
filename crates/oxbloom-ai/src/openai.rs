@@ -24,7 +24,7 @@ use crate::retry::{Attempt, parse_retry_after, status_error, with_retries};
 use crate::sse::SseParser;
 use crate::{
     AiError, ChatEvent, ChatModel, ChatRequest, ChatResponse, ChatStream, ContentPart,
-    MaxTokensField, Message, ProviderSettings, Role, StopReason, Usage,
+    MaxTokensField, Message, ProviderSettings, Role, StopReason, ToolCall, ToolSpec, Usage,
 };
 
 /// A model behind the OpenAI-compatible chat protocol, of OpenAI or of any server that speaks
@@ -115,22 +115,14 @@ impl OpenAiModel {
         Self { settings, client }
     }
 
-    /// The request for `chat`, or [`AiError::InvalidRequest`] if no message has any text or
-    /// the temperature is not finite, or [`AiError::Configuration`] if the key cannot be sent.
+    /// The request for `chat`, or [`AiError::InvalidRequest`] if no message has anything to
+    /// send, the request fails [`ChatRequest::check`] or the temperature is not finite, or [`AiError::Configuration`] if the key cannot be sent.
     fn request(&self, chat: &ChatRequest, stream: bool) -> Result<Request, AiError> {
         chat.check()?;
-        let mut messages: Vec<Value> = chat
-            .messages
-            .iter()
-            .filter_map(|message| {
-                let text = message.text();
-                let role = match message.role {
-                    Role::User => "user",
-                    Role::Assistant => "assistant",
-                };
-                (!text.is_empty()).then(|| json!({"role": role, "content": text}))
-            })
-            .collect();
+        let mut messages: Vec<Value> = Vec::with_capacity(chat.messages.len());
+        for message in &chat.messages {
+            push_message(&mut messages, message);
+        }
         if messages.is_empty() {
             return Err(AiError::InvalidRequest);
         }
@@ -142,6 +134,19 @@ impl OpenAiModel {
         let model = chat.model.as_deref().unwrap_or(&self.settings.model);
         body.insert("model".into(), model.into());
         body.insert("messages".into(), messages.into());
+        if !chat.tools.is_empty() {
+            let tools: Vec<Value> = chat.tools.iter().map(tool).collect();
+            body.insert("tools".into(), tools.into());
+        }
+        if let Some(schema) = &chat.output {
+            body.insert(
+                "response_format".into(),
+                json!({
+                    "type": "json_schema",
+                    "json_schema": {"name": "output", "strict": true, "schema": schema},
+                }),
+            );
+        }
         if let Some(value) = chat.temperature {
             body.insert("temperature".into(), Value::Number(temperature(value)?));
         }
@@ -190,6 +195,46 @@ impl OpenAiModel {
             Err(error) => failed(&error),
         }
     }
+}
+
+/// Adds what `message` holds: the calls of an assistant with its text, and the results of a user
+/// before its text, because they have to follow the calls directly.
+fn push_message(messages: &mut Vec<Value>, message: &Message) {
+    let text = message.text();
+    let role = match message.role {
+        Role::User => "user",
+        Role::Assistant => "assistant",
+    };
+    let mut calls = Vec::new();
+    for part in &message.content {
+        match part {
+            ContentPart::ToolUse(call) => calls.push(json!({
+                "id": call.id,
+                "type": "function",
+                "function": {"name": call.name, "arguments": call.input.to_string()},
+            })),
+            ContentPart::ToolResult(result) => messages.push(json!({
+                "role": "tool",
+                "tool_call_id": result.id,
+                "content": result.content,
+            })),
+            _ => {}
+        }
+    }
+    if !calls.is_empty() {
+        let text = (!text.is_empty()).then_some(text);
+        messages.push(json!({"role": role, "content": text, "tool_calls": calls}));
+    } else if !text.is_empty() {
+        messages.push(json!({"role": role, "content": text}));
+    }
+}
+
+fn tool(tool: &ToolSpec) -> Value {
+    json!({"type": "function", "function": {
+        "name": tool.name,
+        "description": tool.description,
+        "parameters": tool.input_schema,
+    }})
 }
 
 /// The attempt that got a status that is not a success.
@@ -283,6 +328,19 @@ struct Choice {
 struct ReplyMessage {
     content: Option<String>,
     refusal: Option<String>,
+    tool_calls: Option<Vec<ReplyCall>>,
+}
+
+#[derive(Deserialize)]
+struct ReplyCall {
+    id: Option<String>,
+    function: Option<ReplyFunction>,
+}
+
+#[derive(Deserialize)]
+struct ReplyFunction {
+    name: Option<String>,
+    arguments: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -296,14 +354,28 @@ fn read_reply(response: &Response, asked: &str) -> Result<ChatResponse, AiError>
     let reply: Reply = serde_json::from_slice(response.bytes()).map_err(|_| AiError::Decode)?;
     let choice = reply.choices.into_iter().next().ok_or(AiError::Decode)?;
     let refused = is_refusal(choice.message.refusal.as_deref());
-    let stop_reason = stop_reason(choice.finish_reason.as_deref(), refused);
-    let content = choice
+    let mut stop_reason = stop_reason(choice.finish_reason.as_deref(), refused);
+    let mut content: Vec<ContentPart> = choice
         .message
         .content
         .filter(|text| !text.is_empty())
         .map(ContentPart::Text)
         .into_iter()
         .collect();
+    let calls = choice.message.tool_calls.unwrap_or_default();
+    let count = calls.len();
+    for (at, call) in calls.into_iter().enumerate() {
+        let (name, arguments) = match call.function {
+            Some(function) => (function.name, function.arguments),
+            None => (None, None),
+        };
+        // At the token limit the last call may be only half there.
+        let cut_off = stop_reason == StopReason::MaxTokens && at + 1 == count;
+        if let Some(call) = tool_call(call.id, name, arguments, cut_off)? {
+            content.push(ContentPart::ToolUse(call));
+        }
+    }
+    stop_reason = with_calls(stop_reason, &content);
     let usage = reply.usage.map_or_else(Usage::default, usage);
     let model = reply
         .model
@@ -315,6 +387,38 @@ fn read_reply(response: &Response, asked: &str) -> Result<ChatResponse, AiError>
         usage,
         model,
     ))
+}
+
+/// The call the provider wrote. A call that was `cut_off` and is not whole is `None`.
+fn tool_call(
+    id: Option<String>,
+    name: Option<String>,
+    arguments: Option<String>,
+    cut_off: bool,
+) -> Result<Option<ToolCall>, AiError> {
+    let id = id.filter(|id| !id.is_empty());
+    let name = name.filter(|name| !name.is_empty());
+    let input = match arguments.filter(|arguments| !arguments.is_empty()) {
+        Some(arguments) => serde_json::from_str(&arguments).ok(),
+        // A tool without arguments; but nothing of them may have arrived yet.
+        None => (!cut_off).then(|| Value::Object(Map::new())),
+    };
+    match (id, name, input) {
+        (Some(id), Some(name), Some(input)) => Ok(Some(ToolCall::new(id, name, input))),
+        _ if cut_off => Ok(None),
+        _ => Err(AiError::Decode),
+    }
+}
+
+/// A reply that holds a call asks for it, whatever the server calls the end.
+fn with_calls(stop_reason: StopReason, content: &[ContentPart]) -> StopReason {
+    let has_call = content
+        .iter()
+        .any(|part| matches!(part, ContentPart::ToolUse(_)));
+    match stop_reason {
+        StopReason::End | StopReason::Other if has_call => StopReason::ToolUse,
+        other => other,
+    }
 }
 
 fn is_refusal(refusal: Option<&str>) -> bool {
