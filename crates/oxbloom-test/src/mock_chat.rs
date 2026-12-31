@@ -264,7 +264,6 @@ impl ChatModel for MockChatModel {
 
 #[cfg(test)]
 mod tests {
-    use futures_util::StreamExt as _;
     use oxbloom_ai::{
         AiError, ChatEvent, ChatModel, ChatRequest, ChatResponse, ContentPart, Message, Role,
         StopReason, ToolCall, ToolSpec, Usage,
