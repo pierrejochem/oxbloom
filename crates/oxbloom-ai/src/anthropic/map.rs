@@ -23,6 +23,7 @@ pub(super) fn params(
     settings: &ProviderSettings,
     chat: &ChatRequest,
 ) -> Result<MessageCreateParams, AiError> {
+    chat.check()?;
     let mut messages = Vec::new();
     let mut echoes_fallback = false;
     for message in &chat.messages {
@@ -85,6 +86,7 @@ fn blocks(message: &Message) -> Result<Vec<BetaContentBlockParam>, AiError> {
                 blocks.push(echo(value)?);
             }
             ContentPart::Provider { .. } => {}
+            ContentPart::ToolUse(_) | ContentPart::ToolResult(_) => {}
         }
     }
     // The API refuses the thinking of a model that another one took over from.

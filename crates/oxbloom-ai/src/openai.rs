@@ -118,6 +118,7 @@ impl OpenAiModel {
     /// The request for `chat`, or [`AiError::InvalidRequest`] if no message has any text or
     /// the temperature is not finite, or [`AiError::Configuration`] if the key cannot be sent.
     fn request(&self, chat: &ChatRequest, stream: bool) -> Result<Request, AiError> {
+        chat.check()?;
         let mut messages: Vec<Value> = chat
             .messages
             .iter()

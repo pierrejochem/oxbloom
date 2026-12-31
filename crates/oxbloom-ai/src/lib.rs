@@ -67,6 +67,9 @@ mod settings;
 #[cfg(feature = "openai")]
 mod sse;
 mod stream;
+mod tool;
+#[cfg(test)]
+mod tool_tests;
 
 #[cfg(feature = "anthropic")]
 pub use self::anthropic::AnthropicModel;
@@ -90,3 +93,4 @@ pub use settings::{
     AiSettings, Effort, MaxTokensField, PROPERTIES, ProviderKind, ProviderSettings,
 };
 pub use stream::{ChatEvent, ChatStream};
+pub use tool::{ToolCall, ToolResult, ToolSpec};

@@ -1,0 +1,172 @@
+use std::fmt;
+
+use serde_json::Value;
+
+use crate::Schema;
+use crate::chat::shown_model;
+
+/// A tool a model may call: its name, what it does and what its arguments look like.
+///
+/// `Debug` shows the name only.
+///
+/// # Examples
+///
+/// ```
+/// use oxbloom_ai::{ChatRequest, Schema, ToolSpec};
+///
+/// #[derive(Schema)]
+/// struct Args {
+///     city: String,
+/// }
+///
+/// let tool = ToolSpec::new::<Args>("weather", "The weather of a city");
+/// let request = ChatRequest::user("Rain in Hamburg?").tool(tool);
+/// assert_eq!(request.tools[0].input_schema["required"][0], "city");
+/// ```
+#[derive(Clone, PartialEq)]
+#[non_exhaustive]
+pub struct ToolSpec {
+    /// The name, `[a-zA-Z0-9_-]{1,64}`, once in a request.
+    pub name: String,
+    /// What the tool does; the model reads it.
+    pub description: String,
+    /// The JSON schema of the arguments, an object.
+    pub input_schema: Value,
+}
+
+impl ToolSpec {
+    /// A tool whose arguments are an `A`.
+    ///
+    /// ```
+    /// use oxbloom_ai::ToolSpec;
+    /// # use oxbloom_ai::Schema;
+    /// # #[derive(Schema)]
+    /// # struct Args {}
+    /// assert_eq!(ToolSpec::new::<Args>("now", "The time").name, "now");
+    /// ```
+    pub fn new<A: Schema>(name: impl Into<String>, description: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            description: description.into(),
+            input_schema: A::schema(),
+        }
+    }
+}
+
+impl fmt::Debug for ToolSpec {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ToolSpec")
+            .field("name", &shown_model(&self.name))
+            .finish_non_exhaustive()
+    }
+}
+
+/// A call of a tool that a model asks for.
+///
+/// The name and the arguments come from the model: treat them as untrusted input. `Debug` shows
+/// the name only.
+///
+/// # Examples
+///
+/// ```
+/// use oxbloom_ai::ToolCall;
+///
+/// let call = ToolCall::new("call-1", "weather", serde_json::json!({"city": "Hamburg"}));
+/// assert_eq!(call.input["city"], "Hamburg");
+/// ```
+#[derive(Clone, PartialEq)]
+#[non_exhaustive]
+pub struct ToolCall {
+    /// What the result has to name.
+    pub id: String,
+    /// The name of the tool.
+    pub name: String,
+    /// The arguments.
+    pub input: Value,
+}
+
+impl ToolCall {
+    /// A call.
+    ///
+    /// ```
+    /// let call = oxbloom_ai::ToolCall::new("1", "now", serde_json::json!({}));
+    /// assert_eq!(call.name, "now");
+    /// ```
+    pub fn new(id: impl Into<String>, name: impl Into<String>, input: Value) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            input,
+        }
+    }
+}
+
+impl fmt::Debug for ToolCall {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ToolCall")
+            .field("id_len", &self.id.len())
+            .field("name", &shown_model(&self.name))
+            .finish_non_exhaustive()
+    }
+}
+
+/// The result of a [`ToolCall`], sent back to the model in a user message.
+///
+/// `Debug` shows lengths only.
+///
+/// # Examples
+///
+/// ```
+/// use oxbloom_ai::{Message, ToolResult};
+///
+/// let message = Message::tool_results([ToolResult::new("call-1", "rain")]);
+/// assert_eq!(message.content.len(), 1);
+/// ```
+#[derive(Clone, PartialEq)]
+#[non_exhaustive]
+pub struct ToolResult {
+    /// The id of the call.
+    pub id: String,
+    /// What the tool returned, as text.
+    pub content: String,
+    /// Whether the tool failed. The OpenAI protocol has no field for it.
+    pub is_error: bool,
+}
+
+impl ToolResult {
+    /// The result of a call that worked.
+    ///
+    /// ```
+    /// assert!(!oxbloom_ai::ToolResult::new("1", "12:00").is_error);
+    /// ```
+    pub fn new(id: impl Into<String>, content: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            content: content.into(),
+            is_error: false,
+        }
+    }
+
+    /// The result of a call that failed. The model reads `content`, so it must not hold what the
+    /// model may not see.
+    ///
+    /// ```
+    /// assert!(oxbloom_ai::ToolResult::error("1", "no such city").is_error);
+    /// ```
+    pub fn error(id: impl Into<String>, content: impl Into<String>) -> Self {
+        Self {
+            is_error: true,
+            ..Self::new(id, content)
+        }
+    }
+}
+
+impl fmt::Debug for ToolResult {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ToolResult")
+            .field("id_len", &self.id.len())
+            .field("content_len", &self.content.len())
+            .field("is_error", &self.is_error)
+            .finish()
+    }
+}

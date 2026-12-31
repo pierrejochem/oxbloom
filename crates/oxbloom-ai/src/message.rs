@@ -2,6 +2,8 @@ use std::fmt;
 
 use serde_json::Value;
 
+use crate::{ToolCall, ToolResult};
+
 /// Who wrote a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -26,6 +28,10 @@ pub enum ContentPart {
         /// The block as the provider sent it.
         value: Value,
     },
+    /// A tool call of a model. Only an assistant message can send it back.
+    ToolUse(ToolCall),
+    /// The result of a tool call. Only a user message can send it.
+    ToolResult(ToolResult),
 }
 
 impl fmt::Debug for ContentPart {
@@ -36,6 +42,8 @@ impl fmt::Debug for ContentPart {
                 .debug_struct("Provider")
                 .field("kind", kind)
                 .finish_non_exhaustive(),
+            Self::ToolUse(call) => f.debug_tuple("ToolUse").field(call).finish(),
+            Self::ToolResult(result) => f.debug_tuple("ToolResult").field(result).finish(),
         }
     }
 }
@@ -85,6 +93,19 @@ impl Message {
         Self::new(Role::Assistant, vec![ContentPart::Text(text.into())])
     }
 
+    /// A user message with the results of tool calls.
+    ///
+    /// ```
+    /// use oxbloom_ai::{Message, Role, ToolResult};
+    ///
+    /// let message = Message::tool_results([ToolResult::new("call-1", "rain")]);
+    /// assert_eq!(message.role, Role::User);
+    /// ```
+    pub fn tool_results(results: impl IntoIterator<Item = ToolResult>) -> Self {
+        let parts = results.into_iter().map(ContentPart::ToolResult).collect();
+        Self::new(Role::User, parts)
+    }
+
     /// The text parts, joined without a separator.
     ///
     /// ```
@@ -97,7 +118,7 @@ impl Message {
             .iter()
             .filter_map(|part| match part {
                 ContentPart::Text(text) => Some(text.as_str()),
-                ContentPart::Provider { .. } => None,
+                _ => None,
             })
             .collect()
     }

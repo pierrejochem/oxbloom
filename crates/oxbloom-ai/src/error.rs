@@ -29,6 +29,8 @@ pub enum AiError {
     Unsupported,
     /// The provider is not configured correctly.
     Configuration,
+    /// The reply does not match the schema asked for, or is not complete.
+    Output,
 }
 
 impl AiError {
@@ -44,6 +46,7 @@ impl AiError {
             Self::Decode => "decode",
             Self::Unsupported => "unsupported",
             Self::Configuration => "configuration",
+            Self::Output => "output",
         }
     }
 }
@@ -60,6 +63,7 @@ impl fmt::Display for AiError {
             Self::Decode => "the reply of the provider could not be read",
             Self::Unsupported => "the provider does not support this",
             Self::Configuration => "the provider is not configured correctly",
+            Self::Output => "the reply does not match the schema",
         })
     }
 }

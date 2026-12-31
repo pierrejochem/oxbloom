@@ -1,9 +1,12 @@
+use std::collections::HashSet;
 use std::fmt;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
 
-use crate::{AiError, ChatStream, Message};
+use crate::{AiError, ChatStream, ContentPart, Message, Role, Schema, ToolCall, ToolSpec};
 
 /// A request to a model. `Debug` output shows no content.
 ///
@@ -28,6 +31,10 @@ pub struct ChatRequest {
     pub max_tokens: Option<u32>,
     /// The sampling temperature.
     pub temperature: Option<f32>,
+    /// The tools the model may call. Nothing is run; see [`ChatResponse::tool_calls`].
+    pub tools: Vec<ToolSpec>,
+    /// The JSON schema the reply has to follow, an object. See [`ChatRequest::output`].
+    pub output: Option<Value>,
 }
 
 impl ChatRequest {
@@ -117,6 +124,71 @@ impl ChatRequest {
         self.temperature = Some(temperature);
         self
     }
+
+    /// Lets the model call `tool`.
+    ///
+    /// ```
+    /// use oxbloom_ai::{ChatRequest, Schema, ToolSpec};
+    ///
+    /// #[derive(Schema)]
+    /// struct Args {}
+    ///
+    /// let request = ChatRequest::user("What time is it?")
+    ///     .tool(ToolSpec::new::<Args>("now", "The time"));
+    /// assert_eq!(request.tools.len(), 1);
+    /// ```
+    pub fn tool(mut self, tool: ToolSpec) -> Self {
+        self.tools.push(tool);
+        self
+    }
+
+    /// Asks for a reply in the shape of `T`; read it with [`ChatResponse::parse`].
+    ///
+    /// `T` has to be an object, else the call is [`AiError::InvalidRequest`]. A server that does
+    /// not know the schema may ignore it.
+    ///
+    /// ```
+    /// use oxbloom_ai::{ChatRequest, Schema};
+    ///
+    /// #[derive(Schema)]
+    /// struct City {
+    ///     name: String,
+    /// }
+    ///
+    /// let request = ChatRequest::user("Where is the Elbe?").output::<City>();
+    /// assert!(request.output.is_some());
+    /// ```
+    pub fn output<T: Schema>(mut self) -> Self {
+        self.output = Some(T::schema());
+        self
+    }
+
+    /// What every adapter refuses before it sends: a bad or double tool name, a schema that is
+    /// not an object, and a tool part in a message of the wrong role.
+    #[cfg_attr(not(any(feature = "openai", feature = "anthropic")), allow(dead_code))]
+    pub(crate) fn check(&self) -> Result<(), AiError> {
+        let is_object = |schema: &Value| schema.get("type").is_some_and(|t| t == "object");
+        let is_name = |name: &str| {
+            let allowed = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
+            (1..=64).contains(&name.len()) && name.bytes().all(allowed)
+        };
+        let mut names = HashSet::new();
+        let tools_fit = self.tools.iter().all(|tool| {
+            is_name(&tool.name) && names.insert(&tool.name) && is_object(&tool.input_schema)
+        });
+        let parts_fit = self.messages.iter().all(|message| {
+            message.content.iter().all(|part| match part {
+                ContentPart::ToolUse(_) => message.role == Role::Assistant,
+                ContentPart::ToolResult(_) => message.role == Role::User,
+                _ => true,
+            })
+        });
+        if tools_fit && parts_fit && self.output.as_ref().is_none_or(is_object) {
+            Ok(())
+        } else {
+            Err(AiError::InvalidRequest)
+        }
+    }
 }
 
 impl fmt::Debug for ChatRequest {
@@ -127,6 +199,8 @@ impl fmt::Debug for ChatRequest {
             .field("model", &self.model)
             .field("max_tokens", &self.max_tokens)
             .field("temperature", &self.temperature)
+            .field("tools", &self.tools)
+            .field("output", &self.output.is_some())
             .finish()
     }
 }
@@ -227,6 +301,47 @@ impl ChatResponse {
     /// ```
     pub fn text(&self) -> String {
         self.message.text()
+    }
+
+    /// The tool calls the model asks for, in order.
+    ///
+    /// ```
+    /// use oxbloom_ai::{ChatResponse, Message, StopReason, Usage};
+    ///
+    /// let message = Message::assistant("No tools");
+    /// let reply = ChatResponse::new(message, StopReason::End, Usage::default(), "m");
+    /// assert_eq!(reply.tool_calls().count(), 0);
+    /// ```
+    pub fn tool_calls(&self) -> impl Iterator<Item = &ToolCall> {
+        self.message.content.iter().filter_map(|part| match part {
+            ContentPart::ToolUse(call) => Some(call),
+            _ => None,
+        })
+    }
+
+    /// The reply as a `T`, after [`ChatRequest::output`].
+    ///
+    /// [`AiError::Output`] if the model did not finish (its stop reason is not
+    /// [`StopReason::End`]) or the text is not a `T`.
+    ///
+    /// ```
+    /// use oxbloom_ai::{ChatResponse, Message, StopReason, Usage};
+    ///
+    /// #[derive(serde::Deserialize)]
+    /// struct City {
+    ///     name: String,
+    /// }
+    ///
+    /// let message = Message::assistant(r#"{"name":"Hamburg"}"#);
+    /// let reply = ChatResponse::new(message, StopReason::End, Usage::default(), "m");
+    /// assert_eq!(reply.parse::<City>()?.name, "Hamburg");
+    /// # Ok::<(), oxbloom_ai::AiError>(())
+    /// ```
+    pub fn parse<T: DeserializeOwned>(&self) -> Result<T, AiError> {
+        if self.stop_reason != StopReason::End {
+            return Err(AiError::Output);
+        }
+        serde_json::from_str(&self.text()).map_err(|_| AiError::Output)
     }
 }
 
