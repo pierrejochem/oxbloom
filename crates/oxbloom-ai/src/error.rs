@@ -31,6 +31,8 @@ pub enum AiError {
     Configuration,
     /// The reply does not match the schema asked for, or is not complete.
     Output,
+    /// A [`ToolLoop`](crate::ToolLoop) reached its most rounds and the model asked for more.
+    ToolRounds,
 }
 
 impl AiError {
@@ -47,6 +49,7 @@ impl AiError {
             Self::Unsupported => "unsupported",
             Self::Configuration => "configuration",
             Self::Output => "output",
+            Self::ToolRounds => "tool_rounds",
         }
     }
 }
@@ -64,6 +67,7 @@ impl fmt::Display for AiError {
             Self::Unsupported => "the provider does not support this",
             Self::Configuration => "the provider is not configured correctly",
             Self::Output => "the reply does not match the schema",
+            Self::ToolRounds => "the model asked for more rounds of tool calls than allowed",
         })
     }
 }

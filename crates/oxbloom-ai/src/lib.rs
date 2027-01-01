@@ -61,6 +61,7 @@ mod openai;
 // Only an adapter calls the retry loop.
 #[cfg(any(feature = "openai", feature = "anthropic"))]
 mod retry;
+mod run;
 mod schema;
 #[cfg(feature = "config")]
 mod settings;
@@ -85,6 +86,7 @@ pub use models::{AiModels, DEFAULT_PROVIDER, DuplicateName};
 pub use openai::OpenAiModel;
 /// Derives [`Schema`](trait@Schema); see the trait.
 pub use oxbloom_macros::Schema;
+pub use run::{ToolLoop, ToolLoopError, ToolRun};
 #[doc(hidden)]
 pub use schema::__private;
 pub use schema::Schema;

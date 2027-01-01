@@ -265,8 +265,6 @@ impl Tool {
         &self.spec
     }
 
-    // The loop is the caller.
-    #[allow(dead_code)]
     pub(crate) async fn call(&self, input: Value) -> Result<String, ()> {
         (self.run)(input).await
     }
