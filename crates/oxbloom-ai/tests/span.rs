@@ -10,7 +10,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use oxbloom_ai::{
     AiError, AiModels, ChatEvent, ChatModel, ChatRequest, ChatResponse, ChatStream, ContentPart,
-    Message, NamedChatModel, Role, Schema, StopReason, ToolCall, ToolResult, ToolSpec, Usage,
+    Message, NamedChatModel, Role, Schema, StopReason, Tool, ToolCall, ToolLoop, ToolResult,
+    ToolSpec, Usage,
 };
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
@@ -294,4 +295,93 @@ async fn a_stream_that_cannot_open_records_the_error() {
     let result = model.stream(ChatRequest::user("hi")).await;
     assert_eq!(result.err(), Some(AiError::Timeout));
     assert_eq!(only_span(&capture)["error"], "timeout");
+}
+
+/// Asks for one call of each kind and then stops.
+struct Asking(Mutex<bool>);
+
+#[async_trait]
+impl ChatModel for Asking {
+    async fn chat(&self, _request: ChatRequest) -> Result<ChatResponse, AiError> {
+        let first = !std::mem::replace(&mut *self.0.lock().unwrap(), true);
+        let parts = ["good", "bad", "no\u{202e}such", "denied"]
+            .map(|name| {
+                let args = serde_json::json!({"query": "TOOL-MARKER-args"});
+                ContentPart::ToolUse(ToolCall::new(name, name, args))
+            })
+            .to_vec();
+        let (parts, stop) = if first {
+            (parts, StopReason::ToolUse)
+        } else {
+            (Vec::new(), StopReason::End)
+        };
+        let reply = Message::new(Role::Assistant, parts);
+        Ok(ChatResponse::new(reply, stop, Usage::default(), "m"))
+    }
+}
+
+#[derive(serde::Deserialize, Schema)]
+#[allow(dead_code)]
+struct Query {
+    query: String,
+}
+
+#[tokio::test]
+async fn each_tool_call_gets_a_span_without_content() {
+    let _turn = turn().await;
+    let capture = Capture::default();
+    let subscriber = tracing_subscriber::registry().with(capture.clone());
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    let ok = |name| {
+        Tool::new(name, "d", |_: Query| async {
+            Ok::<_, ()>("TOOL-MARKER-result")
+        })
+    };
+    let bad = Tool::new("bad", "d", |_: Query| async {
+        Err::<String, _>("TOOL-MARKER-error")
+    });
+    let model = Asking(Mutex::new(false));
+    ToolLoop::new(&model)
+        .tools([ok("good"), bad, ok("denied")])
+        .approve(|call| {
+            let allowed = call.name != "denied";
+            async move { allowed }
+        })
+        .run(ChatRequest::user("hi"))
+        .await
+        .unwrap();
+
+    let seen = capture.0.lock().unwrap();
+    let spans: Vec<_> = seen.spans.iter().filter(|s| s.1 == "tool_call").collect();
+    let shown: Vec<_> = spans
+        .iter()
+        .map(|s| (s.3["tool.name"].as_str(), s.3["outcome"].as_str()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("good", "ok"),
+            ("bad", "failed"),
+            ("nosuch", "unknown"),
+            ("denied", "refused")
+        ]
+    );
+    assert!(spans.iter().all(|s| s.2 == "oxbloom::ai"));
+    assert_eq!(
+        seen.events.len(),
+        3,
+        "a warning for each call that is not ok"
+    );
+    assert!(
+        seen.events
+            .iter()
+            .all(|e| e.0.as_deref() == Some("tool_call"))
+    );
+    let all = format!(
+        "{:?}{:?}",
+        spans.iter().map(|s| &s.3).collect::<Vec<_>>(),
+        seen.events
+    );
+    assert!(!all.contains("TOOL-MARKER"), "{all}");
 }

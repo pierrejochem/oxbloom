@@ -3,7 +3,12 @@
 use std::collections::HashSet;
 use std::error::Error;
 use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
 
+use tracing::Instrument as _;
+
+use crate::chat::shown_model;
 use crate::{
     AiError, ChatModel, ChatRequest, ChatResponse, ContentPart, Message, StopReason, Tool,
     ToolCall, ToolResult, Usage,
@@ -11,6 +16,11 @@ use crate::{
 
 const MAX_ROUNDS: u32 = 10;
 const FAILED: &str = "the call failed";
+const REFUSED: &str = "the call was not approved";
+
+/// The answer of [`ToolLoop::approve`] to one call.
+type Approving<'a> = Pin<Box<dyn Future<Output = bool> + Send + 'a>>;
+type Approve<'a> = Box<dyn Fn(&ToolCall) -> Approving<'a> + Send + Sync + 'a>;
 
 /// Calls a model, runs the tools it asks for, sends the results back and repeats until the reply
 /// asks for no tool.
@@ -20,7 +30,11 @@ const FAILED: &str = "the call failed";
 /// that was cut off are not run. A tool that fails, a name that is not known and arguments that do
 /// not fit tell the model `the call failed`, and nothing else.
 ///
-/// Every tool that was added may run. The model chooses when, and with what arguments.
+/// Every tool that was added may run, unless [`approve`](Self::approve) refuses the call. The
+/// model chooses when, and with what arguments.
+///
+/// Each call has a span `tool_call` with the name of the tool and the outcome, and a warning when
+/// it is not `ok`. Arguments, results and the errors of tools are not logged.
 ///
 /// # Examples
 ///
@@ -51,6 +65,7 @@ pub struct ToolLoop<'a> {
     model: &'a dyn ChatModel,
     tools: Vec<Tool>,
     max_rounds: u32,
+    approve: Option<Approve<'a>>,
 }
 
 impl<'a> ToolLoop<'a> {
@@ -67,6 +82,7 @@ impl<'a> ToolLoop<'a> {
             model,
             tools: Vec::new(),
             max_rounds: MAX_ROUNDS,
+            approve: None,
         }
     }
 
@@ -106,6 +122,27 @@ impl<'a> ToolLoop<'a> {
     /// ```
     pub fn max_rounds(mut self, max_rounds: u32) -> Self {
         self.max_rounds = max_rounds;
+        self
+    }
+
+    /// Asks `approve` before each call of a known tool. A refused call is not run, and the model
+    /// is told `the call was not approved`.
+    ///
+    /// ```
+    /// # use oxbloom_ai::ToolLoop;
+    /// fn careful(tools: ToolLoop<'_>) -> ToolLoop<'_> {
+    ///     tools.approve(|call| {
+    ///         let allowed = call.name != "delete_account";
+    ///         async move { allowed }
+    ///     })
+    /// }
+    /// ```
+    pub fn approve<F, Fut>(mut self, approve: F) -> Self
+    where
+        F: Fn(&ToolCall) -> Fut + Send + Sync + 'a,
+        Fut: Future<Output = bool> + Send + 'a,
+    {
+        self.approve = Some(Box::new(move |call| Box::pin(approve(call))));
         self
     }
 
@@ -190,15 +227,41 @@ impl<'a> ToolLoop<'a> {
         }
     }
 
+    /// The result of one call, in a span of its own.
     async fn answer(&self, call: ToolCall) -> ToolResult {
-        let tool = self.tools.iter().find(|tool| tool.spec().name == call.name);
-        let result = match tool {
-            Some(tool) => tool.call(call.input).await,
-            None => Err(()),
+        let span = tracing::info_span!(
+            target: "oxbloom::ai",
+            "tool_call",
+            tool.name = %shown_model(&call.name),
+            outcome = tracing::field::Empty,
+        );
+        let running = async {
+            let (outcome, result) = self.outcome(&call).await;
+            tracing::Span::current().record("outcome", outcome);
+            if outcome != "ok" {
+                tracing::warn!(target: "oxbloom::ai", outcome, "a tool call gave no result");
+            }
+            result
         };
-        match result {
+        match running.instrument(span).await {
             Ok(content) => ToolResult::new(call.id, content),
-            Err(()) => ToolResult::error(call.id, FAILED),
+            Err(text) => ToolResult::error(call.id, text),
+        }
+    }
+
+    /// The word for the log, and what the model is told.
+    async fn outcome(&self, call: &ToolCall) -> (&'static str, Result<String, &'static str>) {
+        let Some(tool) = self.tools.iter().find(|tool| tool.spec().name == call.name) else {
+            return ("unknown", Err(FAILED));
+        };
+        if let Some(approve) = &self.approve
+            && !approve(call).await
+        {
+            return ("refused", Err(REFUSED));
+        }
+        match tool.call(call.input.clone()).await {
+            Ok(content) => ("ok", Ok(content)),
+            Err(()) => ("failed", Err(FAILED)),
         }
     }
 }

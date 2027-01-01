@@ -249,3 +249,38 @@ fn the_future_is_send() {
     let tools = ToolLoop::new(&model);
     send(&tools.run(ChatRequest::user("Hi")));
 }
+
+#[tokio::test]
+async fn a_refused_call_is_not_run() {
+    let model = Scripted::new([
+        asks(&[("a", "weather"), ("b", "weather"), ("c", "nothing")]),
+        says("ok"),
+    ]);
+    let ran = Ran::default();
+    let asked = Ran::default();
+    let seen = Arc::clone(&asked);
+    let done = ToolLoop::new(&model)
+        .tool(weather(&ran))
+        .approve(move |call| {
+            seen.lock().unwrap().push(call.id.clone());
+            let allowed = call.id != "a";
+            async move { allowed }
+        })
+        .run(ChatRequest::user("Rain?"))
+        .await
+        .unwrap();
+    assert_eq!(*ran.lock().unwrap(), ["b"]);
+    assert_eq!(
+        *asked.lock().unwrap(),
+        ["a", "b"],
+        "not for an unknown name"
+    );
+    assert_eq!(
+        done.messages[2],
+        Message::tool_results([
+            ToolResult::error("a", "the call was not approved"),
+            ToolResult::new("b", "rain in b"),
+            ToolResult::error("c", "the call failed")
+        ])
+    );
+}
