@@ -93,4 +93,4 @@ pub use settings::{
     AiSettings, Effort, MaxTokensField, PROPERTIES, ProviderKind, ProviderSettings,
 };
 pub use stream::{ChatEvent, ChatStream};
-pub use tool::{ToolCall, ToolResult, ToolSpec};
+pub use tool::{Tool, ToolCall, ToolResult, ToolSpec};

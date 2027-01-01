@@ -1,5 +1,10 @@
 use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
 
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::Schema;
@@ -168,5 +173,109 @@ impl fmt::Debug for ToolResult {
             .field("content_len", &self.content.len())
             .field("is_error", &self.is_error)
             .finish()
+    }
+}
+
+/// The text for the model, or nothing when the call failed.
+type Called = Pin<Box<dyn Future<Output = Result<String, ()>> + Send>>;
+
+/// A tool Oxbloom can run: what the model is told about it and the async function behind it.
+///
+/// `Debug` shows the name only.
+///
+/// # Examples
+///
+/// ```
+/// use oxbloom_ai::{Schema, Tool};
+///
+/// #[derive(Schema, serde::Deserialize)]
+/// struct Args {
+///     city: String,
+/// }
+///
+/// let tool = Tool::new("weather", "The weather of a city", |args: Args| async move {
+///     Ok::<_, std::io::Error>(format!("rain in {}", args.city))
+/// });
+/// assert_eq!(tool.spec().name, "weather");
+/// ```
+#[derive(Clone)]
+pub struct Tool {
+    spec: ToolSpec,
+    run: Arc<dyn Fn(Value) -> Called + Send + Sync>,
+}
+
+impl Tool {
+    /// A tool that runs `handler`. The arguments of a call are read as an `A`; a result that is
+    /// a string is sent as it is, any other as JSON. The error of the handler is dropped: a
+    /// handler that wants it logged logs it itself.
+    ///
+    /// ```
+    /// use oxbloom_ai::Tool;
+    /// # use oxbloom_ai::Schema;
+    /// # #[derive(Schema, serde::Deserialize)]
+    /// # struct Args {}
+    /// let tool = Tool::new("now", "The time", |_: Args| async { Ok::<_, ()>("12:00") });
+    /// assert_eq!(tool.spec().description, "The time");
+    /// ```
+    pub fn new<A, R, E, F, Fut>(
+        name: impl Into<String>,
+        description: impl Into<String>,
+        handler: F,
+    ) -> Self
+    where
+        A: Schema + DeserializeOwned + Send + 'static,
+        R: Serialize,
+        E: 'static,
+        F: Fn(A) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<R, E>> + Send + 'static,
+    {
+        let run = move |input: Value| -> Called {
+            // `serde` would also read a struct from an array, which no schema allows.
+            let args = match input {
+                Value::Object(_) => serde_json::from_value::<A>(input).ok(),
+                _ => None,
+            };
+            let running = args.map(&handler);
+            Box::pin(async move {
+                let result = running.ok_or(())?.await.map_err(drop)?;
+                match serde_json::to_value(result) {
+                    Ok(Value::String(text)) => Ok(text),
+                    Ok(value) => Ok(value.to_string()),
+                    Err(_) => Err(()),
+                }
+            })
+        };
+        Self {
+            spec: ToolSpec::new::<A>(name, description),
+            run: Arc::new(run),
+        }
+    }
+
+    /// What the model is told about the tool.
+    ///
+    /// ```
+    /// use oxbloom_ai::Tool;
+    /// # use oxbloom_ai::Schema;
+    /// # #[derive(Schema, serde::Deserialize)]
+    /// # struct Args {}
+    /// let tool = Tool::new("now", "The time", |_: Args| async { Ok::<_, ()>("12:00") });
+    /// assert_eq!(tool.spec().input_schema["type"], "object");
+    /// ```
+    pub fn spec(&self) -> &ToolSpec {
+        &self.spec
+    }
+
+    // The loop is the caller.
+    #[allow(dead_code)]
+    pub(crate) async fn call(&self, input: Value) -> Result<String, ()> {
+        (self.run)(input).await
+    }
+}
+
+impl fmt::Debug for Tool {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Tool")
+            .field("name", &shown_model(&self.spec.name))
+            .finish_non_exhaustive()
     }
 }
