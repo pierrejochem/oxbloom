@@ -1397,7 +1397,7 @@ Spec and plan: `2027-01-01-ai-tool-loop`. The decisions are in ADR 0111.
 
 Limits and open items: no streaming through the loop, no parallel calls, no plain functions, no timeout around a tool, no collecting of tools from the container.
 
-Gate numbers at the end of AI 3b, on toolchain **1.100.1, not the pinned 1.99.1**: the commands under "Verification" in `AGENT.md` and the three CI dependency checks. As before, clippy needs `needless_bool` and `unused_must_use` allowed and the only test failures are the six compile-failure snapshot targets. `cargo test --workspace --all-features` has 5804 passed, 6 failed (the snapshots), 172 ignored; `cargo test -p oxbloom-ai --all-features` 262 passed, 0 failed, 4 ignored; `make check-examples` and `cargo doc` pass. The developer site (`mdbook build`) was not built locally.
+Gate numbers at the end of AI 3b, on toolchain **1.100.1, not the pinned 1.99.1**: the commands under "Verification" in `AGENT.md` and the three CI dependency checks. As before, clippy needs `needless_bool` and `unused_must_use` allowed and the only test failures are the six compile-failure snapshot targets. `cargo test --workspace --all-features` has 5806 passed, 6 failed (the snapshots), 172 ignored; `cargo test -p oxbloom-ai --all-features` 264 passed, 0 failed, 4 ignored; `make check-examples` and `cargo doc` pass. The developer site (`mdbook build`) was not built locally.
 
 ## Recommended order
 
