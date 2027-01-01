@@ -8,7 +8,6 @@ use std::pin::Pin;
 
 use tracing::Instrument as _;
 
-use crate::chat::shown_model;
 use crate::{
     AiError, ChatModel, ChatRequest, ChatResponse, ContentPart, Message, StopReason, Tool,
     ToolCall, ToolResult, Usage,
@@ -34,7 +33,8 @@ type Approve<'a> = Box<dyn Fn(&ToolCall) -> Approving<'a> + Send + Sync + 'a>;
 /// model chooses when, and with what arguments.
 ///
 /// Each call has a span `tool_call` with the name of the tool and the outcome, and a warning when
-/// it is not `ok`. Arguments, results and the errors of tools are not logged.
+/// it is not `ok`. Arguments, results and the errors of tools are not logged. A call of a tool that
+/// does not exist has the name `unknown`, because the name it asked for is the model's own text.
 ///
 /// # Examples
 ///
@@ -229,29 +229,41 @@ impl<'a> ToolLoop<'a> {
 
     /// The result of one call, in a span of its own.
     async fn answer(&self, call: ToolCall) -> ToolResult {
+        let tool = self.tools.iter().find(|tool| tool.spec().name == call.name);
+        // The name of a tool that does not exist is the model's own text, so it is not logged.
+        let name = tool.map_or("unknown", |tool| tool.spec().name.as_str());
         let span = tracing::info_span!(
             target: "oxbloom::ai",
             "tool_call",
-            tool.name = %shown_model(&call.name),
+            tool.name = name,
             outcome = tracing::field::Empty,
         );
         let running = async {
-            let (outcome, result) = self.outcome(&call).await;
-            tracing::Span::current().record("outcome", outcome);
+            let (outcome, result) = self.outcome(tool, &call).await;
+            // On the handle: with this span filtered out, the current one is the caller's.
+            span.record("outcome", outcome);
             if outcome != "ok" {
-                tracing::warn!(target: "oxbloom::ai", outcome, "a tool call gave no result");
+                tracing::warn!(
+                    target: "oxbloom::ai",
+                    { tool.name = name, outcome },
+                    "a tool call gave no result"
+                );
             }
             result
         };
-        match running.instrument(span).await {
+        match running.instrument(span.clone()).await {
             Ok(content) => ToolResult::new(call.id, content),
             Err(text) => ToolResult::error(call.id, text),
         }
     }
 
     /// The word for the log, and what the model is told.
-    async fn outcome(&self, call: &ToolCall) -> (&'static str, Result<String, &'static str>) {
-        let Some(tool) = self.tools.iter().find(|tool| tool.spec().name == call.name) else {
+    async fn outcome(
+        &self,
+        tool: Option<&Tool>,
+        call: &ToolCall,
+    ) -> (&'static str, Result<String, &'static str>) {
+        let Some(tool) = tool else {
             return ("unknown", Err(FAILED));
         };
         if let Some(approve) = &self.approve
@@ -267,12 +279,16 @@ impl<'a> ToolLoop<'a> {
 }
 
 /// Keeps a reply whose calls are not run. A call without a result would make the conversation one
-/// that no provider accepts again, so the calls are left out.
+/// that no provider accepts again, so the calls are left out. What is left of such a reply is its
+/// text: a message that ends in a provider's own block, as thinking, is not accepted either.
 fn keep_without_calls(messages: &mut Vec<Message>, reply: &Message) {
     let mut reply = reply.clone();
-    reply
-        .content
-        .retain(|part| !matches!(part, ContentPart::ToolUse(_)));
+    let calls = |part: &ContentPart| matches!(part, ContentPart::ToolUse(_));
+    if reply.content.iter().any(calls) {
+        reply
+            .content
+            .retain(|part| matches!(part, ContentPart::Text(text) if !text.is_empty()));
+    }
     if !reply.content.is_empty() {
         messages.push(reply);
     }
@@ -305,7 +321,7 @@ pub struct ToolRun {
     /// The last reply, the one that asks for no tool or whose calls were not run.
     pub response: ChatResponse,
     /// The messages of the request and then every reply and result, ready for a further
-    /// request. Calls that were not run are left out.
+    /// request. Of a reply whose calls were not run, only its text is kept.
     pub messages: Vec<Message>,
     /// The tokens of all calls of the model.
     pub usage: Usage,

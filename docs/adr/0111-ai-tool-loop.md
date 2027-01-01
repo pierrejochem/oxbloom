@@ -14,7 +14,7 @@
 
 **`ToolLoop` runs the calls.** It uses only `ChatModel::chat`, one call after another, for at most 10 rounds by default. Adding a tool allows it to run; `approve` can refuse a single call.
 
-**Only a finished reply is acted on.** The calls of a reply that was cut off are not run. Calls that are not run are left out of the messages that the loop gives back, because no provider accepts a call without a result.
+**Only a finished reply is acted on.** The calls of a reply that was cut off are not run. Of a reply whose calls are not run, the messages that the loop gives back keep only the text: no provider accepts a call without a result, and Anthropic does not accept a message that ends in thinking. A log line names only tools that exist, because any other name is the model's own text.
 
 **A failure says nothing.** The model is told `the call failed` for an unknown name, arguments that do not fit, an error of the tool and a result that does not serialize. The error of a tool is dropped, not logged: it may hold what neither the model nor a log may see.
 

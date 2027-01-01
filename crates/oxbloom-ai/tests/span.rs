@@ -15,7 +15,7 @@ use oxbloom_ai::{
 };
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
-use tracing::{Event, Subscriber};
+use tracing::{Event, Instrument as _, Subscriber};
 use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
 use tracing_subscriber::registry::LookupSpan;
 
@@ -363,7 +363,7 @@ async fn each_tool_call_gets_a_span_without_content() {
         [
             ("good", "ok"),
             ("bad", "failed"),
-            ("nosuch", "unknown"),
+            ("unknown", "unknown"),
             ("denied", "refused")
         ]
     );
@@ -384,4 +384,49 @@ async fn each_tool_call_gets_a_span_without_content() {
         seen.events
     );
     assert!(!all.contains("TOOL-MARKER"), "{all}");
+    // The name of an unknown tool is the model's own text.
+    assert!(!all.contains("such"), "{all}");
+}
+
+#[tokio::test]
+async fn a_warning_names_its_tool_when_the_span_is_filtered_out() {
+    let _turn = turn().await;
+    let capture = Capture::default();
+    let warnings = tracing_subscriber::filter::filter_fn(|meta| {
+        meta.target() != "oxbloom::ai" || *meta.level() <= tracing::Level::WARN
+    });
+    let subscriber = tracing_subscriber::registry()
+        .with(warnings)
+        .with(capture.clone());
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    let bad = Tool::new("bad", "d", |_: Query| async {
+        Err::<String, _>("TOOL-MARKER-error")
+    });
+    let model = Asking(Mutex::new(false));
+    let app = tracing::info_span!("checkout", outcome = tracing::field::Empty);
+    ToolLoop::new(&model)
+        .tool(bad)
+        .run(ChatRequest::user("hi"))
+        .instrument(app)
+        .await
+        .unwrap();
+
+    let seen = capture.0.lock().unwrap();
+    let app = seen.spans.iter().find(|s| s.1 == "checkout").unwrap();
+    assert_eq!(app.3.get("outcome"), None, "not the span of the caller");
+    let shown: Vec<_> = seen
+        .events
+        .iter()
+        .map(|e| (e.1["tool.name"].as_str(), e.1["outcome"].as_str()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("unknown", "unknown"),
+            ("bad", "failed"),
+            ("unknown", "unknown"),
+            ("unknown", "unknown")
+        ]
+    );
 }

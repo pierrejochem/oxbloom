@@ -161,6 +161,46 @@ async fn calls_of_a_cut_reply_are_not_run() {
     );
 }
 
+/// A reply as with thinking on: the provider's own block, maybe a text, and a call.
+fn thinks(stop: StopReason, text: Option<&str>) -> Result<ChatResponse, AiError> {
+    let mut parts = vec![ContentPart::Provider {
+        kind: "anthropic".into(),
+        value: json!({"type": "thinking"}),
+    }];
+    parts.extend(text.map(|text| ContentPart::Text(text.into())));
+    let call = ToolCall::new("a", "weather", json!({"city": "a"}));
+    parts.push(ContentPart::ToolUse(call));
+    let reply = Message::new(Role::Assistant, parts);
+    Ok(ChatResponse::new(reply, stop, Usage::default(), "m"))
+}
+
+#[tokio::test]
+async fn a_reply_whose_calls_are_not_run_keeps_only_its_text() {
+    for (text, kept) in [
+        (None, None),
+        (Some(""), None),
+        (
+            Some("Let me look."),
+            Some(Message::assistant("Let me look.")),
+        ),
+    ] {
+        let model = Scripted::new([thinks(StopReason::MaxTokens, text)]);
+        let cut = ToolLoop::new(&model)
+            .run(ChatRequest::user("Rain?"))
+            .await
+            .unwrap();
+        assert_eq!(cut.messages.get(1), kept.as_ref(), "{text:?}");
+
+        let model = Scripted::new([thinks(StopReason::ToolUse, text)]);
+        let limit = ToolLoop::new(&model)
+            .max_rounds(0)
+            .run(ChatRequest::user("Rain?"))
+            .await
+            .unwrap_err();
+        assert_eq!(limit.messages.get(1), kept.as_ref(), "{text:?}");
+    }
+}
+
 #[tokio::test]
 async fn stops_after_max_rounds() {
     let model = Scripted::new([asks(&[("a", "weather")]), asks(&[("b", "weather")])]);
