@@ -8507,7 +8507,7 @@ assert_eq!(now_tool().spec().name, "now");
 
 #### `ToolSpec`: `new`; `ToolCall`: `new`; `ToolResult`: `new`, `error`
 
-A tool that a model may call, a call that it asks for and the result that goes back. Oxbloom runs nothing. The name and the arguments of a call are untrusted input. `Debug` shows names and lengths only. The guide section is [Tools](guide/38-ai.md#tools).
+A tool that a model may call, a call that it asks for and the result that goes back. Oxbloom runs nothing. The name and the arguments of a call are untrusted input. Arguments that are no JSON (the OpenAI adapter) are a string in `ToolCall::input`, and a call whose input is no object is sent back with `{}`. `Debug` shows names and lengths only. The guide section is [Tools](guide/38-ai.md#tools).
 
 ```rust
 use oxbloom_ai::{ChatRequest, Message, Schema, ToolCall, ToolResult, ToolSpec};

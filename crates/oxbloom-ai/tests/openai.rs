@@ -11,7 +11,8 @@ use async_trait::async_trait;
 use http::{HeaderMap, HeaderValue, Method, StatusCode};
 use oxbloom_ai::{
     AiError, AiSettings, ChatEvent, ChatModel, ChatRequest, ChatResponse, ContentPart, Message,
-    OpenAiModel, ProviderSettings, Role, Schema, StopReason, ToolCall, ToolResult, ToolSpec, Usage,
+    OpenAiModel, ProviderSettings, Role, Schema, StopReason, Tool, ToolCall, ToolLoop, ToolResult,
+    ToolSpec, Usage,
 };
 use oxbloom_config::{Config, Secret};
 use oxbloom_http_client::{
@@ -912,15 +913,59 @@ async fn empty_arguments_are_an_empty_object() {
 }
 
 #[tokio::test]
-async fn arguments_that_are_not_json_are_a_decode_error_unless_cut_off() {
-    let error = answer(calls_reply("{\"na", "tool_calls")).await;
-    assert_eq!(error.unwrap_err(), AiError::Decode);
+async fn arguments_that_are_not_json_are_kept_as_text_unless_cut_off() {
+    let reply = answer(calls_reply("{\"na", "tool_calls")).await.unwrap();
+    assert_eq!(reply.stop_reason, StopReason::ToolUse);
+    assert_eq!(reply.tool_calls().next().unwrap().input, json!("{\"na"));
 
     for arguments in ["{\"na", ""] {
         let reply = answer(calls_reply(arguments, "length")).await.unwrap();
         assert_eq!(reply.stop_reason, StopReason::MaxTokens);
         assert_eq!(reply.message.content, []);
     }
+}
+
+#[tokio::test]
+async fn streamed_arguments_that_are_not_json_are_kept_as_text() {
+    let client = streaming(vec![sse(&[
+        &fragments(json!([first(0, "c1", "{\"na")])),
+        &delta("{}", "\"tool_calls\""),
+    ])]);
+    let events = events(&client, "").await;
+    let call = end(&events).tool_calls().next().unwrap();
+    assert_eq!(call.input, json!("{\"na"));
+}
+
+#[tokio::test]
+async fn the_loop_tells_the_model_about_bad_arguments_and_goes_on() {
+    #[derive(Schema, serde::Deserialize)]
+    struct Place {
+        name: String,
+    }
+    let weather = Tool::new("weather", "The weather", |place: Place| async move {
+        Ok::<_, ()>(place.name)
+    });
+    let client = Scripted::new(vec![
+        calls_reply("{\"na", "tool_calls"),
+        response(200, REPLY),
+    ]);
+    let model = model("", &client);
+
+    let done = ToolLoop::new(&model)
+        .tool(weather)
+        .run(ChatRequest::user("Hi"))
+        .await
+        .unwrap();
+
+    assert_eq!(done.response.text(), "Hello");
+    let requests = client.requests.lock().unwrap();
+    let Body::Json(body) = requests[1].body_ref() else {
+        panic!("the body is not JSON")
+    };
+    let messages = &body["messages"];
+    // Not what the model wrote: a server may refuse arguments that are no JSON object.
+    assert_eq!(messages[1]["tool_calls"][0]["function"]["arguments"], "{}");
+    assert_eq!(messages[2]["content"], "the call failed");
 }
 
 #[tokio::test]

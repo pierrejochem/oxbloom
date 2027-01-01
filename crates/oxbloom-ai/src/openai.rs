@@ -211,7 +211,7 @@ fn push_message(messages: &mut Vec<Value>, message: &Message) {
             ContentPart::ToolUse(call) => calls.push(json!({
                 "id": call.id,
                 "type": "function",
-                "function": {"name": call.name, "arguments": call.input.to_string()},
+                "function": {"name": call.name, "arguments": call.sent_input().to_string()},
             })),
             ContentPart::ToolResult(result) => messages.push(json!({
                 "role": "tool",
@@ -401,7 +401,11 @@ fn tool_call(
     let id = id.filter(|id| !id.is_empty());
     let name = name.filter(|name| !name.is_empty());
     let input = match arguments.filter(|arguments| !arguments.is_empty()) {
-        Some(arguments) => serde_json::from_str(&arguments).ok(),
+        // Text that is no JSON stays as a string: no tool takes it, and the model can be told.
+        Some(arguments) => match serde_json::from_str(&arguments) {
+            Ok(value) => Some(value),
+            Err(_) => (!cut_off).then_some(Value::String(arguments)),
+        },
         // A tool without arguments; but nothing of them may have arrived yet.
         None => (!cut_off).then(|| Value::Object(Map::new())),
     };

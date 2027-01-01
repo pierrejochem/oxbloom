@@ -482,6 +482,27 @@ async fn drops_foreign_parts_and_empty_messages() {
 }
 
 #[tokio::test]
+async fn a_call_whose_input_is_no_object_is_sent_with_an_empty_one() {
+    // The OpenAI adapter keeps arguments that are no JSON as text.
+    let client = Scripted::new(vec![hello()]);
+    let call = oxbloom_ai::ToolCall::new("t1", "weather", json!("{\"na"));
+    let request = ChatRequest::user("Hi")
+        .message(Message::new(
+            Role::Assistant,
+            vec![ContentPart::ToolUse(call)],
+        ))
+        .message(Message::tool_results([oxbloom_ai::ToolResult::error(
+            "t1",
+            "the call failed",
+        )]));
+    model("", &client).chat(request).await.unwrap();
+    assert_eq!(
+        client.body(0)["messages"][1]["content"][0]["input"],
+        json!({})
+    );
+}
+
+#[tokio::test]
 async fn refuses_forged_provider_blocks() {
     let document = json!({
         "type": "document",

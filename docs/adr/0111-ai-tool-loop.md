@@ -16,6 +16,8 @@
 
 **Only a finished reply is acted on.** The calls of a reply that was cut off are not run. Of a reply whose calls are not run, the messages that the loop gives back keep only the text: no provider accepts a call without a result, and Anthropic does not accept a message that ends in thinking. A log line names only tools that exist, because any other name is the model's own text.
 
+**Arguments that are no JSON do not end the run.** The OpenAI adapter gave `Decode` for them ([ADR 0110](0110-ai-tools-and-structured-output.md)), which some weaker models behind compatible servers cause. It now keeps the text as a string in `ToolCall::input`. The loop fails such a call like any other argument that is no object, and a call with no object goes back to a provider with `{}`, because a server may refuse anything else.
+
 **A failure says nothing.** The model is told `the call failed` for an unknown name, arguments that do not fit, an error of the tool and a result that does not serialize. The error of a tool is dropped, not logged: it may hold what neither the model nor a log may see.
 
 **A stopped loop keeps what happened.** `ToolLoopError` carries the messages and the usage, because tools that ran may have changed something.

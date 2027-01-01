@@ -1,3 +1,5 @@
+#[cfg(any(feature = "openai", feature = "anthropic"))]
+use std::borrow::Cow;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
@@ -5,6 +7,8 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+#[cfg(any(feature = "openai", feature = "anthropic"))]
+use serde_json::Map;
 use serde_json::Value;
 
 use crate::Schema;
@@ -86,11 +90,22 @@ pub struct ToolCall {
     pub id: String,
     /// The name of the tool.
     pub name: String,
-    /// The arguments.
+    /// The arguments. If the model wrote text that is no JSON, that text as a string. A provider
+    /// takes only an object, so a call with anything else is sent back with `{}`.
     pub input: Value,
 }
 
 impl ToolCall {
+    /// The arguments as a provider takes them back: an object.
+    #[cfg(any(feature = "openai", feature = "anthropic"))]
+    pub(crate) fn sent_input(&self) -> Cow<'_, Value> {
+        if self.input.is_object() {
+            Cow::Borrowed(&self.input)
+        } else {
+            Cow::Owned(Value::Object(Map::new()))
+        }
+    }
+
     /// A call.
     ///
     /// ```

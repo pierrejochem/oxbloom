@@ -114,7 +114,7 @@ fn blocks(message: &Message) -> Result<Vec<BetaContentBlockParam>, AiError> {
             ContentPart::ToolUse(call) => {
                 let block = BetaToolUseBlockParam::builder()
                     .id(call.id.as_str())
-                    .input(call.input.clone())
+                    .input(call.sent_input().into_owned())
                     .name(call.name.as_str())
                     .build();
                 blocks.push(BetaContentBlockParam::ToolUse(block));
