@@ -1385,9 +1385,19 @@ Spec and plan: `2026-12-31-ai-tools`. The decisions are in ADR 0110.
 
 - `oxbloom-ai`: `Schema` with `#[derive(Schema)]` (in `oxbloom-macros`), `ToolSpec`, `ToolCall`, `ToolResult`, the parts `ToolUse` and `ToolResult`, `ChatRequest::tool` and `output`, `ChatResponse::tool_calls` and `parse`, `AiError::Output`, both adapters, whole and streamed.
 
-Limits and open items: nothing runs a tool (`#[tool]` and the loop are AI 3b); no `tool_choice`, no partial arguments, no provider-run tools; the derive has no maps, tuples or enums with data.
+Limits and open items: nothing ran a tool until AI 3b; no `tool_choice`, no partial arguments, no provider-run tools; the derive has no maps, tuples or enums with data.
 
 Gate numbers at the end of AI 3a, on toolchain **1.100.1, not the pinned 1.99.1**: the commands under "Verification" in `AGENT.md` and the three CI dependency checks. As before, clippy needs `needless_bool` and `unused_must_use` allowed and the only test failures are the six compile-failure snapshot targets. `cargo test --workspace --all-features` has 5763 passed, 6 failed (the snapshots), 172 ignored; `cargo test -p oxbloom-ai --all-features` 224 passed, 0 failed, 4 ignored; `make check-examples` 80 passed, 0 failed; `cargo doc` passes. The developer site (`mdbook build`) was not built locally.
+
+## AI 3b: the tool loop (done on 2027-01-01)
+
+Spec and plan: `2027-01-01-ai-tool-loop`. The decisions are in ADR 0111.
+
+- `oxbloom-ai`: `Tool`, `Tools`, `ToolLoop`, `ToolRun`, `ToolLoopError`, `AiError::ToolRounds`, and `#[tool]` and `#[tools]` (in `oxbloom-macros`).
+
+Limits and open items: no streaming through the loop, no parallel calls, no plain functions, no timeout around a tool, no collecting of tools from the container.
+
+Gate numbers at the end of AI 3b, on toolchain **1.100.1, not the pinned 1.99.1**: the commands under "Verification" in `AGENT.md` and the three CI dependency checks. As before, clippy needs `needless_bool` and `unused_must_use` allowed and the only test failures are the six compile-failure snapshot targets. `cargo test --workspace --all-features` has 5804 passed, 6 failed (the snapshots), 172 ignored; `cargo test -p oxbloom-ai --all-features` 262 passed, 0 failed, 4 ignored; `make check-examples` and `cargo doc` pass. The developer site (`mdbook build`) was not built locally.
 
 ## Recommended order
 
@@ -1399,7 +1409,7 @@ Gate numbers at the end of AI 3a, on toolchain **1.100.1, not the pinned 1.99.1*
 6. **C4 Conditions and auto-configuration** (C4a, the mechanism, and C4b, auto-configuring the existing wiring with property metadata, done).
 7. **C10 Test support** (C10a, the context runner and clock, and C10b, `TestApp`, `TestClient` and slicing, done).
 8. **C7 SSL bundles** (done) and **C8 Availability, info and health** (done), **C9a Tasks and scheduling** (done) and **C9b Retry** (done).
-9. Security Slice 8 (method security, done) and 9 (the HTTP client and module M1, OAuth2 login and the OAuth2 client, done). M2a (metrics, `oxbloom-observability`) and M2b1 (tracing) are done on 2026-12-23, M2b2 (OpenTelemetry export, OTLP) is done on 2026-12-23 as well. M3a (the data core, `oxbloom-data`) and M3b (migrations) are done; M4 (validation, `oxbloom-validation`) is done on 2026-12-23; M5a (Redis and its session store) is done on 2026-12-24 and M5b (the cache) and M6a (AMQP messaging) on 2026-12-25, M6b (background jobs) on 2026-12-26 and M6c (Kafka) on 2026-12-27; slice AI 1 (`oxbloom-ai`, chat) is done on 2026-12-27 and AI 2a (streaming) on 2026-12-30, AI 3a (tool calls and structured output) on 2026-12-31; next candidates, on the user's request: the later slices of `oxbloom-ai` and the rest of `IDEA.md`.
+9. Security Slice 8 (method security, done) and 9 (the HTTP client and module M1, OAuth2 login and the OAuth2 client, done). M2a (metrics, `oxbloom-observability`) and M2b1 (tracing) are done on 2026-12-23, M2b2 (OpenTelemetry export, OTLP) is done on 2026-12-23 as well. M3a (the data core, `oxbloom-data`) and M3b (migrations) are done; M4 (validation, `oxbloom-validation`) is done on 2026-12-23; M5a (Redis and its session store) is done on 2026-12-24 and M5b (the cache) and M6a (AMQP messaging) on 2026-12-25, M6b (background jobs) on 2026-12-26 and M6c (Kafka) on 2026-12-27; slice AI 1 (`oxbloom-ai`, chat) is done on 2026-12-27 and AI 2a (streaming) on 2026-12-30, AI 3a (tool calls and structured output) on 2026-12-31, AI 3b (the tool loop) on 2027-01-01; next candidates, on the user's request: the later slices of `oxbloom-ai` and the rest of `IDEA.md`.
 10. **C11 Service connections** after the database and queue crates exist.
 
 ## Open questions for the design steps

@@ -154,3 +154,4 @@ considered`.
 | [0108](0108-ai-streaming.md) | A model answer is streamed through `HttpClient::execute_stream`, ends in an event with the whole answer and is retried only while it opens | Accepted | 2026-12-30 | the streaming design spec `2026-12-30-ai-streaming-design.md` (a local file, not linked) |
 | [0109](0109-server-sent-events.md) | Server-sent events travel as a stream attached to a normal response | Accepted | 2026-12-30 | the design spec `2026-12-30-web-sse-design.md` (a local file, not linked) |
 | [0110](0110-ai-tools-and-structured-output.md) | Tool calls and structured output use an own schema derive, and nothing is run | Accepted | 2026-12-31 | the design spec `2026-12-31-ai-tools-design.md` (a local file, not linked) |
+| [0111](0111-ai-tool-loop.md) | The tool loop runs what the application added and tells the model nothing about a failure | Accepted | 2027-01-01 | the design spec `2027-01-01-ai-tool-loop-design.md` (a local file, not linked) |

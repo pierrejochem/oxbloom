@@ -31,7 +31,7 @@ pub struct ChatRequest {
     pub max_tokens: Option<u32>,
     /// The sampling temperature.
     pub temperature: Option<f32>,
-    /// The tools the model may call. Nothing is run; see [`ChatResponse::tool_calls`].
+    /// The tools the model may call. See [`ChatResponse::tool_calls`]; [`ToolLoop`](crate::ToolLoop) runs them.
     pub tools: Vec<ToolSpec>,
     /// The JSON schema the reply has to follow, an object. See [`ChatRequest::output`].
     pub output: Option<Value>,

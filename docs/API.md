@@ -9,7 +9,7 @@ Only what is implemented and tested is documented as available. Anything else is
 | Crate | Purpose | Key public items |
 |---|---|---|
 | `oxbloom-core` | Shared types | `HttpMethod`, `InvalidHttpMethod`, `Clock`, `SystemClock` |
-| `oxbloom-macros` | Procedural macros | `#[controller]`, `#[get]`, `#[post]`, `#[put]`, `#[patch]`, `#[delete]`, `#[head]`, `#[options]`, `#[component]`, `#[configuration]`, `#[bean]` (with condition options), `#[auto_configuration]` (used through `oxbloom-boot`), `#[scheduling]`, `#[scheduled]` and `#[retryable]` (used through `oxbloom-tasks`) and `#[derive(Validate)]` (used through `oxbloom-validation`) |
+| `oxbloom-macros` | Procedural macros | `#[controller]`, `#[get]`, `#[post]`, `#[put]`, `#[patch]`, `#[delete]`, `#[head]`, `#[options]`, `#[component]`, `#[configuration]`, `#[bean]` (with condition options), `#[auto_configuration]` (used through `oxbloom-boot`), `#[scheduling]`, `#[scheduled]` and `#[retryable]` (used through `oxbloom-tasks`), `#[derive(Schema)]`, `#[tool]` and `#[tools]` (used through `oxbloom-ai`) and `#[derive(Validate)]` (used through `oxbloom-validation`) |
 | `oxbloom-web` | Router, request/response, Hyper server, filters | `App`, `Router`, `RouterConfig`, `Route`, `Request`, `Response`, `IntoResponse`, `Controller`, `RouteError`, `Filter`, `Next`, `Ordered`, `order` (with `order::CORS`, `order::NEGOTIATION` and `order::COMPRESSION`), `RequestLogFilter`, `CorsConfig`, `CorsFilter`, `CorsError`, `CompressionConfig`, `CompressionLevel`, `CompressionFilter`, `codecs`, `StaticResources`, `ResourceSource`, `DiskResources`, `EmbeddedResources`, `Resource`, `ResourceError`, `Json` and `JsonBody` (feature `json`), `HttpError`, `ErrorValue`, `ErrorAttributes`, `RequestInfo`, `ErrorRenderer`, `ProblemRenderer`, `ClientInfo`, `Scheme`, `ForwardedConfig`, `ForwardStrategy`, `TrustedProxies`, `ProxyParseError`, `App::serve_tls` (feature `tls`), `Request::json_valid` and `impl From<ValidationErrors> for HttpError` (feature `validation`), `Sse`, `Event`, `EventStream`, `EventStreamError`, `take_event_stream` |
 | `oxbloom-di` | Singleton dependency injection: traits, collections, lifecycle, lazy beans, bean factories, profiles, conditions and groups | `ContainerBuilder`, `Container`, `Resolver`, `Component`, `Configuration`, `Lifecycle`, `ShutdownReport`, `DestroyFailure`, `Inject`, `BeanFn`, `TryBeanFn`, `DiError`, `ErrorSource`, `Environment`, `ConditionContext`, `ConditionOutcome`, `Conditions`, `ConditionReport`, `ConditionRecord` |
 | `oxbloom-config` | Typed config: TOML + imports, profiles, env and CLI sources, placeholders, origins | `Config`, `ConfigBuilder`, `Secret`, `ConfigError`, `Origin`, `DataSize`, `ConfigWarning` |
@@ -27,7 +27,7 @@ Only what is implemented and tested is documented as available. Anything else is
 | `oxbloom-redis` | Redis: the `redis.*` settings, a reconnecting connection that bounds every command, TLS from SSL bundles and, with the feature `session`, a session store | `RedisSettings`, `RedisClient`, `RedisConnection`, `RedisError`, `TlsMaterial`, `PROPERTIES`, `redis`, `RedisSessionStore` (feature `session`) |
 | `oxbloom-cache` | Cache abstraction: named caches with a time to live, stores in memory and (feature `redis`) in Redis, and the attributes `#[cacheable]` and `#[cache_evict]` | `CacheManager`, `Cache`, `CacheStore`, `MemoryStore`, `NoopStore`, `RedisStore`, `CacheSettings`, `CacheType`, `CacheOverride`, `CacheError`, `PROPERTIES`, `cacheable`, `cache_evict` |
 | `oxbloom-messaging` | AMQP messaging with RabbitMQ (feature `amqp`): a publisher with confirms, listeners with recovery and dead-letter queues, background jobs with delayed retries | `AmqpSettings`, `RabbitTemplate`, `ListenerContainer`, `Listener`, `Delivery`, `HandlerError`, `AmqpListeners`, `AmqpError`, `TlsMaterial`, `check_settings`, `check_connection`, `PROPERTIES`, `amqp_listeners`, `amqp_listener`, `Job`, `Jobs`, `JobContext`, `wait_queue_name`, `job_handlers`, `job_handler` |
-| `oxbloom-ai` | Chat with large language models: a provider-neutral trait, a registry of named providers, adapters for Anthropic (feature `anthropic`) and OpenAI-compatible servers (feature `openai`), the `ai.*` settings (feature `config`) | `ChatModel`, `AiModels`, `DuplicateName`, `DEFAULT_PROVIDER`, `NamedChatModel`, `ChatModelSource`, `ChatRequest`, `ChatResponse`, `StopReason`, `Usage`, `Message`, `Role`, `ContentPart`, `AiError`, `AiSettings`, `ProviderSettings`, `ProviderKind`, `MaxTokensField`, `Effort`, `PROPERTIES`, `build_model` and `BuildError` (feature `config`), `OpenAiModel` (feature `openai`), `AnthropicModel` (feature `anthropic`) |
+| `oxbloom-ai` | Chat with large language models: a provider-neutral trait, a registry of named providers, adapters for Anthropic (feature `anthropic`) and OpenAI-compatible servers (feature `openai`), the `ai.*` settings (feature `config`) | `ChatModel`, `AiModels`, `DuplicateName`, `DEFAULT_PROVIDER`, `NamedChatModel`, `ChatModelSource`, `ChatRequest`, `ChatResponse`, `StopReason`, `Usage`, `Message`, `Role`, `ContentPart`, `AiError`, `AiSettings`, `ProviderSettings`, `ProviderKind`, `MaxTokensField`, `Effort`, `PROPERTIES`, `build_model` and `BuildError` (feature `config`), `OpenAiModel` (feature `openai`), `AnthropicModel` (feature `anthropic`), `Schema`, `ToolSpec`, `ToolCall`, `ToolResult`, `Tool`, `Tools`, `ToolLoop`, `ToolRun`, `ToolLoopError`, `#[derive(Schema)]`, `#[tool]`, `#[tools]` |
 | `oxbloom-cli` | `oxbloom` binary: project generator | `new`, `list` |
 | `examples/todos` | A CRUD REST API on the web, security and logging stack (controller with `#[post]`, `#[get]`, `#[put]`, `#[patch]`, `#[delete]`, a thread-safe in-memory store, `Json<T>` for its answers, `Request::json_valid` (feature `validation` of `oxbloom-web`) for its bodies, `tracing` events at the target `todos`, a scheduled cleanup task) | `cargo run -p todos -- --server.port=0` or `make run-todos` |
 | `examples/hello` | A small application that uses the current features (configuration and beans, trait injection, lifecycle, runners, listeners, exit codes, security and `WebServer` auto-configured through a `SecurityCustomizer` and a `dyn Controller`, a custom failure analyzer, an auto-configuration with a user override) | `cargo run -p hello -- --server.port=0` |
@@ -8420,7 +8420,7 @@ assert_eq!(history.text(), "Hello");
 
 #### `AiError`
 
-`Authentication`, `RateLimited { retry_after }`, `InvalidRequest`, `Unavailable`, `Timeout`, `ResponseTooLarge`, `Decode`, `Unsupported`, `Configuration` and `Output`, a `#[non_exhaustive]` enum with fixed text and no source.
+`Authentication`, `RateLimited { retry_after }`, `InvalidRequest`, `Unavailable`, `Timeout`, `ResponseTooLarge`, `Decode`, `Unsupported`, `Configuration`, `Output` and `ToolRounds`, a `#[non_exhaustive]` enum with fixed text and no source.
 
 ```rust
 use oxbloom_ai::AiError;
@@ -8444,6 +8444,65 @@ enum Unit {
 
 assert_eq!(Unit::schema()["enum"][0], "celsius");
 assert_eq!(Vec::<bool>::schema()["items"]["type"], "boolean");
+```
+
+#### `Tool`: `new`, `spec`; `ToolLoop`: `new`, `tool`, `tools`, `max_rounds`, `approve`, `run`; `ToolRun`; `ToolLoopError`; the trait `Tools`; `#[tool]`, `#[tools]`
+
+`ToolLoop` calls a model, runs the tools it asks for and sends the results back until a reply asks for none: one call after another, at most 10 rounds (`AiError::ToolRounds`). The calls of a reply that was cut off are not run. A failed or unknown call tells the model `the call failed`, a refused one `the call was not approved`; the error of a tool is neither sent nor logged. `ToolRun` holds `response`, `messages` and `usage`; `ToolLoopError` holds `error`, `messages` and `usage` and converts into `AiError`. `#[tool]` on an `async fn weather` adds `weather_tool()`; `#[tools]` on an impl implements `Tools` for its `#[tool]` methods.
+
+```rust
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use oxbloom_ai::{
+    AiError, ChatModel, ChatRequest, ChatResponse, Message, StopReason, Tool, ToolLoop, Tools,
+    Usage, tool, tools,
+};
+
+/// The time.
+#[tool]
+async fn now() -> Result<&'static str, std::io::Error> {
+    Ok("12:00")
+}
+
+struct Orders;
+
+#[tools]
+impl Orders {
+    /// The state of an order.
+    #[tool]
+    async fn order_state(&self, id: u32) -> Result<u32, std::io::Error> {
+        Ok(id)
+    }
+}
+
+struct Model;
+
+#[async_trait]
+impl ChatModel for Model {
+    async fn chat(&self, _request: ChatRequest) -> Result<ChatResponse, AiError> {
+        let reply = Message::assistant("done");
+        Ok(ChatResponse::new(reply, StopReason::End, Usage::default(), "m"))
+    }
+}
+
+# #[tokio::main(flavor = "current_thread")]
+# async fn main() -> Result<(), Box<dyn std::error::Error>> {
+let orders: Vec<Tool> = Arc::new(Orders).tools();
+let done = ToolLoop::new(&Model)
+    .tool(now_tool())
+    .tools(orders)
+    .max_rounds(3)
+    .approve(|call| {
+        let allowed = call.name != "order_state";
+        async move { allowed }
+    })
+    .run(ChatRequest::user("Hi"))
+    .await?;
+assert_eq!(done.response.text(), "done");
+assert_eq!(now_tool().spec().name, "now");
+# Ok(())
+# }
 ```
 
 #### `ToolSpec`: `new`; `ToolCall`: `new`; `ToolResult`: `new`, `error`
@@ -8758,7 +8817,7 @@ watcher (reload polls), and a limit on concurrent TLS handshakes.
 For the actuator: a separate management port, roles per endpoint, `/env`, `/beans` and
 `/threaddump` endpoints, a `diskSpace` indicator, and resetting a log level through `configuredLevel: null`.
 For metrics: binders for tasks, retry, data pools and sessions, percentile and SLO settings, meter filters, other exporters (StatsD, OTLP), and a cache of `Timer` handles on the request path.
-For the HTTP client: HTTP/2, a proxy setter (proxies come from the environment, and `no_proxy` ignores them), per-host clients, a request-level retry override, streaming bodies, response interceptors and metrics. For `oxbloom-ai`: a `#[tool]` attribute and a loop that runs tools, a choice of tool (`tool_choice`), tools that the provider runs, partial arguments in a stream, embeddings and retrieval, a health indicator, images and documents, routing and failover between providers, a retry after status 529, and Bedrock, Vertex and Foundry. For task scheduling: retry, backoff and jitter (C9b), an actuator `/scheduledtasks` endpoint, persistence and
+For the HTTP client: HTTP/2, a proxy setter (proxies come from the environment, and `no_proxy` ignores them), per-host clients, a request-level retry override, streaming bodies, response interceptors and metrics. For `oxbloom-ai`: streaming and parallel calls in the tool loop, a choice of tool (`tool_choice`), tools that the provider runs, partial arguments in a stream, embeddings and retrieval, a health indicator, images and documents, routing and failover between providers, a retry after status 529, and Bedrock, Vertex and Foundry. For task scheduling: retry, backoff and jitter (C9b), an actuator `/scheduledtasks` endpoint, persistence and
 catch-up of missed runs, distributed locking, adding or removing tasks at run time, per-task concurrency limits,
 a backward clock clamp for cron tasks, and one duration grammar for configuration and attributes.
 For the data core: repeatable and Flyway-style migration scripts, a baseline, automatic down migration, a migration command line tool (use `sqlx-cli`), concurrent migration of several sources, a dry run, migration profiles, a lock timeout other than `migrations.timeout`, cancelling a timed-out migration statement, ambient transactions, a repository layer or query builder, a qualifier mechanism for pools, pools that follow SSL bundle reloads, and databases other than PostgreSQL, MySQL and SQLite.

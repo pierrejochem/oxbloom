@@ -59,7 +59,7 @@ Core slices C1 (DI v2), C3 (application lifecycle), C4 (auto-configuration) and 
 9. **M9 `oxbloom-batch`, `oxbloom-mail`.**
 10. Store-specific crates only on demand.
 
-Outside the modules of Spring Boot, `oxbloom-ai` gives Oxbloom what Spring AI gives Spring Boot. Slice AI 1 (chat with several named providers) is done on 2026-12-27 (ADR 0107). Streaming from the model (AI 2a) is done on 2026-12-30 (ADR 0108). Server-sent events in `oxbloom-web` (AI 2b) are done on 2026-12-30 (ADR 0109). Tool calls and structured output (AI 3a) are done on 2026-12-31 (ADR 0110). The loop that runs tools, with `#[tool]` and approval (AI 3b), and embeddings and retrieval (AI 4) are open.
+Outside the modules of Spring Boot, `oxbloom-ai` gives Oxbloom what Spring AI gives Spring Boot. Slice AI 1 (chat with several named providers) is done on 2026-12-27 (ADR 0107). Streaming from the model (AI 2a) is done on 2026-12-30 (ADR 0108). Server-sent events in `oxbloom-web` (AI 2b) are done on 2026-12-30 (ADR 0109). Tool calls and structured output (AI 3a) are done on 2026-12-31 (ADR 0110). The loop that runs tools, with `#[tool]` and approval (AI 3b), is done on 2027-01-01 (ADR 0111). Embeddings and retrieval (AI 4) are open.
 
 Security Slices 6a, 6b, 6c and 6d are done; Slices 7 to 9 interleave: sessions need Redis or SQL stores (after M3 or M5), OAuth2 login needed `oxbloom-http-client` (M1, done); Slice 9 is done with OAuth2 login (part B) and the OAuth2 client (part C).
 
