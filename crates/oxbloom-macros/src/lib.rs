@@ -33,6 +33,7 @@ mod options;
 mod retryable;
 mod scheduling;
 mod schema;
+mod tool;
 mod validate;
 
 use proc_macro::TokenStream;
@@ -2029,4 +2030,56 @@ pub fn derive_schema(input: TokenStream) -> TokenStream {
     schema::expand(input)
         .unwrap_or_else(Error::into_compile_error)
         .into()
+}
+
+/// Makes a tool of an `async fn`, for `oxbloom_ai::ToolLoop`.
+///
+/// The function stays as it is. Beside it, `fn <name>_tool() -> oxbloom_ai::Tool` is added, with
+/// the same visibility. Use it through `oxbloom_ai::tool`; the generated code refers to the
+/// `oxbloom_ai` crate by that name, so the dependency must not be renamed in `Cargo.toml`.
+///
+/// The model reads the name of the function, its doc comment, which is required, and the
+/// parameters: each is a property of the arguments, described by its own doc comment. Every
+/// parameter type implements `oxbloom_ai::Schema` and `serde::Deserialize`; an `Option` may be
+/// left out or `null`. The function returns `Result<R, E>`, where `R: serde::Serialize`; the
+/// error is not sent to the model and not logged.
+///
+/// `#[tool(name = "..", description = "..")]` replaces the name and the description.
+///
+/// A function that is not `async`, is generic, has no description, has a reference or a pattern
+/// as a parameter, or does not return a `Result` is a compile error, as is a name outside
+/// `[a-zA-Z0-9_-]{1,64}`.
+///
+/// # Examples
+///
+/// ```
+/// use oxbloom_ai::tool;
+///
+/// /// The weather of a city.
+/// #[tool]
+/// async fn weather(
+///     /// The city to ask about.
+///     city: String,
+/// ) -> Result<String, std::io::Error> {
+///     Ok(format!("rain in {city}"))
+/// }
+///
+/// assert_eq!(weather_tool().spec().name, "weather");
+/// ```
+///
+/// A parameter whose type has no schema does not compile:
+///
+/// ```compile_fail,E0277
+/// use oxbloom_ai::tool;
+///
+/// /// Counts.
+/// #[tool]
+/// async fn count(words: std::collections::HashSet<String>) -> Result<usize, ()> {
+///     Ok(words.len())
+/// }
+/// ```
+#[proc_macro_attribute]
+pub fn tool(args: TokenStream, input: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(input as syn::ItemFn);
+    tool::expand_function(args.into(), item).into()
 }

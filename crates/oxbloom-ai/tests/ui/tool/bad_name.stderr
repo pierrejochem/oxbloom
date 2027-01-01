@@ -1,0 +1,5 @@
+error: the name of a tool is 1 to 64 of `a-z`, `A-Z`, `0-9`, `_` and `-`
+ --> tests/ui/tool/bad_name.rs:3:15
+  |
+3 | #[tool(name = "the time", description = "d")]
+  |               ^^^^^^^^^^

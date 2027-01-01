@@ -1,0 +1,5 @@
+error: a parameter of a tool needs a name, which the model reads
+ --> tests/ui/tool/pattern.rs:5:13
+  |
+5 | async fn at((a, b): (u8, u8)) -> Result<(), ()> {
+  |             ^^^^^^

@@ -1,0 +1,5 @@
+error: a tool has to be an `async fn`
+ --> tests/ui/tool/not_async.rs:5:4
+  |
+5 | fn now() -> Result<(), ()> {
+  |    ^^^

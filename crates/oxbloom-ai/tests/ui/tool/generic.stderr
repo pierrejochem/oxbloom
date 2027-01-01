@@ -1,0 +1,5 @@
+error: a tool cannot be generic
+ --> tests/ui/tool/generic.rs:5:14
+  |
+5 | async fn pick<T>() -> Result<(), ()> {
+  |              ^^^

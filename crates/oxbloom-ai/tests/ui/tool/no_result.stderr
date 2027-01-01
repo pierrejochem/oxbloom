@@ -1,0 +1,5 @@
+error: a tool has to return `Result<.., ..>`
+ --> tests/ui/tool/no_result.rs:5:10
+  |
+5 | async fn now() -> String {
+  |          ^^^

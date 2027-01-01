@@ -1,0 +1,5 @@
+error: the keys of `#[tool]` are `name` and `description`
+ --> tests/ui/tool/unknown_key.rs:4:8
+  |
+4 | #[tool(title = "x")]
+  |        ^^^^^

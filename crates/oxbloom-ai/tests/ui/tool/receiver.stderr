@@ -1,0 +1,5 @@
+error: #[tool] on a method is only valid inside a #[tools] impl block
+ --> tests/ui/tool/receiver.rs:8:18
+  |
+8 |     async fn now(&self) -> Result<(), ()> {
+  |                  ^

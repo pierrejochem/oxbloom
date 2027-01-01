@@ -1,0 +1,5 @@
+error: a parameter of a tool needs an owned, concrete type, such as `String`
+ --> tests/ui/tool/impl_trait.rs:5:19
+  |
+5 | async fn at(city: impl Into<String>) -> Result<(), ()> {
+  |                   ^^^^^^^^^^^^^^^^^

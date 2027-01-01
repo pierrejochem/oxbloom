@@ -63,6 +63,8 @@ pub mod __private {
 
     use serde_json::{Map, json};
 
+    // What the code of `#[tool]` derives with.
+    pub use serde;
     pub use serde_json::Value;
 
     /// Types nested deeper than this hold each other.

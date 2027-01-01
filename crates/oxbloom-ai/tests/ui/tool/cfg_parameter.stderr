@@ -1,0 +1,5 @@
+error: a parameter of a tool cannot have `#[cfg]`
+ --> tests/ui/tool/cfg_parameter.rs:5:13
+  |
+5 | async fn at(#[cfg(any())] city: String) -> Result<(), ()> {
+  |             ^^^^^^^^^^^^^

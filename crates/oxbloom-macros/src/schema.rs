@@ -189,6 +189,9 @@ fn serde_attributes(attrs: &[Attribute], place: Place) -> syn::Result<Serde> {
                         Error::new(text.span(), "unknown `rename_all` convention")
                     })?);
             } else if meta.path.is_ident("deny_unknown_fields") && place == Place::Container {
+            } else if meta.path.is_ident("crate") && place == Place::Container {
+                // Where `serde` is found says nothing about what it reads.
+                meta.value()?.parse::<LitStr>()?;
             } else if meta.path.is_ident("default") && place != Place::Variant {
                 if meta.input.peek(Token![=]) {
                     meta.value()?.parse::<LitStr>()?;
