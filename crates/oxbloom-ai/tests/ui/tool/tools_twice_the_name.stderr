@@ -1,0 +1,5 @@
+error: two tools are named `now`
+  --> tests/ui/tool/tools_twice_the_name.rs:15:14
+   |
+15 |     async fn later(&self) -> Result<(), ()> {
+   |              ^^^^^

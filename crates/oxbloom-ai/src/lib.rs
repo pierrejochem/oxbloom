@@ -86,7 +86,7 @@ pub use models::{AiModels, DEFAULT_PROVIDER, DuplicateName};
 pub use openai::OpenAiModel;
 /// Derives [`Schema`](trait@Schema); see the trait.
 pub use oxbloom_macros::Schema;
-pub use oxbloom_macros::tool;
+pub use oxbloom_macros::{tool, tools};
 pub use run::{ToolLoop, ToolLoopError, ToolRun};
 #[doc(hidden)]
 pub use schema::__private;
@@ -96,4 +96,4 @@ pub use settings::{
     AiSettings, Effort, MaxTokensField, PROPERTIES, ProviderKind, ProviderSettings,
 };
 pub use stream::{ChatEvent, ChatStream};
-pub use tool::{Tool, ToolCall, ToolResult, ToolSpec};
+pub use tool::{Tool, ToolCall, ToolResult, ToolSpec, Tools};

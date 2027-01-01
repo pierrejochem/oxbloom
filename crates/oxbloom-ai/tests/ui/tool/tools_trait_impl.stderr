@@ -1,0 +1,5 @@
+error: #[tools] requires an inherent impl such as `impl Weather { .. }`, not a trait impl
+ --> tests/ui/tool/tools_trait_impl.rs:8:6
+  |
+8 | impl Now for Clock {}
+  |      ^^^

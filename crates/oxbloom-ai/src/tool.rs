@@ -277,3 +277,34 @@ impl fmt::Debug for Tool {
             .finish_non_exhaustive()
     }
 }
+
+/// A type with tools among its methods; [`#[tools]`](macro@crate::tools) implements it.
+///
+/// # Examples
+///
+/// ```
+/// use std::sync::Arc;
+/// use oxbloom_ai::{Tool, Tools};
+///
+/// struct Nothing;
+///
+/// impl Tools for Nothing {
+///     fn tools(self: Arc<Self>) -> Vec<Tool> {
+///         Vec::new()
+///     }
+/// }
+///
+/// assert!(Arc::new(Nothing).tools().is_empty());
+/// ```
+pub trait Tools {
+    /// The tools, which share the instance.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use oxbloom_ai::{ToolLoop, Tools};
+    /// fn with<'a>(tools: ToolLoop<'a>, service: Arc<impl Tools>) -> ToolLoop<'a> {
+    ///     tools.tools(service.tools())
+    /// }
+    /// ```
+    fn tools(self: Arc<Self>) -> Vec<Tool>;
+}

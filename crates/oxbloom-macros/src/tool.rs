@@ -2,17 +2,19 @@
 //!
 //! Generated code names only absolute paths (`::oxbloom_ai`, `::core`, `::std`).
 
+use std::collections::HashSet;
+
 use proc_macro2::{Span, TokenStream as TokenStream2};
 use quote::{format_ident, quote, quote_spanned};
 use syn::meta::ParseNestedMeta;
 use syn::parse::Parser;
 use syn::spanned::Spanned;
 use syn::{
-    Attribute, Error, Expr, FnArg, Ident, ItemFn, Lit, LitStr, Meta, Pat, ReturnType, Signature,
-    Type,
+    Attribute, Error, Expr, FnArg, Ident, ImplItem, ItemFn, ItemImpl, Lit, LitStr, Meta, Pat,
+    ReturnType, Signature, Type,
 };
 
-use crate::scheduling::is_result;
+use crate::scheduling::{attrs_of, check_method, is_marker, is_result, type_name};
 
 /// What `#[tool(..)]` may give.
 #[derive(Default)]
@@ -76,7 +78,7 @@ impl Described {
             struct __OxbloomArgs {
                 #(#fields)*
             }
-            let handler = |#args: __OxbloomArgs| {
+            let handler = move |#args: __OxbloomArgs| {
                 let _ = &#args;
                 #handler
             };
@@ -240,4 +242,132 @@ fn function(args: TokenStream2, item: &mut ItemFn) -> syn::Result<TokenStream2> 
         #[doc = #doc]
         #visibility fn #constructor() -> ::oxbloom_ai::Tool #tool
     })
+}
+
+fn is_tool(attr: &Attribute) -> bool {
+    is_marker(attr, "tool", "oxbloom_ai")
+}
+
+/// `#[tools]` on an inherent impl. The impl always stays, without the markers, so that a mistake
+/// is one error.
+pub(crate) fn expand_impl(args: TokenStream2, mut item: ItemImpl) -> TokenStream2 {
+    match methods(args, &mut item) {
+        Ok(tools) => quote!(#item #tools),
+        Err(error) => {
+            let error = error.into_compile_error();
+            quote!(#error #item)
+        }
+    }
+}
+
+/// `impl Tools` for the type, with one tool per marked method.
+fn methods(args: TokenStream2, item: &mut ItemImpl) -> syn::Result<TokenStream2> {
+    let this = Ident::new("__oxbloom_this", Span::mixed_site());
+    let list = Ident::new("__oxbloom_tools", Span::mixed_site());
+    let mut pushes = Vec::new();
+    let mut names = HashSet::new();
+    let mut errors: Vec<Error> = Vec::new();
+    for it in &mut item.items {
+        let ImplItem::Fn(method) = it else {
+            if let Some(attr) = attrs_of(it).iter().find(|a| is_tool(a)) {
+                errors.push(Error::new_spanned(
+                    attr,
+                    "#[tool] can only be used on methods of a #[tools] impl",
+                ));
+            }
+            strip(it);
+            continue;
+        };
+        let (marked, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut method.attrs)
+            .into_iter()
+            .partition(is_tool);
+        method.attrs = kept;
+        let Some(attr) = marked.first() else {
+            continue;
+        };
+        if let Some(second) = marked.get(1) {
+            errors.push(Error::new_spanned(second, "one #[tool] per method"));
+        }
+        let mut keys = Keys::default();
+        let parsed = match &attr.meta {
+            Meta::List(_) => attr.parse_nested_meta(|meta| keys.parse(meta)),
+            _ => Ok(()),
+        };
+        let receiver = check_method(&method.sig, "tool", "loop");
+        let described = describe(keys, &method.attrs, &mut method.sig, attr.span());
+        let described = receiver.and(parsed).and(described);
+        let described = match described {
+            Ok(described) => described,
+            Err(error) => {
+                errors.push(error);
+                continue;
+            }
+        };
+        let cfgs: Vec<_> = method
+            .attrs
+            .iter()
+            .filter(|a| a.path().is_ident("cfg"))
+            .collect();
+        // Two methods under different `cfg`s may share a name; `ToolLoop` checks again.
+        if cfgs.is_empty() && !names.insert(described.name.clone()) {
+            errors.push(Error::new(
+                method.sig.ident.span(),
+                format!("two tools are named `{}`", described.name),
+            ));
+        }
+        let function = &method.sig.ident;
+        let run = Ident::new("__oxbloom_run", Span::mixed_site());
+        // `<Self>::f(&run)`: `run.f()` would find the methods of `Arc` first.
+        let tool = described.tool(|values| {
+            quote! {
+                let #run = ::std::sync::Arc::clone(&#this);
+                async move { <Self>::#function(&#run, #values).await }
+            }
+        });
+        pushes.push(quote! {
+            #(#cfgs)*
+            #list.push({
+                let #this = ::std::sync::Arc::clone(&#this);
+                #tool
+            });
+        });
+    }
+    if !args.is_empty() {
+        return Err(Error::new_spanned(&args, "#[tools] takes no arguments"));
+    }
+    if let Some((path, _)) = &item.trait_ {
+        return Err(Error::new_spanned(
+            path,
+            "#[tools] requires an inherent impl such as `impl Weather { .. }`, not a trait impl",
+        ));
+    }
+    if let Some(error) = errors.into_iter().next() {
+        return Err(error);
+    }
+    type_name(&item.self_ty, "tools", "Weather")?;
+    let self_ty = &item.self_ty;
+    let (impl_generics, _, where_clause) = item.generics.split_for_impl();
+    Ok(quote! {
+        impl #impl_generics ::oxbloom_ai::Tools for #self_ty #where_clause {
+            fn tools(
+                self: ::std::sync::Arc<Self>,
+            ) -> ::std::vec::Vec<::oxbloom_ai::Tool> {
+                let #this = self;
+                let mut #list = ::std::vec::Vec::new();
+                #(#pushes)*
+                #list
+            }
+        }
+    })
+}
+
+/// Takes the marker off an item that is not a method.
+fn strip(item: &mut ImplItem) {
+    let attrs = match item {
+        ImplItem::Const(c) => &mut c.attrs,
+        ImplItem::Type(t) => &mut t.attrs,
+        ImplItem::Macro(m) => &mut m.attrs,
+        _ => return,
+    };
+    attrs.retain(|a| !is_tool(a));
 }

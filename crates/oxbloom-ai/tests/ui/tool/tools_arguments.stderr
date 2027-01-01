@@ -1,0 +1,5 @@
+error: #[tools] takes no arguments
+ --> tests/ui/tool/tools_arguments.rs:5:9
+  |
+5 | #[tools(all)]
+  |         ^^^

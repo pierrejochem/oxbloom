@@ -1,0 +1,5 @@
+error: the tool method `now` must take `&self`: the loop calls it on the shared instance
+ --> tests/ui/tool/tools_by_value.rs:9:18
+  |
+9 |     async fn now(self) -> Result<(), ()> {
+  |                  ^^^^

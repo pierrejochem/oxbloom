@@ -1,11 +1,11 @@
 //! `#[tool]` on functions and `#[tools]` on impls.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use oxbloom_ai::{
     AiError, ChatModel, ChatRequest, ChatResponse, ContentPart, Message, Role, StopReason, Tool,
-    ToolCall, ToolLoop, ToolResult, Usage, tool,
+    ToolCall, ToolLoop, ToolResult, Tools as _, Usage, tool, tools,
 };
 use serde_json::{Value, json};
 
@@ -123,4 +123,70 @@ async fn awkward_parameter_names() {
     assert_eq!(move_tool().spec().name, "move");
     let input = json!({"args": "a", "this": "b", "type": "c"});
     assert_eq!(call(move_tool(), input).await.content, "abc");
+}
+
+struct Station {
+    place: String,
+}
+
+#[tools]
+impl Station {
+    /// The temperature.
+    #[tool]
+    async fn temperature(&self, hour: u8) -> Result<String, ()> {
+        Ok(format!("{}: {hour}", self.describe()))
+    }
+
+    fn describe(&self) -> &str {
+        &self.place
+    }
+
+    #[cfg(any())]
+    /// Never there.
+    #[tool]
+    async fn gone(&self, thing: NoSuchType) -> Result<(), ()> {
+        Ok(())
+    }
+
+    /// Named like a method of `Arc`.
+    #[tool]
+    async fn clone(&self) -> Result<String, ()> {
+        Ok(self.place.clone())
+    }
+}
+
+#[tokio::test]
+async fn methods_become_tools_in_order() {
+    let station = Arc::new(Station {
+        place: "Kiel".to_owned(),
+    });
+    let tools = Arc::clone(&station).tools();
+    let names: Vec<_> = tools.iter().map(|tool| tool.spec().name.clone()).collect();
+    assert_eq!(
+        names,
+        ["temperature", "clone"],
+        "also without the cfg'd one"
+    );
+    assert_eq!(
+        call(tools[0].clone(), json!({"hour": 7})).await.content,
+        "Kiel: 7"
+    );
+    assert_eq!(call(tools[1].clone(), json!({})).await.content, "Kiel");
+}
+
+struct Holder<T>(T);
+
+#[tools]
+impl<T: std::fmt::Display + Send + Sync + 'static> Holder<T> {
+    /// Shows it.
+    #[tool(name = "show")]
+    async fn shown(&self) -> Result<String, ()> {
+        Ok(self.0.to_string())
+    }
+}
+
+#[tokio::test]
+async fn a_generic_impl_works() {
+    let tools = Arc::new(Holder(5)).tools();
+    assert_eq!(call(tools[0].clone(), json!({})).await.content, "5");
 }

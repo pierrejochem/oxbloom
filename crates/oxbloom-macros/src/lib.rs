@@ -2083,3 +2083,44 @@ pub fn tool(args: TokenStream, input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as syn::ItemFn);
     tool::expand_function(args.into(), item).into()
 }
+
+/// Makes tools of the `#[tool]` methods of an inherent `impl` block.
+///
+/// It adds `impl oxbloom_ai::Tools for Type`, whose `fn tools(self: Arc<Self>) -> Vec<Tool>`
+/// returns one tool per `#[tool]` method, in declaration order; each calls the method on the
+/// shared instance. Methods without the marker are left alone.
+///
+/// A method is `async`, takes `&self` and otherwise follows the rules of [`macro@tool`], with the
+/// same `name` and `description` keys. The parameter types cannot name `Self` or a generic of the
+/// impl.
+///
+/// Trait impls, a method that does not take `&self`, two tools of one name and `#[tool]` on
+/// anything but a method are compile errors.
+///
+/// # Examples
+///
+/// ```
+/// use std::sync::Arc;
+/// use oxbloom_ai::{Tools, tools};
+///
+/// struct Weather {
+///     station: String,
+/// }
+///
+/// #[tools]
+/// impl Weather {
+///     /// The weather at the station.
+///     #[tool]
+///     async fn weather(&self) -> Result<String, std::io::Error> {
+///         Ok(format!("rain in {}", self.station))
+///     }
+/// }
+///
+/// let weather = Arc::new(Weather { station: "Kiel".into() });
+/// assert_eq!(weather.tools()[0].spec().name, "weather");
+/// ```
+#[proc_macro_attribute]
+pub fn tools(args: TokenStream, input: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(input as ItemImpl);
+    tool::expand_impl(args.into(), item).into()
+}

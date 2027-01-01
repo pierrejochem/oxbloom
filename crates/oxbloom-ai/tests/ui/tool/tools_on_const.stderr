@@ -1,0 +1,5 @@
+error: #[tool] can only be used on methods of a #[tools] impl
+ --> tests/ui/tool/tools_on_const.rs:7:5
+  |
+7 |     #[tool]
+  |     ^^^^^^^
