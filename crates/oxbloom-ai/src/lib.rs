@@ -6,8 +6,11 @@
 //! Without a feature the crate has the types, the trait and the registry and depends on no HTTP
 //! client. The feature `config` reads the `ai.*` keys into an `AiSettings` and has `build_model`,
 //! which builds the adapter of a configured provider. The feature `openai` adds `OpenAiModel`, the
-//! adapter for the OpenAI-compatible chat protocol; `anthropic` adds `AnthropicModel`, the adapter
-//! for Anthropic on its official SDK. Both turn on `config`.
+//! adapter for the OpenAI-compatible chat protocol, and `OpenAiEmbeddings`; `anthropic` adds
+//! `AnthropicModel`, the adapter for Anthropic on its official SDK. Both turn on `config`.
+//!
+//! Texts become vectors through [`EmbeddingModel`]; [`AiEmbeddings`] holds those providers by
+//! name.
 //!
 //! # Examples
 //!
@@ -59,6 +62,8 @@ mod message;
 mod models;
 #[cfg(feature = "openai")]
 mod openai;
+#[cfg(feature = "openai")]
+mod openai_embeddings;
 // Only an adapter calls the retry loop.
 #[cfg(any(feature = "openai", feature = "anthropic"))]
 mod retry;
@@ -76,7 +81,7 @@ mod tool_tests;
 #[cfg(feature = "anthropic")]
 pub use self::anthropic::AnthropicModel;
 #[cfg(feature = "config")]
-pub use build::{BuildError, build_model};
+pub use build::{BuildError, build_embedding_model, build_model};
 pub use chat::{
     ChatModel, ChatModelSource, ChatRequest, ChatResponse, NamedChatModel, StopReason, Usage,
 };
@@ -89,6 +94,8 @@ pub use message::{ContentPart, Message, Role};
 pub use models::{AiModels, DEFAULT_PROVIDER, DuplicateName};
 #[cfg(feature = "openai")]
 pub use openai::OpenAiModel;
+#[cfg(feature = "openai")]
+pub use openai_embeddings::OpenAiEmbeddings;
 /// Derives [`Schema`](trait@Schema); see the trait.
 pub use oxbloom_macros::Schema;
 pub use oxbloom_macros::{tool, tools};

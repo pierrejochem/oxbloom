@@ -86,3 +86,7 @@ required-features = ["anthropic", "config"]
 [[test]]
 name = "anthropic_log_bridge"
 required-features = ["anthropic", "config"]
+
+[[test]]
+name = "openai_embeddings"
+required-features = ["openai", "config"]

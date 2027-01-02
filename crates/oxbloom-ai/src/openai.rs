@@ -238,7 +238,7 @@ fn tool(tool: &ToolSpec) -> Value {
 }
 
 /// The attempt that got a status that is not a success.
-fn refused<T>(status: StatusCode, headers: &HeaderMap) -> Attempt<T> {
+pub(crate) fn refused<T>(status: StatusCode, headers: &HeaderMap) -> Attempt<T> {
     let after = headers
         .get("retry-after")
         .and_then(|value| value.to_str().ok())
@@ -248,7 +248,7 @@ fn refused<T>(status: StatusCode, headers: &HeaderMap) -> Attempt<T> {
 }
 
 /// The attempt that got no response.
-fn failed<T>(error: &HttpClientError) -> Attempt<T> {
+pub(crate) fn failed<T>(error: &HttpClientError) -> Attempt<T> {
     let (error, retry) = transport_error(error);
     attempt_again(error, retry, None)
 }
