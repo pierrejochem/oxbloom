@@ -1399,6 +1399,17 @@ Limits and open items: no streaming through the loop, no parallel calls, no plai
 
 Gate numbers at the end of AI 3b, on toolchain **1.100.1, not the pinned 1.99.1**: the commands under "Verification" in `AGENT.md` and the three CI dependency checks. As before, clippy needs `needless_bool` and `unused_must_use` allowed and the only test failures are the six compile-failure snapshot targets. `cargo test --workspace --all-features` has 5806 passed, 6 failed (the snapshots), 172 ignored; `cargo test -p oxbloom-ai --all-features` 264 passed, 0 failed, 4 ignored; `make check-examples` and `cargo doc` pass. The developer site (`mdbook build`) was not built locally.
 
+## AI 4a: embeddings (done on 2027-01-02)
+
+Spec and plan: `2027-01-02-ai-embeddings`. The decisions are in ADR 0112.
+
+- `oxbloom-ai`: `EmbeddingModel`, `AiEmbeddings`, `EmbeddingModelSource`, the `ai.embeddings.*` keys, `OpenAiEmbeddings` and `build_embedding_model`.
+- `oxbloom-boot`: `AiAutoConfiguration` also registers `AiEmbeddings`. `oxbloom-test`: `MockEmbeddingModel`.
+
+Limits and open items: no vector store, splitting of documents or similarity functions (AI 4b), no parallel batches, no caching, no health check. `max-batch-size` is a count of texts, not of tokens.
+
+Gate numbers at the end of AI 4a, on toolchain **1.100.1, not the pinned 1.99.1**: the commands under "Verification" in `AGENT.md` and the three CI dependency checks. As before, clippy needs `needless_bool` and `unused_must_use` allowed and the only test failures are the six compile-failure snapshot targets. `cargo test --workspace --all-features` has 5869 passed, 6 failed (the snapshots), 173 ignored; `cargo test -p oxbloom-ai --all-features` 313 passed, 0 failed, 5 ignored; `make check-examples` and `cargo doc` pass. The developer site (`mdbook build`) was not built locally.
+
 ## Recommended order
 
 1. **C2 Configuration v2.** Smallest dependencies, fixes open defects, and every other slice reads config.

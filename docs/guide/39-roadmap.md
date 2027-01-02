@@ -35,6 +35,7 @@ Module slices:
 | AI 2b (done on 2026-12-30) | Server-sent events in `oxbloom-web`: `Sse`, `Event` and `take_event_stream`; see [Server-sent events](40-server-sent-events.md#server-sent-events) and ADR 0109 |
 | AI 3a (done on 2026-12-31) | Tool calls and structured output: `#[derive(Schema)]`, `ToolSpec`, `ChatRequest::tool` and `output`, `ChatResponse::tool_calls` and `parse`; see [Tools](38-ai.md#tools) and ADR 0110. The loop followed in AI 3b |
 | AI 3b (done on 2027-01-01) | `Tool`, `ToolLoop` with a round limit and approval, and the attributes `#[tool]` and `#[tools]`; see [Running tools](38-ai.md#running-tools) and ADR 0111 |
+| AI 4a (done on 2027-01-02) | Embeddings: `EmbeddingModel`, `AiEmbeddings` with named providers, the `ai.embeddings.*` keys, the adapter for OpenAI-compatible servers and `MockEmbeddingModel`; see [Embeddings](38-ai.md#embeddings) and ADR 0112. Retrieval (AI 4b) is open |
 | M3a (done) | The data core `oxbloom-data` on `sqlx`: pools for PostgreSQL, MySQL and SQLite from the `data.*` keys, `DataSources`, `transaction` with savepoints and per-driver options, `transaction_with_retry`, a health indicator, TLS from SSL bundles, `TestDatabase` and `make test-db`; see [Data](29-data.md#data) |
 | M3b (done on 2026-11-25) | Schema migrations in `oxbloom-data` on `sqlx::migrate`: a directory or embedded files, run at `DataService` start, `migrate::run` and `revert`, the `data.migrations.*` keys, the `migrations` health detail, `MigrationFiles` and `TestDatabase::with_migrations`; see [Data](29-data.md#migrations) and ADR 0097 |
 
