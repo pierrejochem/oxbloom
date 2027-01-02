@@ -151,8 +151,9 @@
 //!
 //! Cargo feature `ai` adds `AiAutoConfiguration`, which registers the `oxbloom_ai::AiModels`
 //! registry with the providers of the `ai.*` keys and the models of the `dyn ChatModelSource`
-//! beans, with failure reports for an invalid `ai` key and for two providers with one name. The
-//! application turns on the adapters, the features `openai` and `anthropic` of `oxbloom-ai`.
+//! beans, and the `oxbloom_ai::AiEmbeddings` registry with those of `ai.embeddings.*` and the
+//! `dyn EmbeddingModelSource` beans, with failure reports for an invalid `ai` key and for two
+//! providers with one name. The application turns on the adapters, the features `openai` and `anthropic` of `oxbloom-ai`.
 //!
 //! Cargo feature `logging` installs the `oxbloom_logging` subscriber, configured by the
 //! `logging.*` keys, and registers its `LoggingSystem` as a bean so levels can be changed at

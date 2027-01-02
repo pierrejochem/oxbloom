@@ -1,12 +1,12 @@
-//! `AiAutoConfiguration`: the `AiModels` registry of the `ai.*` keys and of the application's
-//! `dyn ChatModelSource` beans.
+//! `AiAutoConfiguration`: the `AiModels` and `AiEmbeddings` registries of the `ai.*` keys and of
+//! the application's `dyn ChatModelSource` and `dyn EmbeddingModelSource` beans.
 
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
 use oxbloom_ai::{
-    AiModels, AiSettings, BuildError, ChatModel, ChatModelSource, NamedChatModel, ProviderSettings,
-    build_model,
+    AiEmbeddings, AiModels, AiSettings, BuildError, ChatModelSource, EmbeddingModelSource,
+    NamedChatModel, NamedEmbeddingModel, build_embedding_model, build_model,
 };
 use oxbloom_config::{Config, ConfigError};
 use oxbloom_di::{Conditions, Configuration, ContainerBuilder, DiError, component};
@@ -34,7 +34,13 @@ use crate::metadata::PropertyMetadata;
 /// reaches a loopback `base-url` without a proxy. A `dyn HttpClient` bean of the application and
 /// the `http.client.*` keys do not apply to it.
 ///
-/// `ai.ssl-bundle` and `ai.providers.<name>.ssl-bundle` name a bundle of the `SslBundles` bean
+/// It registers one [`AiEmbeddings`] registry in the same way, with the providers of the
+/// `ai.embeddings.*` keys and the models of every `dyn EmbeddingModelSource` bean, unless the
+/// application has an `AiEmbeddings` of its own. Embeddings need the feature `openai` of
+/// `oxbloom-ai`.
+///
+/// `ai.ssl-bundle` and `ai.providers.<name>.ssl-bundle`, and the same keys below
+/// `ai.embeddings`, name a bundle of the `SslBundles` bean
 /// (feature `ssl`), which is read once; an unknown name fails the build with an error on that
 /// key that lists the available bundle names. Without the feature `ssl` a named bundle is an
 /// error on the same key.
@@ -108,7 +114,11 @@ pub struct AiAutoConfiguration;
 
 impl Configuration for AiAutoConfiguration {
     fn register(builder: ContainerBuilder) -> ContainerBuilder {
-        builder.try_bean(ai_models).on_missing_bean::<AiModels>()
+        builder
+            .try_bean(ai_models)
+            .on_missing_bean::<AiModels>()
+            .try_bean(ai_embeddings)
+            .on_missing_bean::<AiEmbeddings>()
     }
 }
 
@@ -148,56 +158,100 @@ fn ai_models(
     let mut models = Vec::new();
     for provider in settings.providers {
         let name = provider.name.clone();
-        #[cfg(feature = "ssl")]
-        let model = provider_model(provider, bundles.as_deref())?;
+        let prefix = provider.config_prefix();
+        let tls = tls_of::<AiModels>(
+            &prefix,
+            provider.ssl_bundle.as_deref(),
+            #[cfg(feature = "ssl")]
+            bundles.as_deref(),
+        )?;
         #[cfg(not(feature = "ssl"))]
-        let model = provider_model(provider)?;
+        let tls = tls.map(|never| match never {});
+        let model = build_model(provider, tls).map_err(build_error::<AiModels>(prefix))?;
         models.push(NamedChatModel::new(name, model));
     }
     models.extend(sources.iter().flat_map(|source| source.chat_models()));
     AiModels::new(models).map_err(DiError::creation_from::<AiModels>)
 }
 
-/// The adapter of one configured provider, with the TLS configuration of its `ssl-bundle`.
-fn provider_model(
-    provider: ProviderSettings,
-    #[cfg(feature = "ssl")] bundles: Option<&SslBundles>,
-) -> Result<Arc<dyn ChatModel>, DiError> {
-    let prefix = provider.config_prefix();
-    let tls = match provider.ssl_bundle.as_deref() {
-        None => None,
-        // The errors list bundle names only, never a file path or file content.
-        #[cfg(feature = "ssl")]
-        Some(name) => {
-            let unusable = |why: &str| {
-                let available = crate::web::available(bundles);
-                bundle_error(&prefix, format!("{why}; available bundles: {available}"))
-            };
-            let bundle = bundles
-                .and_then(|b| b.get(name).ok())
-                .ok_or_else(|| unusable("names an SSL bundle that does not exist"))?;
-            let tls = bundle
-                .client_config()
-                .map_err(|_| unusable("names an SSL bundle whose TLS client cannot be built"))?;
-            Some(tls)
-        }
+/// The same for the embedding providers.
+fn ai_embeddings(
+    config: Arc<Config>,
+    sources: Vec<Arc<dyn EmbeddingModelSource>>,
+    #[cfg(feature = "ssl")] bundles: Option<Arc<SslBundles>>,
+) -> Result<AiEmbeddings, DiError> {
+    let settings =
+        AiSettings::from_config(&config).map_err(DiError::creation_from::<AiEmbeddings>)?;
+    let mut models = Vec::new();
+    for provider in settings.embeddings {
+        let name = provider.name.clone();
+        let prefix = provider.config_prefix();
+        let tls = tls_of::<AiEmbeddings>(
+            &prefix,
+            provider.ssl_bundle.as_deref(),
+            #[cfg(feature = "ssl")]
+            bundles.as_deref(),
+        )?;
         #[cfg(not(feature = "ssl"))]
-        Some(_) => {
-            return Err(bundle_error(
-                &prefix,
-                "needs the `ssl` feature of `oxbloom-boot`; available bundles: none",
-            ));
-        }
-    };
-    build_model(provider, tls)
-        .map_err(|error| DiError::creation_from::<AiModels>(AiBuildError { prefix, error }))
+        let tls = tls.map(|never| match never {});
+        let model =
+            build_embedding_model(provider, tls).map_err(build_error::<AiEmbeddings>(prefix))?;
+        models.push(NamedEmbeddingModel::new(name, model));
+    }
+    models.extend(sources.iter().flat_map(|source| source.embedding_models()));
+    AiEmbeddings::new(models).map_err(DiError::creation_from::<AiEmbeddings>)
 }
 
-fn bundle_error(prefix: &str, message: impl Into<String>) -> DiError {
-    DiError::creation_from::<AiModels>(ConfigError::invalid(
+/// The TLS configuration of a bundle. Without the feature `ssl` there is none.
+#[cfg(feature = "ssl")]
+type Tls = Arc<tokio_rustls::rustls::ClientConfig>;
+#[cfg(not(feature = "ssl"))]
+type Tls = std::convert::Infallible;
+
+/// The TLS configuration of the `ssl-bundle` of the provider at `prefix`, for the bean `T`.
+fn tls_of<T: 'static>(
+    prefix: &str,
+    ssl_bundle: Option<&str>,
+    #[cfg(feature = "ssl")] bundles: Option<&SslBundles>,
+) -> Result<Option<Tls>, DiError> {
+    let Some(name) = ssl_bundle else {
+        return Ok(None);
+    };
+    // The errors list bundle names only, never a file path or file content.
+    #[cfg(feature = "ssl")]
+    {
+        let unusable = |why: &str| {
+            let available = crate::web::available(bundles);
+            bundle_error::<T>(prefix, format!("{why}; available bundles: {available}"))
+        };
+        let bundle = bundles
+            .and_then(|b| b.get(name).ok())
+            .ok_or_else(|| unusable("names an SSL bundle that does not exist"))?;
+        let tls = bundle
+            .client_config()
+            .map_err(|_| unusable("names an SSL bundle whose TLS client cannot be built"))?;
+        Ok(Some(tls))
+    }
+    #[cfg(not(feature = "ssl"))]
+    {
+        let _ = name;
+        Err(bundle_error::<T>(
+            prefix,
+            "needs the `ssl` feature of `oxbloom-boot`; available bundles: none",
+        ))
+    }
+}
+
+fn bundle_error<T: 'static>(prefix: &str, message: impl Into<String>) -> DiError {
+    DiError::creation_from::<T>(ConfigError::invalid(
         format!("{prefix}.ssl-bundle"),
         message,
     ))
+}
+
+/// The error of the bean `T` for an adapter of the provider at `prefix` that cannot be built.
+fn build_error<T: 'static>(prefix: String) -> impl FnOnce(BuildError) -> DiError {
+    move |error| DiError::creation_from::<T>(AiBuildError { prefix, error })
 }
 
 /// The adapter of a provider could not be built. The `Display` is the key of the provider with the

@@ -1,7 +1,7 @@
 //! The AI analyzer: an invalid `ai` key, a provider that cannot be built and two providers with
 //! one name.
 
-use oxbloom_ai::{BuildError, DuplicateName};
+use oxbloom_ai::{BuildError, DuplicateEmbeddingName, DuplicateName};
 use oxbloom_config::ConfigError;
 
 use crate::autoconfigure::AiBuildError;
@@ -9,7 +9,7 @@ use crate::error::StartupError;
 use crate::failure::{FailureAnalysis, FailureAnalyzer};
 
 /// Recognises a `ConfigError::Invalid` for a key under `ai`, a provider whose adapter could not
-/// be built and a `DuplicateName`, anywhere in the cause chain. The report names the key and leaves
+/// be built, a `DuplicateName` and a `DuplicateEmbeddingName`, anywhere in the cause chain. The report names the key and leaves
 /// out the configuration error's message, so no value can reach it, except for the messages of the
 /// `ssl-bundle` keys: these are fixed texts that list the names of the available bundles at most.
 pub(crate) struct AiConfigAnalyzer;
@@ -25,6 +25,16 @@ impl FailureAnalyzer for AiConfigAnalyzer {
                 "Give every provider a name of its own: the names under `ai.providers`, \
                  `default` for the keys of `ai` itself, and the names that the \
                  `ChatModelSource` beans return.",
+            ));
+        }
+        if let Some(DuplicateEmbeddingName { name, .. }) =
+            failure.find_cause::<DuplicateEmbeddingName>()
+        {
+            return Some(FailureAnalysis::new(
+                format!("Two AI embedding providers have the name `{name}`."),
+                "Give every embedding provider a name of its own: the names under \
+                 `ai.embeddings.providers`, `default` for the keys of `ai.embeddings` itself, and \
+                 the names that the `EmbeddingModelSource` beans return.",
             ));
         }
         let ConfigError::Invalid { key, message, .. } = failure.find_cause::<ConfigError>()? else {
@@ -49,6 +59,19 @@ impl FailureAnalyzer for AiConfigAnalyzer {
         } else {
             format!("The AI configuration key `{key}` is not valid.")
         };
+        if key == "ai.embeddings" || key.starts_with("ai.embeddings.") {
+            return Some(FailureAnalysis::new(
+                description,
+                "Fix the `ai.embeddings` section. Every provider needs `kind` (`openai`) and \
+                 `model`. An `api-key` is not blank and has visible ASCII characters, spaces and \
+                 tabs only, so no line break. `base-url` is an `https` URL, or `http` to a \
+                 loopback host, without user info, query or fragment; `timeout` is a duration \
+                 such as `60s` above zero; `max-retries` is at most 10; `max-response-bytes` and \
+                 `dimensions` are above zero; `max-batch-size` is from 1 to 2048. A name under \
+                 `ai.embeddings.providers` has lowercase letters, digits and `-`, and is not \
+                 `default`.",
+            ));
+        }
         Some(FailureAnalysis::new(
             description,
             "Fix the `ai` section. Every provider needs `kind` (`anthropic` or `openai`) and \
@@ -71,7 +94,7 @@ fn build_failure(prefix: &str, error: BuildError) -> FailureAnalysis {
         BuildError::FeatureOff => FailureAnalysis::new(
             format!("The adapter for the kind of `{prefix}.kind` is not part of this build."),
             "Turn on the feature of `oxbloom-ai` with the name of the kind, `openai` or \
-             `anthropic`, in the `Cargo.toml` of the application, or change the kind.",
+             `anthropic` (embeddings need `openai`), in the `Cargo.toml` of the application, or change the kind.",
         ),
         _ => FailureAnalysis::new(
             format!("The client of the AI provider `{prefix}` cannot be built."),

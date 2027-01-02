@@ -4,8 +4,9 @@
 use std::sync::Arc;
 
 use oxbloom_ai::{
-    AiError, AiModels, ChatModel, ChatModelSource, ChatRequest, ChatResponse, DuplicateName,
-    NamedChatModel,
+    AiEmbeddings, AiError, AiModels, ChatModel, ChatModelSource, ChatRequest, ChatResponse,
+    DuplicateName, EmbeddingModel, EmbeddingModelSource, EmbeddingRequest, EmbeddingResponse,
+    NamedChatModel, NamedEmbeddingModel,
 };
 use oxbloom_boot::{
     AiAutoConfiguration, AutoConfiguration, SslAutoConfiguration, StartupPhase, async_trait,
@@ -282,4 +283,126 @@ fn the_property_metadata_lists_every_key() {
         .collect();
     let expected: Vec<_> = oxbloom_ai::PROPERTIES.iter().map(|p| p.0).collect();
     assert_eq!(keys, expected);
+}
+
+/// `ai.embeddings` and a named embedding provider, without a chat provider.
+fn embeddings() -> String {
+    format!(
+        "[ai.embeddings]\nkind = \"openai\"\nmodel = \"e\"\napi-key = \"{SECRET}\"\n\
+         [ai.embeddings.providers.local]\nkind = \"openai\"\nmodel = \"n\"\n"
+    )
+}
+
+struct Vectors(&'static [&'static str]);
+
+#[async_trait]
+impl EmbeddingModel for Vectors {
+    async fn embed(&self, _: EmbeddingRequest) -> Result<EmbeddingResponse, AiError> {
+        Err(AiError::Unsupported)
+    }
+}
+
+impl EmbeddingModelSource for Vectors {
+    fn embedding_models(&self) -> Vec<NamedEmbeddingModel> {
+        self.0
+            .iter()
+            .map(|name| NamedEmbeddingModel::new(*name, Arc::new(Vectors(&[]))))
+            .collect()
+    }
+}
+
+fn vectors(
+    names: &'static [&'static str],
+) -> impl FnOnce(ContainerBuilder) -> ContainerBuilder + Send + 'static {
+    move |b| {
+        b.instance(Vectors(names))
+            .provides(|s: Arc<Vectors>| -> Arc<dyn EmbeddingModelSource> { s })
+    }
+}
+
+#[tokio::test]
+async fn registers_the_embedding_providers_and_sources() {
+    runner(embeddings())
+        .configure(vectors(&["own"]))
+        .run(|view| {
+            let models = view.get::<AiEmbeddings>().unwrap();
+            assert_eq!(
+                models.names().collect::<Vec<_>>(),
+                ["default", "local", "own"]
+            );
+            let default = models.default_model().unwrap();
+            assert_eq!((default.kind(), default.model()), ("openai", Some("e")));
+            // Embeddings alone: the chat registry is there and empty.
+            assert_eq!(view.get::<AiModels>().unwrap().names().count(), 0);
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn the_applications_own_embedding_registry_wins() {
+    runner(embeddings())
+        .configure(|b| b.instance(AiEmbeddings::new(Vec::new()).unwrap()))
+        .run(|view| assert_eq!(view.get::<AiEmbeddings>().unwrap().names().count(), 0))
+        .await;
+}
+
+#[tokio::test]
+async fn a_bad_embedding_key_is_explained() {
+    for (line, key) in [
+        (
+            "max-batch-size = 0",
+            "`ai.embeddings.providers.local.max-batch-size`",
+        ),
+        (
+            "colour = \"hidden\"",
+            "`ai.embeddings.providers.local.colour` is unknown",
+        ),
+    ] {
+        runner(format!("{}{line}\n", embeddings()))
+            .run_failing(move |view| {
+                let report = report(view, &["hidden"]);
+                assert!(report.contains(key), "{report}");
+                assert!(report.contains("`max-batch-size`"), "{report}");
+                assert!(!report.contains("refusal-fallback"), "{report}");
+            })
+            .await;
+    }
+}
+
+#[tokio::test]
+async fn an_embedding_name_clash_is_explained() {
+    runner(embeddings())
+        .configure(vectors(&["local"]))
+        .run_failing(|view| {
+            let report = report(view, &[]);
+            assert!(report.contains("`local`"), "{report}");
+            assert!(report.contains("`EmbeddingModelSource`"), "{report}");
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn an_embedding_ssl_bundle_is_resolved() {
+    runner(format!(
+        "{}ssl-bundle = \"llm\"\n{}",
+        embeddings(),
+        bundle()
+    ))
+    .auto_configuration::<SslAutoConfiguration>()
+    .run(|view| assert!(view.get::<AiEmbeddings>().unwrap().get("local").is_some()))
+    .await;
+    runner(format!(
+        "{}ssl-bundle = \"nope\"\n{}",
+        embeddings(),
+        bundle()
+    ))
+    .auto_configuration::<SslAutoConfiguration>()
+    .run_failing(|view| {
+        let report = report(view, &["nope", "BEGIN CERTIFICATE"]);
+        assert!(
+            report.contains("`ai.embeddings.providers.local.ssl-bundle`"),
+            "{report}"
+        );
+    })
+    .await;
 }

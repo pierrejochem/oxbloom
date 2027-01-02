@@ -18,7 +18,8 @@
 //! `FakeProvider`, an OpenID Connect provider over `MockHttpClient` that signs id tokens with a
 //! key generated at construction, with `FakeUser`, `Fault` and `TokenRequest`.
 //! The feature `ai` forwards to boot's feature of the same name and adds `MockChatModel`, a
-//! scripted `oxbloom_ai::ChatModel` that records the requests it gets.
+//! scripted `oxbloom_ai::ChatModel`, and `MockEmbeddingModel`, an `oxbloom_ai::EmbeddingModel`
+//! without a server; both record the requests they get.
 //! The feature `data` adds `TestDatabase`, a uniquely named in-memory SQLite database with a
 //! `[data]` snippet for `ContextRunner`; `data-postgres` and `data-mysql` add
 //! `TestDatabase::postgres` and `TestDatabase::mysql`, which create a throwaway database on the
@@ -60,6 +61,8 @@ mod lifecycle;
 mod log;
 #[cfg(feature = "ai")]
 mod mock_chat;
+#[cfg(feature = "ai")]
+mod mock_embedding;
 #[cfg(feature = "http-client")]
 mod mock_http;
 #[cfg(any(
@@ -93,6 +96,8 @@ pub use kafka::TestKafka;
 pub use log::Log;
 #[cfg(feature = "ai")]
 pub use mock_chat::MockChatModel;
+#[cfg(feature = "ai")]
+pub use mock_embedding::MockEmbeddingModel;
 #[cfg(feature = "http-client")]
 pub use mock_http::{MockHttpClient, MockResponse};
 #[cfg(feature = "redis")]

@@ -25,7 +25,7 @@ json = ["web", "oxbloom-web/json", "dep:serde", "dep:serde_json"]
 tls = ["web", "oxbloom-boot/ssl", "dep:rustls", "dep:tokio-rustls"]
 security = ["oxbloom-boot/security", "dep:oxbloom-security"]
 logging = ["oxbloom-boot/logging"]
-# `MockChatModel`, a scripted `ChatModel` that records the requests it gets; `oxbloom-boot/ai`
+# `MockChatModel`, a scripted `ChatModel`, and `MockEmbeddingModel`; `oxbloom-boot/ai`
 # lets `ContextRunner` and `TestApp` run `AiAutoConfiguration`.
 ai = ["oxbloom-boot/ai", "dep:oxbloom-ai", "dep:async-trait", "dep:futures-util"]
 # `MockHttpClient` and `MockResponse`; `oxbloom-boot/http-client` lets `ContextRunner` and `TestApp::full`
