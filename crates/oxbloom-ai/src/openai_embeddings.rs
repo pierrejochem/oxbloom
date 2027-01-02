@@ -160,11 +160,13 @@ impl EmbeddingModel for OpenAiEmbeddings {
             served = served.or(reply.model);
             vectors.extend(in_order(reply.data, batch.len())?);
         }
-        // Across the batches too.
-        if vectors
-            .windows(2)
-            .any(|pair| pair[0].len() != pair[1].len())
-        {
+        // Across the batches too. Some servers ignore `dimensions`, so what was asked is
+        // compared as well.
+        let length = match dimensions {
+            Some(dimensions) => usize::try_from(dimensions).ok(),
+            None => vectors.first().map(Vec::len),
+        };
+        if vectors.iter().any(|vector| Some(vector.len()) != length) {
             return Err(AiError::Decode);
         }
         Ok(EmbeddingResponse::new(

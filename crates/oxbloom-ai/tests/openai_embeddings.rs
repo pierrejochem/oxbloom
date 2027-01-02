@@ -69,6 +69,9 @@ fn response(status: u16, body: &str) -> Result<Response, HttpClientError> {
     ))
 }
 
+/// A reply with one vector of 2 numbers.
+const TWO_NUMBERS: &str = r#"{"data":[{"index":0,"embedding":[1.0,2.0]}]}"#;
+
 /// A reply with one `[i]` vector for each of the `count` inputs.
 fn vectors(count: usize) -> Result<Response, HttpClientError> {
     let data: Vec<Value> = (0..count)
@@ -99,10 +102,10 @@ fn texts(count: usize) -> EmbeddingRequest {
 
 #[tokio::test]
 async fn sends_url_body_and_key() {
-    let client = Scripted::new(vec![vectors(2), vectors(1)]);
+    let client = Scripted::new(vec![vectors(2), response(200, TWO_NUMBERS)]);
     let model = model(
         "api-key = \"sk-1\"\nbase-url = \"https://gateway.example/v1/\"\ntimeout = \"7s\"\n\
-         dimensions = 256",
+         dimensions = 1",
         &client,
     );
     assert_eq!(
@@ -116,17 +119,17 @@ async fn sends_url_body_and_key() {
     assert_eq!(reply.vectors, [[0.0], [1.0]]);
     assert_eq!(reply.usage, Usage::new(2, 0));
     assert_eq!(reply.model, "served");
-    let asked = EmbeddingRequest::new(["c"]).model("asked").dimensions(8);
+    let asked = EmbeddingRequest::new(["c"]).model("asked").dimensions(2);
     model.embed(asked).await.unwrap();
 
     assert_eq!(
         client.body(0),
         json!({"model": "configured", "input": ["a", "b"], "encoding_format": "float",
-               "dimensions": 256})
+               "dimensions": 1})
     );
     assert_eq!(
         client.body(1),
-        json!({"model": "asked", "input": ["c"], "encoding_format": "float", "dimensions": 8})
+        json!({"model": "asked", "input": ["c"], "encoding_format": "float", "dimensions": 2})
     );
     let requests = client.requests.lock().unwrap();
     assert_eq!(requests[0].method(), Method::POST);
@@ -255,6 +258,24 @@ async fn bad_replies_are_decode() {
     let client = Scripted::new(vec![vectors(1), response(200, longer)]);
     let result = model("max-batch-size = 1", &client).embed(texts(2)).await;
     assert_eq!(result, Err(AiError::Decode));
+}
+
+#[tokio::test]
+async fn a_server_that_ignores_the_dimensions_is_decode() {
+    // `vectors` gives vectors of one number each.
+    let client = Scripted::new(vec![vectors(2)]);
+    let result = model("dimensions = 2", &client).embed(texts(2)).await;
+    assert_eq!(result, Err(AiError::Decode), "from the settings");
+
+    let client = Scripted::new(vec![vectors(2)]);
+    let result = model("", &client).embed(texts(2).dimensions(2)).await;
+    assert_eq!(result, Err(AiError::Decode), "from the request");
+
+    let client = Scripted::new(vec![vectors(2)]);
+    let result = model("dimensions = 2", &client)
+        .embed(texts(2).dimensions(1))
+        .await;
+    assert!(result.is_ok(), "the request wins over the settings");
 }
 
 #[tokio::test]

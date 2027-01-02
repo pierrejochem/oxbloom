@@ -8709,7 +8709,7 @@ assert!(embeddings.default_model().is_none());
 
 #### `EmbeddingSettings`, `OpenAiEmbeddings`: `new`, `with_client`; `build_embedding_model`
 
-`AiSettings::embeddings` holds the providers of `ai.embeddings.*` (feature `config`; the keys are in `PROPERTIES`). `build_embedding_model` builds the adapter, which needs the feature `openai`. It splits a long list into requests of `max-batch-size` texts and refuses a reply that does not give one vector of one length per text.
+`AiSettings::embeddings` holds the providers of `ai.embeddings.*` (feature `config`; the keys are in `PROPERTIES`). `build_embedding_model` builds the adapter, which needs the feature `openai`. It splits a long list into requests of `max-batch-size` texts and refuses a reply that does not give one vector of one length per text, or, when `dimensions` is set, of that length.
 
 ```rust
 use oxbloom_ai::{AiSettings, BuildError, build_embedding_model};
