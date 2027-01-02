@@ -167,7 +167,7 @@ impl Traced {
     }
 }
 
-fn record_duration(span: &Span, start: Instant) {
+pub(crate) fn record_duration(span: &Span, start: Instant) {
     let duration_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
     span.record("duration_ms", duration_ms);
 }

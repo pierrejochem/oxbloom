@@ -9,9 +9,10 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use oxbloom_ai::{
-    AiError, AiModels, ChatEvent, ChatModel, ChatRequest, ChatResponse, ChatStream, ContentPart,
-    Message, NamedChatModel, Role, Schema, StopReason, Tool, ToolCall, ToolLoop, ToolResult,
-    ToolSpec, Usage,
+    AiEmbeddings, AiError, AiModels, ChatEvent, ChatModel, ChatRequest, ChatResponse, ChatStream,
+    ContentPart, EmbeddingModel, EmbeddingRequest, EmbeddingResponse, Message, NamedChatModel,
+    NamedEmbeddingModel, Role, Schema, StopReason, Tool, ToolCall, ToolLoop, ToolResult, ToolSpec,
+    Usage,
 };
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
@@ -428,5 +429,64 @@ async fn a_warning_names_its_tool_when_the_span_is_filtered_out() {
             ("unknown", "unknown"),
             ("unknown", "unknown")
         ]
+    );
+}
+
+struct Vectors(Result<(), AiError>);
+
+#[async_trait]
+impl EmbeddingModel for Vectors {
+    async fn embed(&self, _: EmbeddingRequest) -> Result<EmbeddingResponse, AiError> {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        self.0.clone()?;
+        Ok(EmbeddingResponse::new(
+            vec![vec![0.5], vec![0.25]],
+            Usage::new(9, 0),
+            "served",
+        ))
+    }
+}
+
+#[tokio::test]
+async fn each_embed_call_gets_a_span_without_content() {
+    let _turn = turn().await;
+    let capture = Capture::default();
+    let subscriber = tracing_subscriber::registry().with(capture.clone());
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    let models = AiEmbeddings::new(vec![
+        NamedEmbeddingModel::new("a", Arc::new(Vectors(Ok(())))),
+        NamedEmbeddingModel::new("b", Arc::new(Vectors(Err(AiError::Timeout)))),
+    ])
+    .unwrap();
+    let request = || EmbeddingRequest::new(["s3cret-one", "s3cret-two"]);
+    models.get("a").unwrap().embed(request()).await.unwrap();
+    let error = models
+        .get("b")
+        .unwrap()
+        .embed(request().model("asked"))
+        .await;
+    assert_eq!(error.map(|_| ()), Err(AiError::Timeout));
+
+    let seen = capture.0.lock().unwrap();
+    let spans: Vec<_> = seen.spans.iter().filter(|s| s.1 == "ai.embed").collect();
+    assert_eq!(spans.len(), 2);
+    assert!(spans.iter().all(|s| s.2 == "oxbloom::ai"));
+    let field = |i: usize, name: &str| spans[i].3.get(name).map(String::as_str);
+    assert_eq!(field(0, "provider"), Some("a"));
+    assert_eq!(field(0, "kind"), Some("custom"));
+    assert_eq!(field(0, "model"), Some("served"));
+    assert_eq!(field(0, "inputs"), Some("2"));
+    assert_eq!(field(0, "input_tokens"), Some("9"));
+    assert_eq!(field(0, "error"), None);
+    assert_eq!(field(1, "model"), Some("asked"));
+    assert_eq!(field(1, "input_tokens"), None);
+    assert_eq!(field(1, "error"), Some("timeout"));
+    for i in 0..2 {
+        let duration = field(i, "duration_ms").expect("a duration");
+        assert!(duration.parse::<u64>().unwrap() >= 20, "{duration}");
+    }
+    assert!(
+        !format!("{:?}", seen.spans.iter().map(|s| &s.3).collect::<Vec<_>>()).contains("s3cret")
     );
 }

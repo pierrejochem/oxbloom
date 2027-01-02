@@ -51,6 +51,7 @@ mod anthropic;
 #[cfg(feature = "config")]
 mod build;
 mod chat;
+mod embedding;
 mod error;
 #[cfg(any(feature = "openai", feature = "anthropic"))]
 mod http;
@@ -78,6 +79,10 @@ pub use self::anthropic::AnthropicModel;
 pub use build::{BuildError, build_model};
 pub use chat::{
     ChatModel, ChatModelSource, ChatRequest, ChatResponse, NamedChatModel, StopReason, Usage,
+};
+pub use embedding::{
+    AiEmbeddings, DuplicateEmbeddingName, EmbeddingModel, EmbeddingModelSource, EmbeddingRequest,
+    EmbeddingResponse, NamedEmbeddingModel,
 };
 pub use error::AiError;
 pub use message::{ContentPart, Message, Role};
