@@ -98,7 +98,8 @@ pub use schema::__private;
 pub use schema::Schema;
 #[cfg(feature = "config")]
 pub use settings::{
-    AiSettings, Effort, MaxTokensField, PROPERTIES, ProviderKind, ProviderSettings,
+    AiSettings, Effort, EmbeddingSettings, MaxTokensField, PROPERTIES, ProviderKind,
+    ProviderSettings,
 };
 pub use stream::{ChatEvent, ChatStream};
 pub use tool::{Tool, ToolCall, ToolResult, ToolSpec, Tools};

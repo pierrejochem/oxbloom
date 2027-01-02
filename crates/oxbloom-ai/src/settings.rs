@@ -24,6 +24,8 @@ const MOST_MAX_RETRIES: u32 = 10;
 const ANTHROPIC_MAX_TOKENS: u32 = 16_000;
 const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 const DEFAULT_MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+const DEFAULT_MAX_BATCH_SIZE: usize = 32;
+const MOST_MAX_BATCH_SIZE: usize = 2048;
 
 /// The protocol of a provider, the value of `kind`.
 ///
@@ -240,6 +242,111 @@ impl ProviderSettings {
     }
 }
 
+/// The settings of one embedding provider: `ai.embeddings.*` for the default one and
+/// `ai.embeddings.providers.<name>.*` for a named one.
+///
+/// The `Debug` output holds no configured text, as that of [`ProviderSettings`]. Build it with
+/// [`AiSettings::from_config`].
+///
+/// # Examples
+///
+/// ```
+/// use oxbloom_ai::AiSettings;
+/// use oxbloom_config::Config;
+///
+/// let config = Config::from_str("[ai.embeddings]\nkind = \"openai\"\nmodel = \"m\"")?;
+/// let provider = &AiSettings::from_config(&config)?.embeddings[0];
+/// assert_eq!(provider.max_batch_size, 32);
+/// assert!(!format!("{provider:?}").contains("api.openai.com"));
+/// # Ok::<(), oxbloom_config::ConfigError>(())
+/// ```
+#[derive(Clone)]
+#[non_exhaustive]
+pub struct EmbeddingSettings {
+    /// `default` for the `ai.embeddings.*` keys, otherwise the name under
+    /// `ai.embeddings.providers`.
+    pub name: String,
+    /// The protocol; only [`ProviderKind::OpenAi`] has embeddings.
+    pub kind: ProviderKind,
+    /// The model of a request that names none.
+    pub model: String,
+    /// The API key. A secret, never shown by `Debug`.
+    pub api_key: Option<Secret<String>>,
+    /// The endpoint, without a trailing `/`: `https`, or `http` to a loopback host.
+    pub base_url: String,
+    /// The limit of one attempt.
+    pub timeout: Duration,
+    /// How often a request is repeated, at most 10. Default 2.
+    pub max_retries: u32,
+    /// The size limit of one response body in bytes. Default 8 MiB.
+    pub max_response_bytes: usize,
+    /// The name of the SSL bundle. The caller resolves the name.
+    pub ssl_bundle: Option<String>,
+    /// The most texts of one request, 1 to 2048. Default 32.
+    pub max_batch_size: usize,
+    /// The length of the vectors, sent when set.
+    pub dimensions: Option<u32>,
+}
+
+impl fmt::Debug for EmbeddingSettings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let redacted = "<redacted>";
+        f.debug_struct("EmbeddingSettings")
+            .field("name", &self.name)
+            .field("kind", &self.kind)
+            .field("model", &redacted)
+            .field("api_key", &self.api_key)
+            .field("base_url", &redacted)
+            .field("timeout", &self.timeout)
+            .field("max_retries", &self.max_retries)
+            .field("max_response_bytes", &self.max_response_bytes)
+            .field("ssl_bundle", &self.ssl_bundle.as_ref().map(|_| redacted))
+            .field("max_batch_size", &self.max_batch_size)
+            .field("dimensions", &self.dimensions)
+            .finish()
+    }
+}
+
+impl EmbeddingSettings {
+    /// The configuration key of this provider: `ai.embeddings` or
+    /// `ai.embeddings.providers.<name>`.
+    ///
+    /// ```
+    /// use oxbloom_ai::AiSettings;
+    /// use oxbloom_config::Config;
+    ///
+    /// let config = Config::from_str("[ai.embeddings]\nkind = \"openai\"\nmodel = \"m\"")?;
+    /// let settings = AiSettings::from_config(&config)?;
+    /// assert_eq!(settings.embeddings[0].config_prefix(), "ai.embeddings");
+    /// # Ok::<(), oxbloom_config::ConfigError>(())
+    /// ```
+    pub fn config_prefix(&self) -> String {
+        if self.name == DEFAULT_PROVIDER {
+            "ai.embeddings".to_string()
+        } else {
+            format!("ai.embeddings.providers.{}", self.name)
+        }
+    }
+
+    /// Whether the host of `base_url` is a loopback one, as
+    /// [`ProviderSettings::is_loopback`] has it.
+    ///
+    /// ```
+    /// use oxbloom_ai::AiSettings;
+    /// use oxbloom_config::Config;
+    ///
+    /// let config = Config::from_str(
+    ///     "[ai.embeddings]\nkind = \"openai\"\nmodel = \"m\"\n\
+    ///      base-url = \"http://localhost:8080/v1\"",
+    /// )?;
+    /// assert!(AiSettings::from_config(&config)?.embeddings[0].is_loopback());
+    /// # Ok::<(), oxbloom_config::ConfigError>(())
+    /// ```
+    pub fn is_loopback(&self) -> bool {
+        Url::parse(&self.base_url).is_ok_and(|url| bypasses_proxy(&url))
+    }
+}
+
 /// The providers of the `ai.*` keys.
 ///
 /// Provider names with a dash are best set in the configuration file: an environment variable
@@ -265,8 +372,10 @@ impl ProviderSettings {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct AiSettings {
-    /// `default` first when configured, then the named providers in name order.
+    /// The chat providers: `default` first when configured, then the named ones in name order.
     pub providers: Vec<ProviderSettings>,
+    /// The embedding providers of `ai.embeddings.*`, in the same order.
+    pub embeddings: Vec<EmbeddingSettings>,
 }
 
 /// The keys of the default provider and, with `providers` unset, of a named one.
@@ -274,6 +383,8 @@ pub struct AiSettings {
 #[serde(default, deny_unknown_fields)]
 struct Raw {
     providers: Option<BTreeMap<String, Raw>>,
+    /// Only below `ai` itself.
+    embeddings: Option<Box<RawEmbeddings>>,
     kind: Option<String>,
     model: Option<String>,
     api_key: Option<Secret<String>>,
@@ -287,6 +398,39 @@ struct Raw {
     ssl_bundle: Option<String>,
     effort: Option<String>,
     refusal_fallback: Option<bool>,
+}
+
+/// The keys of the default embedding provider and, with `providers` unset, of a named one.
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct RawEmbeddings {
+    providers: Option<BTreeMap<String, RawEmbeddings>>,
+    kind: Option<String>,
+    model: Option<String>,
+    api_key: Option<Secret<String>>,
+    base_url: Option<String>,
+    timeout: Option<Duration>,
+    max_retries: Option<u32>,
+    max_response_bytes: Option<usize>,
+    ssl_bundle: Option<String>,
+    max_batch_size: Option<usize>,
+    dimensions: Option<u32>,
+}
+
+impl RawEmbeddings {
+    /// Whether none of the keys of a provider is set.
+    fn is_empty(&self) -> bool {
+        self.kind.is_none()
+            && self.model.is_none()
+            && self.api_key.is_none()
+            && self.base_url.is_none()
+            && self.timeout.is_none()
+            && self.max_retries.is_none()
+            && self.max_response_bytes.is_none()
+            && self.ssl_bundle.is_none()
+            && self.max_batch_size.is_none()
+            && self.dimensions.is_none()
+    }
 }
 
 impl Raw {
@@ -311,7 +455,8 @@ impl Raw {
 impl AiSettings {
     /// Reads the settings from the `ai` section of `config`. A missing section gives no
     /// providers. The keys of `ai` form the provider `default`; `ai.providers.<name>` holds
-    /// the others, which inherit nothing from it.
+    /// the others, which inherit nothing from it. `ai.embeddings` does the same for the
+    /// embedding providers, which inherit nothing from the chat providers.
     ///
     /// # Errors
     ///
@@ -344,6 +489,7 @@ impl AiSettings {
             Err(ConfigError::Missing { .. }) => Raw::default(),
             Err(e) => return Err(name_unknown_key(e)),
         };
+        let embeddings = embedding_providers(raw.embeddings.take())?;
         let named = raw.providers.take().unwrap_or_default();
         let mut providers = Vec::new();
         if !raw.is_empty() {
@@ -351,28 +497,69 @@ impl AiSettings {
         }
         for (name, raw) in named {
             let key = format!("ai.providers.{name}");
-            if !is_valid_name(&name) {
-                return Err(ConfigError::invalid(
-                    key,
-                    "the provider name must consist of lowercase letters, digits and `-`",
-                ));
-            }
-            if name == DEFAULT_PROVIDER {
-                return Err(ConfigError::invalid(
-                    key,
-                    "`default` is the provider of the `ai` keys; use another name",
-                ));
-            }
+            check_name(&name, &key)?;
             if raw.providers.is_some() {
                 return Err(ConfigError::invalid(
                     format!("{key}.providers"),
                     "unknown key",
                 ));
             }
+            if raw.embeddings.is_some() {
+                return Err(ConfigError::invalid(
+                    format!("{key}.embeddings"),
+                    "unknown key",
+                ));
+            }
             providers.push(provider(&name, &key, raw)?);
         }
-        Ok(Self { providers })
+        Ok(Self {
+            providers,
+            embeddings,
+        })
     }
+}
+
+/// The providers of `ai.embeddings`.
+fn embedding_providers(
+    raw: Option<Box<RawEmbeddings>>,
+) -> Result<Vec<EmbeddingSettings>, ConfigError> {
+    let mut providers = Vec::new();
+    let Some(mut raw) = raw else {
+        return Ok(providers);
+    };
+    let named = raw.providers.take().unwrap_or_default();
+    if !raw.is_empty() {
+        providers.push(embedding(DEFAULT_PROVIDER, "ai.embeddings", *raw)?);
+    }
+    for (name, raw) in named {
+        let key = format!("ai.embeddings.providers.{name}");
+        check_name(&name, &key)?;
+        if raw.providers.is_some() {
+            return Err(ConfigError::invalid(
+                format!("{key}.providers"),
+                "unknown key",
+            ));
+        }
+        providers.push(embedding(&name, &key, raw)?);
+    }
+    Ok(providers)
+}
+
+/// Whether `name` may name a provider at `key`.
+fn check_name(name: &str, key: &str) -> Result<(), ConfigError> {
+    if !is_valid_name(name) {
+        return Err(ConfigError::invalid(
+            key,
+            "the provider name must consist of lowercase letters, digits and `-`",
+        ));
+    }
+    if name == DEFAULT_PROVIDER {
+        return Err(ConfigError::invalid(
+            key,
+            "`default` is the provider of the keys above `providers`; use another name",
+        ));
+    }
+    Ok(())
 }
 
 /// `error`, with the key of an unknown field added to the table it was found in.
@@ -413,48 +600,28 @@ fn provider(name: &str, prefix: &str, raw: Raw) -> Result<ProviderSettings, Conf
     if !anthropic && raw.refusal_fallback.is_some() {
         return invalid("refusal-fallback", "is only for `kind = \"anthropic\"`");
     }
-    let model = match raw.model {
-        Some(model) if !model.trim().is_empty() => model,
-        _ => return invalid("model", "is required and must not be empty"),
-    };
-    match &raw.api_key {
-        Some(key) if !fits_a_header(key.expose()) => {
-            return invalid(
-                "api-key",
-                "must not be blank and may hold visible ASCII, spaces and tabs only",
-            );
-        }
-        None if anthropic => return invalid("api-key", "is required"),
-        _ => {}
+    let model = required_model(prefix, raw.model)?;
+    check_key(prefix, raw.api_key.as_ref())?;
+    if anthropic && raw.api_key.is_none() {
+        return invalid("api-key", "is required");
     }
     let default_url = if anthropic {
         ANTHROPIC_BASE_URL
     } else {
         OPENAI_BASE_URL
     };
-    let url = match base_url(raw.base_url.as_deref().unwrap_or(default_url)) {
-        Ok(url) => url,
-        Err(message) => return invalid("base-url", message),
-    };
-    let timeout = raw.timeout.unwrap_or(if anthropic {
+    let url = checked_url(prefix, raw.base_url.as_deref().unwrap_or(default_url))?;
+    let default_timeout = if anthropic {
         ANTHROPIC_TIMEOUT
     } else {
         OPENAI_TIMEOUT
-    });
-    if timeout.is_zero() {
-        return invalid("timeout", "must be longer than zero");
-    }
-    let max_retries = raw.max_retries.unwrap_or(DEFAULT_MAX_RETRIES);
-    if max_retries > MOST_MAX_RETRIES {
-        return invalid("max-retries", "must be at most 10");
-    }
+    };
+    let timeout = checked_timeout(prefix, raw.timeout.unwrap_or(default_timeout))?;
+    let max_retries = checked_retries(prefix, raw.max_retries)?;
     if raw.max_tokens == Some(0) {
         return invalid("max-tokens", "must be above zero");
     }
-    let max_response_bytes = raw.max_response_bytes.unwrap_or(DEFAULT_MAX_RESPONSE_BYTES);
-    if max_response_bytes == 0 {
-        return invalid("max-response-bytes", "must be above zero");
-    }
+    let max_response_bytes = checked_response_bytes(prefix, raw.max_response_bytes)?;
     let stream_idle_timeout = raw.stream_idle_timeout.unwrap_or(STREAM_IDLE_TIMEOUT);
     if stream_idle_timeout.is_zero() {
         return invalid("stream-idle-timeout", "must be longer than zero");
@@ -487,13 +654,7 @@ fn provider(name: &str, prefix: &str, raw: Raw) -> Result<ProviderSettings, Conf
             );
         }
     };
-    if raw
-        .ssl_bundle
-        .as_deref()
-        .is_some_and(|b| b.trim().is_empty())
-    {
-        return invalid("ssl-bundle", "must not be empty");
-    }
+    check_bundle(prefix, raw.ssl_bundle.as_deref())?;
     Ok(ProviderSettings {
         name: name.to_string(),
         kind,
@@ -510,6 +671,106 @@ fn provider(name: &str, prefix: &str, raw: Raw) -> Result<ProviderSettings, Conf
         effort,
         refusal_fallback: raw.refusal_fallback.unwrap_or(true),
     })
+}
+
+fn embedding(
+    name: &str,
+    prefix: &str,
+    raw: RawEmbeddings,
+) -> Result<EmbeddingSettings, ConfigError> {
+    let invalid = |field: &str, message: &str| {
+        Err(ConfigError::invalid(format!("{prefix}.{field}"), message))
+    };
+    let kind = match raw.kind.as_deref() {
+        Some("openai") => ProviderKind::OpenAi,
+        None => return invalid("kind", "is required"),
+        Some(_) => return invalid("kind", "must be `openai`"),
+    };
+    let model = required_model(prefix, raw.model)?;
+    check_key(prefix, raw.api_key.as_ref())?;
+    let url = checked_url(prefix, raw.base_url.as_deref().unwrap_or(OPENAI_BASE_URL))?;
+    let timeout = checked_timeout(prefix, raw.timeout.unwrap_or(OPENAI_TIMEOUT))?;
+    let max_retries = checked_retries(prefix, raw.max_retries)?;
+    let max_response_bytes = checked_response_bytes(prefix, raw.max_response_bytes)?;
+    check_bundle(prefix, raw.ssl_bundle.as_deref())?;
+    let max_batch_size = raw.max_batch_size.unwrap_or(DEFAULT_MAX_BATCH_SIZE);
+    if !(1..=MOST_MAX_BATCH_SIZE).contains(&max_batch_size) {
+        return invalid("max-batch-size", "must be between 1 and 2048");
+    }
+    if raw.dimensions == Some(0) {
+        return invalid("dimensions", "must be above zero");
+    }
+    Ok(EmbeddingSettings {
+        name: name.to_string(),
+        kind,
+        model,
+        api_key: raw.api_key,
+        base_url: url.as_str().trim_end_matches('/').to_string(),
+        timeout,
+        max_retries,
+        max_response_bytes,
+        ssl_bundle: raw.ssl_bundle,
+        max_batch_size,
+        dimensions: raw.dimensions,
+    })
+}
+
+/// The error of `field` of the provider at `prefix`.
+fn invalid(prefix: &str, field: &str, message: &str) -> ConfigError {
+    ConfigError::invalid(format!("{prefix}.{field}"), message)
+}
+
+fn required_model(prefix: &str, model: Option<String>) -> Result<String, ConfigError> {
+    match model {
+        Some(model) if !model.trim().is_empty() => Ok(model),
+        _ => Err(invalid(
+            prefix,
+            "model",
+            "is required and must not be empty",
+        )),
+    }
+}
+
+fn check_key(prefix: &str, key: Option<&Secret<String>>) -> Result<(), ConfigError> {
+    if key.is_some_and(|key| !fits_a_header(key.expose())) {
+        let message = "must not be blank and may hold visible ASCII, spaces and tabs only";
+        return Err(invalid(prefix, "api-key", message));
+    }
+    Ok(())
+}
+
+fn checked_url(prefix: &str, value: &str) -> Result<Url, ConfigError> {
+    base_url(value).map_err(|message| invalid(prefix, "base-url", message))
+}
+
+fn checked_timeout(prefix: &str, timeout: Duration) -> Result<Duration, ConfigError> {
+    if timeout.is_zero() {
+        return Err(invalid(prefix, "timeout", "must be longer than zero"));
+    }
+    Ok(timeout)
+}
+
+fn checked_retries(prefix: &str, retries: Option<u32>) -> Result<u32, ConfigError> {
+    let retries = retries.unwrap_or(DEFAULT_MAX_RETRIES);
+    if retries > MOST_MAX_RETRIES {
+        return Err(invalid(prefix, "max-retries", "must be at most 10"));
+    }
+    Ok(retries)
+}
+
+fn checked_response_bytes(prefix: &str, bytes: Option<usize>) -> Result<usize, ConfigError> {
+    let bytes = bytes.unwrap_or(DEFAULT_MAX_RESPONSE_BYTES);
+    if bytes == 0 {
+        return Err(invalid(prefix, "max-response-bytes", "must be above zero"));
+    }
+    Ok(bytes)
+}
+
+fn check_bundle(prefix: &str, bundle: Option<&str>) -> Result<(), ConfigError> {
+    if bundle.is_some_and(|name| name.trim().is_empty()) {
+        return Err(invalid(prefix, "ssl-bundle", "must not be empty"));
+    }
+    Ok(())
 }
 
 /// Whether `key` is not blank and is a header value as `http::HeaderValue::from_str` takes it.
@@ -734,5 +995,125 @@ pub const PROPERTIES: &[(&str, &str, Option<&str>, &str)] = &[
         "bool",
         Some("true"),
         "`anthropic` only: the refusal fallback of a named provider.",
+    ),
+    (
+        "ai.embeddings.kind",
+        "String",
+        None,
+        "The protocol of the default embedding provider: `openai`.",
+    ),
+    (
+        "ai.embeddings.model",
+        "String",
+        None,
+        "The embedding model of the default embedding provider.",
+    ),
+    (
+        "ai.embeddings.api-key",
+        "String (secret)",
+        None,
+        "The API key of the default embedding provider.",
+    ),
+    (
+        "ai.embeddings.base-url",
+        "String",
+        None,
+        "The endpoint of the default embedding provider; `https`, or `http` to a loopback host.",
+    ),
+    (
+        "ai.embeddings.timeout",
+        "Duration",
+        Some("120s"),
+        "The limit of one attempt of the default embedding provider.",
+    ),
+    (
+        "ai.embeddings.max-retries",
+        "u32",
+        Some("2"),
+        "How often a request of the default embedding provider is repeated, at most 10.",
+    ),
+    (
+        "ai.embeddings.max-response-bytes",
+        "usize",
+        Some("8388608"),
+        "The size limit of one response body of the default embedding provider; above zero.",
+    ),
+    (
+        "ai.embeddings.ssl-bundle",
+        "String",
+        None,
+        "The SSL bundle of the default embedding provider.",
+    ),
+    (
+        "ai.embeddings.max-batch-size",
+        "usize",
+        Some("32"),
+        "The most texts of one request of the default embedding provider, 1 to 2048.",
+    ),
+    (
+        "ai.embeddings.dimensions",
+        "u32",
+        None,
+        "The length of the vectors of the default embedding provider, above zero.",
+    ),
+    (
+        "ai.embeddings.providers.<name>.kind",
+        "String",
+        None,
+        "The protocol of a named embedding provider: `openai`.",
+    ),
+    (
+        "ai.embeddings.providers.<name>.model",
+        "String",
+        None,
+        "The embedding model of a named embedding provider.",
+    ),
+    (
+        "ai.embeddings.providers.<name>.api-key",
+        "String (secret)",
+        None,
+        "The API key of a named embedding provider.",
+    ),
+    (
+        "ai.embeddings.providers.<name>.base-url",
+        "String",
+        None,
+        "The endpoint of a named embedding provider; `https`, or `http` to a loopback host.",
+    ),
+    (
+        "ai.embeddings.providers.<name>.timeout",
+        "Duration",
+        Some("120s"),
+        "The limit of one attempt of a named embedding provider.",
+    ),
+    (
+        "ai.embeddings.providers.<name>.max-retries",
+        "u32",
+        Some("2"),
+        "How often a request of a named embedding provider is repeated, at most 10.",
+    ),
+    (
+        "ai.embeddings.providers.<name>.max-response-bytes",
+        "usize",
+        Some("8388608"),
+        "The size limit of one response body of a named embedding provider; above zero.",
+    ),
+    (
+        "ai.embeddings.providers.<name>.ssl-bundle",
+        "String",
+        None,
+        "The SSL bundle of a named embedding provider.",
+    ),
+    (
+        "ai.embeddings.providers.<name>.max-batch-size",
+        "usize",
+        Some("32"),
+        "The most texts of one request of a named embedding provider, 1 to 2048.",
+    ),
+    (
+        "ai.embeddings.providers.<name>.dimensions",
+        "u32",
+        None,
+        "The length of the vectors of a named embedding provider, above zero.",
     ),
 ];
